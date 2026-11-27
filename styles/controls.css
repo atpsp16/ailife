@@ -265,6 +265,5 @@ html[data-mode="online"]:not([data-world-admin="true"]) .admin-or-local { displa
   line-height: 18px;
   animation: inbox-pulse 2s ease-in-out infinite;
 }
-.inbox-badge[hidden] { display: none; }
 @keyframes inbox-pulse { 50% { box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.25); } }
 @media (prefers-reduced-motion: reduce) { .inbox-badge { animation: none; } }

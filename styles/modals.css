@@ -204,7 +204,6 @@
   color: var(--text);
   pointer-events: auto;
 }
-.net-banner[hidden] { display: none; }
 .net-banner.tone-info { border-color: rgba(56, 189, 248, 0.45); }
 .net-banner.tone-warn { border-color: var(--gold-line); }
 .net-banner.tone-danger { border-color: rgba(248, 113, 113, 0.6); }

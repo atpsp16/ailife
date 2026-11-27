@@ -1,4 +1,5 @@
 import { characterFlip, characterSprite, drawSprite, monsterSprite, spriteFrame } from '@/game/render/assets';
+import { agentPose, CARRY_DROP_NO_TAG, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 
 // ภาพตัวละครตอนป่วย: ย้อมเขียวซีดเล็กน้อย (มีป้าย '🤒 ป่วย' ด้วย)
@@ -8,9 +9,9 @@ const VECTOR_HEAD_TOP = 14 - 24.5;
 
 export class CharacterRenderer {
   drawAgent4Dir(ctx, x, y, agent, isNight = false) {
-    const isMoving = agent.state === 'MOVING' || agent.state === 'RETURNING';
-    const isWorking = agent.state === 'WORKING';
-    const bob = isMoving ? Math.abs(Math.sin(agent.walkPhase * 1.2)) * 3.2 : (isWorking ? Math.abs(Math.sin(this.animTime * 10)) * 2 : 0);
+    // ท่าทางร่วมกับ Pixi (game/render/agentPose.js): เดินยกตัวเบาๆ ตามก้าว / ทำงานโยกเอียง+ย่อ ไม่ลอย / ยืนนิ่ง
+    const P = agentPose(agent, agent.walkPhase, this.animTime);
+    const bob = P.bob;
     const isFront = agent.dir === 'SE' || agent.dir === 'SW';
     const flipX = (agent.dir === 'SW' || agent.dir === 'NW') ? -1 : 1;
 
@@ -29,19 +30,23 @@ export class CharacterRenderer {
     }
 
     // ภาพวาดสำเร็จรูป (assets.js characterSprite) | ไม่มีภาพ = รูปเวกเตอร์เดิม
-    const pose = !isMoving ? 'idle' : Math.sin(agent.walkPhase * 1.4) >= 0 ? 'walkA' : 'walkB';
-    const art = characterSprite(agent, isFront, pose);
+    const art = characterSprite(agent, isFront, P.pose);
     let dy = 0;
     if (art) {
       ctx.save();
       if (agent.isSick) ctx.filter = SICK_FILTER;
-      drawSprite(ctx, art, x, y + 15 - bob, characterFlip(agent.dir));
+      // โยก/ย่อรอบจุดเท้า
+      ctx.translate(x, y + 15 - bob);
+      if (P.rot) ctx.rotate(P.rot);
+      if (P.sy !== 1) ctx.scale(1, P.sy);
+      drawSprite(ctx, art, 0, 0, characterFlip(agent.dir));
       ctx.restore();
       dy = 15 + art.top - VECTOR_HEAD_TOP;
     } else {
       ctx.save();
       ctx.translate(x, y + 14 - bob);
-      ctx.scale(flipX, 1);
+      if (P.rot) ctx.rotate(P.rot);
+      ctx.scale(flipX, P.sy);
 
       const prof = agent.profession || 'villager';
       const skin = agent.skinTone || '#ffedd5';
@@ -60,7 +65,7 @@ export class CharacterRenderer {
       };
       const st = styles[prof] || styles.villager;
 
-      const footStep = isMoving ? Math.sin(agent.walkPhase * 1.4) * 2 : 0;
+      const footStep = P.footStep;
       ctx.fillStyle = '#475569';
       ctx.beginPath(); ctx.arc(-3.2, -1 + footStep, 2.2, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(3.2, -1 - footStep, 2.2, 0, Math.PI * 2); ctx.fill();
@@ -82,7 +87,7 @@ export class CharacterRenderer {
         }
       }
 
-      const armWave = isWorking ? Math.sin(this.animTime * 14) * 2.5 : 0;
+      const armWave = P.armWave;
       ctx.fillStyle = st.body;
       ctx.beginPath(); ctx.arc(-7.2, -7 + armWave, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.arc(7.2, -7, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -152,13 +157,14 @@ export class CharacterRenderer {
     }
 
     if (agent.carrying) {
+      const cy = dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG);
       if (agent.carrying.startsWith('crystal_')) {
         const r = agent.carrying.split('_')[1];
         const cCol = r === 'rare' ? '#facc15' : r === 'medium' ? '#c084fc' : '#38bdf8';
         ctx.fillStyle = '#334155';
-        ctx.beginPath(); ctx.moveTo(x, y - 35 - bob + dy); ctx.lineTo(x + 5, y - 29 - bob + dy); ctx.lineTo(x, y - 23 - bob + dy); ctx.lineTo(x - 5, y - 29 - bob + dy); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y - 35 - bob + cy); ctx.lineTo(x + 5, y - 29 - bob + cy); ctx.lineTo(x, y - 23 - bob + cy); ctx.lineTo(x - 5, y - 29 - bob + cy); ctx.closePath(); ctx.fill();
         ctx.fillStyle = cCol;
-        ctx.beginPath(); ctx.moveTo(x, y - 33.5 - bob + dy); ctx.lineTo(x + 3.5, y - 29 - bob + dy); ctx.lineTo(x, y - 24.5 - bob + dy); ctx.lineTo(x - 3.5, y - 29 - bob + dy); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y - 33.5 - bob + cy); ctx.lineTo(x + 3.5, y - 29 - bob + cy); ctx.lineTo(x, y - 24.5 - bob + cy); ctx.lineTo(x - 3.5, y - 29 - bob + cy); ctx.closePath(); ctx.fill();
       } else {
         const itemCol = agent.carrying === 'fish' ? '#38bdf8'
                       : agent.carrying === 'herb' ? '#10b981'
@@ -168,7 +174,7 @@ export class CharacterRenderer {
         ctx.fillStyle = itemCol;
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(x - 5, y - 33 - bob + dy, 10, 7, 3); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(x - 5, y - 33 - bob + cy, 10, 7, 3); ctx.fill(); ctx.stroke();
       }
     }
   }

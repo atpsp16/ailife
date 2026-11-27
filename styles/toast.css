@@ -67,4 +67,3 @@ body:has(.modal-backdrop:not(.hidden)) .toast-item:not(:last-child) { display: n
   font-size: var(--fs-meta);
   font-weight: 600;
 }
-.toast-count[hidden] { display: none; }

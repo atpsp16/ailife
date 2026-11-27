@@ -97,7 +97,9 @@ export const WORLD = {
     sickSpeedMult: 0.55,
     injuredSpeedMult: 0.6,
     childSpeedMult: 0.8,
-    walkPhasePerMinute: 0.87, // จังหวะท่าเดินของ renderer
+    // จังหวะท่าเดินของ renderer เท่านั้น (ไม่กระทบความเร็วเดินจริง): 0.5 ≈ สลับเท้า 3.3 ก้าว/วินาทีที่ 1x
+    // (0.87 เดิม ≈ 5.8 ก้าว/วินาที ดูเหมือนวิ่งซอยเท้า — ผู้ช่วย4 วัด)
+    walkPhasePerMinute: 0.5,
     restStartHour: 21, // กลับบ้านพัก (QA 17)
     restEndHour: 5, // ออกไปทำงานได้ตั้งแต่เวลานี้
     // ตื่นไม่พร้อมกันทั้งบ้าน: แต่ละคนออกจากบ้านช้ากว่า restEndHour 0–(ค่านี้-1) นาที (คงที่ต่อคน จาก id)

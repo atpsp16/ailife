@@ -2,7 +2,8 @@ import { SOCIETY } from '@/game/config/balance/society';
 
 // ============================================================================
 // ภาพวาดสำเร็จรูป (PNG atlas จาก scripts/art/build-atlas.mjs) ให้ตัววาดทั้ง Canvas2D และ Pixi ใช้แทนรูปเวกเตอร์
-// - ยังไม่โหลดเอง: ต้องเรียก loadSpriteAtlas(url) (เช่น '/assets/sprites/atlas.json') ตอนเริ่มเกม
+// - ยังไม่โหลดเอง: ผู้เรียกส่ง URL ที่รวม base path แล้ว เช่น loadGameArt(`${NEXT_PUBLIC_BASE_PATH}/assets`) (game/index.js)
+//   — GitHub Pages อยู่ใต้ /ailife ห้ามใช้ '/assets' ตรงๆ | ภาพย่อยใน manifest อ้างอิงจากตำแหน่งไฟล์ json เสมอ
 //   ไม่ได้โหลด / โหลดไม่สำเร็จ / ไม่มีภาพชิ้นนั้น → ตัววาดวาดแบบเวกเตอร์เดิม (ภาพทยอยเพิ่มทีละชิ้นได้)
 // - atlas.json: { scale, image, frames: { name: { x, y, w, h, ax, ay } } }
 //   scale = px ในภาพต่อ 1 หน่วยโลก | (ax, ay) = จุดยึดในภาพ (px)

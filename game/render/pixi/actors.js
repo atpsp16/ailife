@@ -2,6 +2,7 @@ import { Container, Sprite, Texture } from 'pixi.js';
 import { TILE_H, TILE_W } from '@/game/config/constants';
 import { characterFlip, characterSprite, drawSprite, dropSprite, monsterSprite, spriteFrame, spritesVersion } from '@/game/render/assets';
 import { SICK_FILTER } from '@/game/world/render/characters';
+import { agentPose, CARRY_DROP_NO_TAG, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 import { place, spec } from '@/game/render/pixi/TextureCache';
 
@@ -256,9 +257,9 @@ export class AgentView {
   update(agent, cache, isNight, animTime, gx = agent.gx, gy = agent.gy, walkPhase = agent.walkPhase) {
     this.root.position.set((gx - gy) * HW, (gx + gy) * HH);
 
-    const isMoving = agent.state === 'MOVING' || agent.state === 'RETURNING';
-    const isWorking = agent.state === 'WORKING';
-    const bob = isMoving ? Math.abs(Math.sin(walkPhase * 1.2)) * 3.2 : (isWorking ? Math.abs(Math.sin(animTime * 10)) * 2 : 0);
+    // ท่าทางร่วมกับ Canvas2D (game/render/agentPose.js): เดินยกตัวเบาๆ ตามก้าว / ทำงานโยกเอียง+ย่อ ไม่ลอย / ยืนนิ่ง
+    const P = agentPose(agent, walkPhase, animTime);
+    const bob = P.bob;
     const isFront = agent.dir === 'SE' || agent.dir === 'SW';
     const flipX = (agent.dir === 'SW' || agent.dir === 'NW') ? -1 : 1;
 
@@ -271,8 +272,7 @@ export class AgentView {
 
     const L = this.look;
     // ภาพวาดสำเร็จรูป: ซ่อนชิ้นเวกเตอร์ แสดงภาพเดียว (กลับซ้ายขวารอบจุดเท้า) | ไม่มีภาพ = ชิ้นเวกเตอร์เดิม
-    const pose = !isMoving ? 'idle' : Math.sin(walkPhase * 1.4) >= 0 ? 'walkA' : 'walkB';
-    const art = characterSprite(agent, isFront, pose);
+    const art = characterSprite(agent, isFront, P.pose);
     let dy = 0;
     if (art) {
       this.flip.visible = false;
@@ -283,7 +283,8 @@ export class AgentView {
       }
       this.artRoot.visible = true;
       this.artRoot.position.set(0, 15 - bob);
-      this.artRoot.scale.x = characterFlip(agent.dir) ? -1 : 1;
+      this.artRoot.rotation = P.rot;
+      this.artRoot.scale.set(characterFlip(agent.dir) ? -1 : 1, P.sy);
       const key = `C|${art.name}|${agent.isSick ? 1 : 0}|${spritesVersion()}`;
       place(this.art, cache.find(key) || cache.get(key, charSpec, { f: art, sick: !!agent.isSick }), 0, 0);
       dy = 15 + art.top - VECTOR_HEAD_TOP;
@@ -291,7 +292,8 @@ export class AgentView {
       this.flip.visible = true;
       if (this.artRoot) this.artRoot.visible = false;
       this.flip.position.set(0, 14 - bob);
-      this.flip.scale.x = flipX;
+      this.flip.rotation = P.rot;
+      this.flip.scale.set(flipX, P.sy);
 
       const prof = agent.profession || 'villager';
       const st = AGENT_STYLES[prof] || AGENT_STYLES.villager;
@@ -313,13 +315,13 @@ export class AgentView {
         cache.touch(L.eTorso); cache.touch(L.eArm); cache.touch(L.eHead);
       }
 
-      const footStep = isMoving ? Math.sin(walkPhase * 1.4) * 2 : 0;
+      const footStep = P.footStep;
       const foot = cache.get('A|foot', footSpec, null, true);
       place(this.footL, foot, -3.2, -1 + footStep);
       place(this.footR, foot, 3.2, -1 - footStep);
       place(this.torso, L.eTorso, 0, 0);
 
-      const armWave = isWorking ? Math.sin(animTime * 14) * 2.5 : 0;
+      const armWave = P.armWave;
       place(this.armL, L.eArm, -7.2, -7 + armWave);
       place(this.head, L.eHead, 0, 0);
 
@@ -361,7 +363,7 @@ export class AgentView {
         } else {
           cache.touch(L.eCarry);
         }
-        place(this.carry, L.eCarry, 0, -bob + dy);
+        place(this.carry, L.eCarry, 0, -bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG));
       }
     }
   }

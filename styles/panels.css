@@ -407,8 +407,6 @@
 
 /* ป้ายหัวแผงการปกครอง: ค้างค่าจ้าง + ไม่สงบ (ตัดบรรทัดได้ในแผงแคบ) */
 .gov-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-/* .pill ตั้ง display: inline-flex ซึ่งชนะ [hidden] ของเบราว์เซอร์ ต้องซ่อนเอง */
-.pill[hidden] { display: none; }
 /* ชื่อระบอบไม่ตัดกลางคำ: ถ้าที่ไม่พอ ป้าย (ค้างค่าจ้าง/ไม่สงบ) ลงบรรทัดใหม่แทน */
 .gov-head { flex-wrap: wrap; row-gap: 4px; }
 .gov-regime { white-space: nowrap; }
