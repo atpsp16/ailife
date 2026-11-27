@@ -13,6 +13,7 @@ import { ObjectRenderer } from '@/game/world/render/objects';
 import { CharacterRenderer } from '@/game/world/render/characters';
 import { MinimapRenderer } from '@/game/world/render/minimap';
 import { applyMixins } from '@/game/utils/mixins';
+import { follow as followAgent, followingId, stopFollow } from '@/game/render/camera';
 
 /** ความสูงเผื่อของภูเขา/อาคารเหนือแถวบนสุดของแผนที่ (พิกเซลที่ซูม 1) */
 const MAP_TOP_HEADROOM = 56;
@@ -110,7 +111,23 @@ export class IsometricWorld {
   }
 
   /** เลื่อนกล้องให้ศาลากลางอยู่กลางพื้นที่ที่ HUD ไม่บัง (คอลัมน์ขวาบัง = จุดกึ่งกลางเลื่อนไปทางซ้าย) */
+  /** กล้องตามชาวเมือง (game/render/camera.js — ตัววาดเลื่อนกล้องทุกเฟรม) | null = หยุด */
+  follow(agentId) {
+    followAgent(agentId);
+  }
+
+  /** id ของชาวเมืองที่กล้องตามอยู่ (null = ไม่ได้ตาม) */
+  get following() {
+    return followingId();
+  }
+
+  /** พื้นที่จอที่ HUD บัง (ใช้จัดกึ่งกลางกล้องตามชาวเมือง) */
+  viewInsets() {
+    return hudInsets();
+  }
+
   focusKingdom(kId) {
+    stopFollow('focus');
     const spawn = KINGDOM_SPAWNS[kId] || Object.values(KINGDOM_SPAWNS)[0];
     if (!spawn) return;
     const pos = this.gridToScreen(spawn.gx, spawn.gy);
@@ -124,6 +141,7 @@ export class IsometricWorld {
 
   /** ซูมให้เห็นทั้งแผนที่ในพื้นที่ที่ HUD ไม่บัง แล้วจัดกึ่งกลาง (QA ผู้ช่วย4 ข้อ 4) */
   fitWholeMap() {
+    stopFollow('focus');
     const size = this.grid.length || MAP_SIZE;
     const w = window.innerWidth;
     const h = window.innerHeight;

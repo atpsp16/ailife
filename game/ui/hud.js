@@ -171,19 +171,20 @@ function coverageOf(k) {
 }
 const RATE_COVERAGE = 'rateCoverage';
 
-/** ยอดช่วงแรกของโลก (ยังไม่ครบ 24 ชม.): "—" หรือ "+6 ใน 3 ชม." */
+/** ยอดช่วงแรกของโลก (ยังไม่ครบ 24 ชม.): "—/วัน" หรือประมาณต่อวัน "≈+29/วัน" */
 function partialRate(elementId, val, hours) {
   const el = document.getElementById(elementId);
   if (!el) return;
-  const n = Math.round(Number(val) || 0);
-  // ชั่วโมงแรกยังแทบไม่มียอด (0 ทุกตัว) → "—" ไม่ให้ดูเหมือนเมืองไม่ผลิตอะไร
-  // " ใน N ชม." อยู่ใน span แยก (จอแคบซ่อนได้ — รายละเอียดยังอยู่ใน tooltip ของชิป)
-  const html = hours <= 1 ? '—/วัน' : `${n > 0 ? '+' : ''}${n}<span class="rate-win"> ใน ${hours} ชม.</span>`;
+  // ไม่ถึง 3 ชม. = ข้อมูลน้อยเกิน → "—/วัน" | ระหว่างเก็บ = ประมาณเป็นต่อวัน (ยอดจริง × 24 / ชม.ที่เก็บ)
+  // อ่านง่ายแบบเดียวกับยอดเต็ม — ยอดจริงในช่วงที่เก็บอยู่ใน tooltip ของชิป
+  const raw = Number(val) || 0;
+  const perDay = hours >= 3 ? Math.round((raw * 24) / hours) : 0;
+  const html = hours < 3 ? '—/วัน' : `≈${perDay > 0 ? '+' : ''}${perDay}/วัน`;
   if (el.dataset.html !== html) {
     el.innerHTML = html;
     el.dataset.html = html;
   }
-  const tone = hours <= 1 || n === 0 ? 'neu' : n > 0 ? 'pos' : 'neg';
+  const tone = perDay === 0 ? 'neu' : perDay > 0 ? 'pos' : 'neg';
   if (!el.classList.contains(tone)) {
     el.classList.remove('pos', 'neg', 'neu');
     el.classList.add(tone);
@@ -242,7 +243,10 @@ function renderTopChips(top) {
   const lost = Number(top.econ?.lastGoldLost ?? top.econ?.summary?.tax?.lost) || 0;
   for (const key of RES_KEYS) {
     const extra = key === 'gold' ? `\nภาษี ${Math.round(top.tax)}%${lost ? ` • คอร์รัปชันเมื่อวาน ${lost.toFixed(1)} ทอง` : ''}` : '';
-    const covNote = cov.ready ? '' : `\nเก็บยอดมาแล้ว ${cov.hours} ชม. (ครบ 24 ชม.เกมจะแสดงเป็นยอดต่อวัน)`;
+    const got = Math.round(Number(top.rates?.[key]) || 0);
+    const covNote = cov.ready ? '' : cov.hours < 3
+      ? `\nกำลังเก็บยอด (${cov.hours} ชม.) — ครบ 3 ชม.เกมจะเริ่มประมาณต่อวัน`
+      : `\n≈ = ประมาณจาก ${cov.hours} ชม.ที่ผ่านมา (ได้สุทธิ ${got > 0 ? '+' : ''}${got}) — ครบ 24 ชม.เกมจะเป็นยอดจริง`;
     setTitle(document.getElementById(`chip${RES_CAP[key]}`), `${RESOURCE_NAMES[key]} ${fmtInt(top.resources?.[key])}\n${rateTitle(top, key)}${covNote}${extra}`);
   }
 

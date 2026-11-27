@@ -1,5 +1,5 @@
 // ผู้ดูแล: ผู้ช่วย1 — การ์ดข้อมูลสิ่งที่คลิกบนแผนที่ (UI แบบ A ซ้ายล่าง / มือถือ = sheet เหนือแถบหมวด)
-// ชาวเมือง: กิจกรรม (activityLabel ของผู้ช่วย2), ของที่ถือ, สุขภาพ, อายุ, บ้าน, ให้กล้องตาม
+// ชาวเมือง: กิจกรรม (activityLabel ของผู้ช่วย2), ของที่ถือ, สุขภาพ, อายุ, บ้าน, ให้กล้องตาม (isoWorld.follow ของผู้ช่วย4)
 // อาคาร: ระดับ, เจ้าของ, คนทำงาน, คำอธิบาย, อัปเกรด (บ้านของเมืองผู้เล่น)
 // รับการคลิกจาก onInspect (game/engine/input.js ของผู้ช่วย4) — มอนสเตอร์/ต้นไม้/พื้นยังขึ้น toast บรรทัดเดียวแบบเดิม
 // เก็บแค่ id แล้วหา object ใหม่จาก isoWorld ทุกรอบ (ออนไลน์ object ถูกแทนที่ทุก tick)
@@ -11,6 +11,7 @@ import { gameState } from '@/game/core/state';
 import { canExecute } from '@/game/commands';
 import { onInspect } from '@/game/engine/input';
 import { onPlacementChange } from '@/game/render/placement';
+import { onFollowChange } from '@/game/render/camera';
 import { controlBlockReason, myKingdom } from '@/game/ui/control';
 import { actionAttr, escapeHtml, kColorStyle, setHtmlIfChanged } from '@/game/utils/dom';
 import { isoWorld } from '@/game/world/IsometricWorld';
@@ -133,24 +134,6 @@ function buildingHtml(b) {
 }
 
 // ---------------------------------------------------------------------------
-// กล้องตามชาวเมือง (เลื่อนเข้าหาทีละส่วนทุกรอบ updateUI — ราว 8 ครั้ง/วินาที)
-// ---------------------------------------------------------------------------
-function followCamera(a) {
-  const pos = isoWorld.gridToScreen(num(a.renderX ?? a.gx), num(a.renderY ?? a.gy));
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const col = $('rightColumn');
-  const r = col && col.getClientRects().length ? col.getBoundingClientRect() : null;
-  const rightInset = r && r.left > w / 2 ? w - r.left : 0;
-  const cx = (w - rightInset) / 2;
-  const cam = isoWorld.camera;
-  const tx = cx - w / 2 - pos.x * cam.zoom;
-  const ty = h / 2 - (pos.y + 16) * cam.zoom;
-  cam.x += (tx - cam.x) * 0.35;
-  cam.y += (ty - cam.y) * 0.35;
-}
-
-// ---------------------------------------------------------------------------
 // วาด / เปิด / ปิด
 // ---------------------------------------------------------------------------
 /** hud.js updateUI เรียกทุกรอบ */
@@ -163,8 +146,7 @@ export function renderInspectCard() {
     const a = findAgent(selected.id);
     if (a) {
       html = agentHtml(a);
-      if (following === a.id) followCamera(a);
-    } else following = null;
+    }
   } else if (selected?.kind === 'building') {
     const b = findBuilding(selected.id);
     if (b) html = buildingHtml(b);
@@ -177,14 +159,15 @@ export function renderInspectCard() {
 
 export function closeInspect() {
   selected = null;
+  if (following) isoWorld.follow(null);
   following = null;
   renderInspectCard();
 }
 
 export function toggleFollow() {
   if (selected?.kind !== 'agent') return;
-  following = following === selected.id ? null : selected.id;
-  renderInspectCard();
+  // กล้องตามทุกเฟรมอยู่ที่ isoWorld.follow (game/render/camera.js ของผู้ช่วย4) — สถานะปุ่มอัปเดตจาก onFollowChange
+  isoWorld.follow(following === selected.id ? null : selected.id);
 }
 
 /** สมัครรับการคลิกบนแผนที่ + โหมดวางอาคาร (เรียกครั้งเดียวตอนเริ่มหน้า — game/ui/events.js) */
@@ -194,10 +177,15 @@ export function initInspectCard() {
   onInspect(({ kind, ref, id }) => {
     const key = id ?? ref?.id;
     if ((kind !== 'agent' && kind !== 'building') || !key) return false;
-    if (selected?.id !== key) following = null;
+    if (following && following !== key) isoWorld.follow(null);
     selected = { kind, id: key };
     renderInspectCard();
     return true;
+  });
+  // ตามอยู่แล้วผู้เล่นลากแผนที่/กดกลับเมือง/คนหายไป → ปุ่มกลับเป็น "ให้กล้องตาม" เอง
+  onFollowChange(({ id }) => {
+    following = id ?? null;
+    renderInspectCard();
   });
   onPlacementChange(({ active }) => {
     placing = Boolean(active);

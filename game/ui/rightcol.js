@@ -3,6 +3,7 @@
 // อ่านอย่างเดียว — ปุ่มส่งคำสั่งผ่าน data-action runCommand / openCategory (game/ui/actions.js)
 import { RESOURCE_KEYS, RESOURCE_LABELS } from '@/game/config/buildings';
 import { gameState } from '@/game/core/state';
+import { canExecute } from '@/game/commands';
 import { questList, questView } from '@/game/sim/systems/quests';
 import { getAlerts } from '@/game/ui/alerts';
 import { aiModeOf, controlBlockReason, myKingdom } from '@/game/ui/control';
@@ -77,20 +78,41 @@ function costParts(cost) {
   return RESOURCE_KEYS.filter((key) => num(cost?.[key]) > 0).map((key) => [key, Math.round(num(cost[key]))]);
 }
 
-function adviceItem(a, k, blocked) {
+/** ตรวจว่ากด "ทำเลย" ได้ไหม (respondAdvice แบบ dryRun ของผู้ช้วย6 — ตรวจคำสั่งจริงซ้ำทั้งหมด) | จำผลไว้ 1 วินาที ไม่ตรวจทุกรอบวาด */
+const checkCache = new Map();
+function acceptCheck(kId, adviceId) {
+  const key = `${kId}:${adviceId}`;
+  const hit = checkCache.get(key);
+  const now = Date.now();
+  if (hit && now - hit.at < 1000) return hit.res;
+  const res = safe(() => canExecute(kId, 'respondAdvice', { adviceId, accept: true }), { ok: false, reason: 'ตรวจคำแนะนำไม่ได้' });
+  checkCache.set(key, { at: now, res });
+  if (checkCache.size > 20) checkCache.delete(checkCache.keys().next().value);
+  return res;
+}
+
+function adviceItem(a, k, kId, blocked) {
   const parts = costParts(a.cost);
   const short = parts.filter(([key, n]) => num(k.resources?.[key]) < n).map(([key, n]) => `${RESOURCE_LABELS[key]} ${Math.ceil(n - num(k.resources?.[key]))}`);
   const costText = parts.length ? `ใช้ ${parts.map(([key, n]) => `${RESOURCE_LABELS[key]} ${n}`).join(' · ')}` : 'ไม่ใช้ทรัพยากร';
   const dis = blocked ? ` disabled title="${escapeHtml(blocked)}"` : '';
+  // "ทำเลย" ปิดพร้อมเหตุผลถ้าตอนนี้ทำไม่ได้ (เช่น ทรัพยากรไม่พอ) — "ไม่เอา" กดได้เสมอ
+  const check = blocked ? null : acceptCheck(kId, a.id);
+  const acceptReason = blocked || (check && !check.ok ? check.reason || 'ทำตามคำแนะนำนี้ไม่ได้ตอนนี้' : '');
+  const acceptDis = acceptReason ? ` disabled title="${escapeHtml(acceptReason)}"` : '';
+  // ผู้ช้วย6: etaHours = อีกราวกี่ชั่วโมงทรัพยากรจะพอ (มีเมื่อยังขาด)
+  const eta = Number(a.etaHours);
+  const etaText = Number.isFinite(eta) && eta > 0 ? `อีกราว ${eta < 1 ? 'ไม่ถึง 1' : Math.round(eta)} ชม.จะพอ` : '';
   return `
     <div class="advice-item">
       <strong class="advice-title">${escapeHtml(a.title)}</strong>
       ${a.reason ? `<p class="advice-reason">${escapeHtml(a.reason)}</p>` : ''}
       <div class="advice-foot">
-        <span class="advice-cost${short.length ? ' is-short' : ''}"${short.length ? ` title="${escapeHtml(`ยังขาด ${short.join(', ')}`)}"` : ''}>${escapeHtml(costText)}</span>
-        <button type="button" class="btn btn-sm btn-info"${dis} ${actionAttr('runCommand', 'respondAdvice', { adviceId: a.id, accept: true })}>ทำเลย</button>
+        <span class="advice-cost${short.length ? ' is-short' : ''}"${short.length ? ` title="${escapeHtml(`ยังขาด ${short.join(', ')}`)}"` : ''}>${escapeHtml(costText)}${etaText ? `<small class="advice-eta">${escapeHtml(etaText)}</small>` : ''}</span>
+        <button type="button" class="btn btn-sm btn-info"${acceptDis} ${actionAttr('runCommand', 'respondAdvice', { adviceId: a.id, accept: true })}>ทำเลย</button>
         <button type="button" class="btn btn-sm"${dis} ${actionAttr('runCommand', 'respondAdvice', { adviceId: a.id, accept: false })}>ไม่เอา</button>
       </div>
+      ${acceptReason && !blocked ? `<p class="advice-why">${escapeHtml(acceptReason)}</p>` : ''}
     </div>`;
 }
 
@@ -115,7 +137,7 @@ function renderAdvice(kId) {
     html = `<p class="advice-empty">ยังไม่มีคำแนะนำตอนนี้ — ที่ปรึกษาจะเสนอเมื่อคิดรอบถัดไป</p>
       <button type="button" class="btn btn-sm"${blocked ? ` disabled title="${escapeHtml(blocked)}"` : ''} ${actionAttr('runCommand', 'aiThink')}>ขอคำแนะนำตอนนี้</button>`;
   } else {
-    html = advice.map((a) => adviceItem(a, k, blocked)).join('');
+    html = advice.map((a) => adviceItem(a, k, kId, blocked)).join('');
   }
   setHtmlIfChanged(list, html);
 }

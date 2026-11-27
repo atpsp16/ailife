@@ -1,7 +1,8 @@
 // ผู้ดูแล: ผู้ช่วย1 — หน้าตั้งค่า, หน้าโลกใหม่ และส่วนของโหมดออนไลน์ (แถบสถานะ, เลือกอาณาจักร, ให้ AI ดูแลตอนออฟไลน์)
-// - หน้าตั้งค่า: ต่อเมือง = ชื่อ (≤40), บุคลิก, เปิด/ปิด AI, คืนสิทธิ์นโยบายให้ AI | ส่วนกลาง = ความถี่การคิด (เฉพาะโหมดคนเดียว)
-// - หน้าโลกใหม่: จำนวนเมือง, ขนาดแผนที่, ทรัพยากรเริ่มต้น, seed, ชื่อ/บุคลิก/AI ต่อเมือง — เปลี่ยนจำนวนเมืองแล้วค่าที่พิมพ์ไม่หาย
-// - ออนไลน์: แก้ได้เฉพาะเมืองของตัวเองผ่าน dispatchCommand('configureKingdom') (server เป็นเจ้าของ state)
+// - หน้าตั้งค่า (§19 1 ผู้เล่น = 1 เมือง): แก้ได้เฉพาะเมืองผู้เล่น = ชื่อ (≤40), ระบอบ, โหมด AI, คืนสิทธิ์ภาษี/ปันส่วน/แรงงาน/ล่ามอน
+//   คู่แข่งอ่านอย่างเดียว | ขั้นสูง = ความถี่การคิดของ AI (คนเดียว) | ออนไลน์ = ให้ AI ดูแลตอนออฟไลน์
+// - หน้าโลกใหม่: จำนวนเมือง, ขนาดแผนที่, ทรัพยากรเริ่มต้น, seed, เมืองของคุณ + โหมด AI, ชื่อ/ระบอบต่อเมือง (ค่าที่พิมพ์ไม่หาย)
+// - คำสั่งทุกตัวลงเมืองผู้เล่นเสมอ (dispatchCommand ไม่รับ kingdomId แล้ว)
 import { KINGDOM_IDS, KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { PERSONALITY_IDS, PERSONALITY_INFO } from '@/game/ai/personalities';
 import { MAX_KINGDOM_NAME } from '@/game/core/defaults';
@@ -11,6 +12,8 @@ import { startLocalWorld } from '@/game/client/local';
 import { getSession, setAiWhenOffline } from '@/game/client/session';
 import { showToast } from '@/game/ui/toast';
 import { actionAttr, escapeHtml, kColorStyle } from '@/game/utils/dom';
+import { AI_MODE_LABELS } from '@/game/commands/kingdom';
+import { aiModeOf, manualOf } from '@/game/ai/mode';
 import { isoWorld } from '@/game/world/IsometricWorld';
 
 const MAP_SIZES = [28, 40, 48, 64];
@@ -25,69 +28,102 @@ function personalityOptions(current) {
   return PERSONALITY_IDS.map((id) => `<option value="${escapeHtml(id)}"${id === current ? ' selected' : ''}>${escapeHtml(PERSONALITY_INFO[id].label)}</option>`).join('');
 }
 
-/** สวิตช์เปิด/ปิด (input checkbox ที่ CSS วาดเป็นสวิตช์: styles/controls.css .switch) */
-function switchField(id, checked, label, hint = '', { disabled = false } = {}) {
-  return `
-    <label class="switch-field" for="${escapeHtml(id)}">
-      <input type="checkbox" class="switch" id="${escapeHtml(id)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}>
-      <span class="switch-text"><span class="field-label">${escapeHtml(label)}</span>${hint ? `<span class="hint">${escapeHtml(hint)}</span>` : ''}</span>
-    </label>`;
+// ===========================================================================
+// หน้าตั้งค่า (§19): การ์ด "👑 อาณาจักรของคุณ" อันเดียวที่แก้ได้ + คู่แข่งอ่านอย่างเดียว + ขั้นสูง
+// ===========================================================================
+// โหมด AI ของเมืองผู้เล่น (ป้ายหลักจาก game/commands/kingdom.js — ข้อความเดียวกับบันทึกเมือง)
+const MODE_ORDER = ['advisor', 'off', 'auto'];
+const MODE_HINTS = {
+  advisor: 'AI ทำงานจุกจิกให้ (จุดเน้นแรงงาน ล่ามอน รักษาคนป่วย ซื้ออาหารตอนอด) ส่วนเรื่องใหญ่จะเสนอในการ์ด "ที่ปรึกษาแนะนำ" ให้คุณกด "ทำเลย"',
+  off: 'AI ไม่ทำอะไรเลย คุณสั่งเองทุกอย่าง',
+  auto: 'AI ตัดสินใจทุกอย่างแทนคุณ (นั่งดูเมืองเติบโตเอง)',
+};
+const MANUAL_NAMES = { tax: 'ภาษี', ration: 'ปันส่วน', labor: 'จุดเน้นแรงงาน', hunt: 'ล่ามอนสเตอร์' };
+
+function modeOptions(current, { online, prefix }) {
+  return MODE_ORDER.filter((m) => !(online && m === 'auto')).map((m) => `
+    <label class="mode-option${m === current ? ' is-selected' : ''}">
+      <input type="radio" name="${escapeHtml(prefix)}_aiMode" value="${m}"${m === current ? ' checked' : ''}>
+      <span class="mode-text">
+        <span class="field-label">${escapeHtml(AI_MODE_LABELS[m] ?? m)}${m === 'advisor' ? ' <span class="pill pill-ok">แนะนำ</span>' : ''}</span>
+        <span class="hint">${escapeHtml(MODE_HINTS[m])}</span>
+      </span>
+    </label>`).join('');
 }
 
-// ===========================================================================
-// หน้าตั้งค่า
-// ===========================================================================
-function settingsCard(kId, k, { editable }) {
+function myKingdomCard(kId, k) {
   const pal = KINGDOM_PALETTES[kId] || KINGDOM_PALETTES.K1;
-  const ai = k.ai || {};
-  const lock = editable ? '' : ' disabled';
-  const owner = isOnline() ? (k.owner?.name ? `👤 ${k.owner.name}` : '🤖 AI ดูแล') : '';
+  const online = isOnline();
+  const manual = Object.entries(manualOf(k)).filter(([, v]) => v).map(([key]) => MANUAL_NAMES[key]);
   return `
-    <div class="kingdom-config-card" ${kColorStyle(k.hex || pal.color)} data-kingdom-card="${escapeHtml(kId)}">
+    <div class="kingdom-config-card is-mine" ${kColorStyle(k.hex || pal.color)} data-kingdom-card="${escapeHtml(kId)}">
       <div class="cluster">
-        <span class="card-title">${escapeHtml(k.color || pal.emoji)} ${escapeHtml(k.name)}${owner ? ` <span class="pill pill-muted">${escapeHtml(owner)}</span>` : ''}</span>
-        ${ai.manualPolicy
-          ? `<span class="hint text-warn">คุณตั้งภาษี/ปันส่วนเอง AI จะไม่เปลี่ยน</span>
-             <button type="button" class="btn btn-sm"${lock} ${actionAttr('resetManualPolicy', kId)}>คืนสิทธิ์นโยบายให้ AI</button>`
-          : '<span class="hint">AI ตั้งภาษีและปันส่วนเอง</span>'}
+        <span class="card-title">${escapeHtml(k.color || pal.emoji)} ${escapeHtml(k.name)} <span class="k-you">👑 อาณาจักรของคุณ</span></span>
       </div>
-      <div class="kingdom-config-grid settings-grid">
+      <div class="kingdom-config-grid settings-grid-2">
         <label class="field">
           <span class="field-label">ชื่ออาณาจักร</span>
-          <input type="text" id="cfg_${escapeHtml(kId)}_name" value="${escapeHtml(k.name)}" maxlength="${MAX_KINGDOM_NAME}" placeholder="${escapeHtml(pal.defaultName)}"${lock}>
+          <input type="text" id="cfg_name" value="${escapeHtml(k.name)}" maxlength="${MAX_KINGDOM_NAME}" placeholder="${escapeHtml(pal.defaultName)}">
         </label>
         <label class="field">
           <span class="field-label">ระบอบการปกครอง</span>
-          <select id="cfg_${escapeHtml(kId)}_personality" title="${escapeHtml(PERSONALITY_INFO[k.personality]?.desc ?? '')}"${lock}>${personalityOptions(k.personality)}</select>
+          <select id="cfg_personality" title="${escapeHtml(PERSONALITY_INFO[k.personality]?.desc ?? '')}">${personalityOptions(k.personality)}</select>
         </label>
-        ${isOnline()
-          ? '<p class="hint">โลกออนไลน์: ตอนคุณออนไลน์คุณสั่งการเอง ตอนออฟไลน์ใช้สวิตช์ "ให้ AI ดูแลเมืองตอนคุณออฟไลน์" ด้านล่าง</p>'
-          : switchField(`cfg_${kId}_ai`, ai.enabled !== false, 'ให้ AI บริหารอาณาจักรนี้', 'ปิดแล้ว AI จะไม่สร้าง/ค้าขาย/ทำสงครามเอง', { disabled: !editable })}
       </div>
-      <p class="hint persona-desc" data-persona-desc="${escapeHtml(kId)}">${escapeHtml(PERSONALITY_INFO[k.personality]?.desc ?? '')}</p>
+      <p class="hint persona-desc" id="cfg_persona_desc">${escapeHtml(PERSONALITY_INFO[k.personality]?.desc ?? '')}</p>
+      <fieldset class="mode-group">
+        <legend class="field-label">โหมด AI ของเมืองคุณ</legend>
+        ${modeOptions(aiModeOf(k), { online, prefix: 'cfg' })}
+        ${online ? '<p class="hint">โลกออนไลน์: ตอนคุณออฟไลน์ใช้สวิตช์ "ให้ AI ดูแลเมืองตอนคุณออฟไลน์" ด้านล่าง</p>' : ''}
+      </fieldset>
+      ${manual.length
+        ? `<div class="manual-row">
+            <span class="hint text-warn">คุณตั้ง${escapeHtml(manual.join(', '))}เอง — AI จะไม่เปลี่ยนเรื่องเหล่านี้</span>
+            <button type="button" class="btn btn-sm" ${actionAttr('resetManualPolicy')}>คืนสิทธิ์ให้ AI ดูแล</button>
+          </div>`
+        : '<p class="hint">ภาษี ปันส่วน จุดเน้นแรงงาน และการล่ามอน: AI ปรับให้ตามโหมด (ถ้าคุณตั้งเองที่หมวดนโยบาย AI จะไม่ทับ)</p>'}
+    </div>`;
+}
+
+function rivalRow(kId, k) {
+  const online = isOnline();
+  const who = online ? (k.owner?.name ? `👤 ${k.owner.name}` : '🤖 AI ดูแล') : '🤖 AI เล่นเอง';
+  return `
+    <div class="rival-setting" ${kColorStyle(k.hex)}>
+      <span class="k-dot" aria-hidden="true"></span>
+      <strong>${escapeHtml(k.name)}</strong>
+      <span class="hint">${escapeHtml(PERSONALITY_INFO[k.personality]?.label ?? k.regime ?? '')}</span>
+      <span class="pill pill-muted">${escapeHtml(who)}</span>
     </div>`;
 }
 
 /** เปิดหน้าตั้งค่า (modals.js ของผู้ช่วย3 เรียกชื่อนี้ตอน openModal('settingsModal')) */
 export function openSettingsModal() {
+  const mine = myKingdomId();
   const container = $('perKingdomSettingsContainer');
   if (container) {
-    const online = isOnline();
-    const mine = myKingdomId();
-    const entries = Object.entries(gameState.kingdoms).filter(([id]) => !online || id === mine);
-    container.innerHTML = entries.length
-      ? entries.map(([id, k]) => settingsCard(id, k, { editable: true })).join('')
+    const k = mine ? gameState.kingdoms[mine] : null;
+    container.innerHTML = k
+      ? myKingdomCard(mine, k)
       : '<p class="empty-state">คุณยังไม่มีอาณาจักรในโลกนี้ เลือกอาณาจักรก่อนแล้วจึงตั้งค่าได้</p>';
+    const sel = $('cfg_personality');
+    if (sel) {
+      sel.onchange = () => {
+        const desc = $('cfg_persona_desc');
+        if (desc) desc.textContent = PERSONALITY_INFO[sel.value]?.desc ?? '';
+        sel.title = PERSONALITY_INFO[sel.value]?.desc ?? '';
+      };
+    }
+    // ไฮไลต์ตัวเลือกโหมดที่เลือกอยู่
+    container.querySelectorAll('input[name="cfg_aiMode"]').forEach((r) => {
+      r.onchange = () => container.querySelectorAll('.mode-option').forEach((o) => o.classList.toggle('is-selected', o.contains(r) && r.checked));
+    });
   }
-  // คำอธิบายบุคลิกเปลี่ยนตามตัวเลือก
-  container?.querySelectorAll('select[id$="_personality"]').forEach((sel) => {
-    sel.onchange = () => {
-      const kId = sel.id.split('_')[1];
-      const desc = container.querySelector(`[data-persona-desc="${kId}"]`);
-      if (desc) desc.textContent = PERSONALITY_INFO[sel.value]?.desc ?? '';
-      sel.title = PERSONALITY_INFO[sel.value]?.desc ?? '';
-    };
-  });
+  const rivals = $('rivalSettingsContainer');
+  if (rivals) {
+    const others = Object.entries(gameState.kingdoms).filter(([id]) => id !== mine);
+    rivals.innerHTML = others.length ? others.map(([id, k]) => rivalRow(id, k)).join('') : '<p class="hint">ไม่มีเมืองอื่นในโลกนี้</p>';
+  }
 
   const interval = $('aiIntervalSelect');
   if (interval) {
@@ -95,7 +131,7 @@ export function openSettingsModal() {
     interval.disabled = isOnline();
   }
   const intervalHint = $('aiIntervalHint');
-  if (intervalHint) intervalHint.textContent = isOnline() ? 'โลกออนไลน์: เซิร์ฟเวอร์เป็นคนกำหนดความถี่การคิดของทุกอาณาจักร' : 'ความถี่ที่ AI ของทุกอาณาจักรคิดและตัดสินใจเอง (กดปุ่ม "คิดทันที" เพื่อสั่งให้คิดตอนนี้ได้)';
+  if (intervalHint) intervalHint.textContent = isOnline() ? 'โลกออนไลน์: เซิร์ฟเวอร์เป็นคนกำหนดความถี่การคิดของทุกอาณาจักร' : 'ความถี่ที่ AI ของทุกอาณาจักร (รวมที่ปรึกษาของคุณ) คิดและตัดสินใจเอง';
 
   const onlineSection = $('onlineSettingsSection');
   if (onlineSection) onlineSection.hidden = !isOnline();
@@ -106,30 +142,29 @@ export function openSettingsModal() {
 }
 
 /**
- * ปุ่ม "บันทึกการตั้งค่าทั้งหมด": ส่งคำสั่ง configureKingdom เฉพาะเมือง/ช่องที่แก้จริง
- * (คำสั่งตรวจชื่อ/บุคลิกเอง, คนเดียวระบุ kingdomId ได้ทุกเมือง, ออนไลน์ server ใช้เมืองของบัญชีเสมอและห้ามส่ง aiEnabled)
+ * ปุ่ม "บันทึกการตั้งค่า": ส่ง configureKingdom ของเมืองผู้เล่นเฉพาะช่องที่แก้จริง (คำสั่งลงเมืองผู้เล่นเสมอ)
+ * ออนไลน์ห้ามเลือก "ให้ AI เล่นแทน" (ไม่มีตัวเลือกให้กดอยู่แล้ว)
  */
 export async function saveSettings() {
   const online = isOnline();
-  const cards = [...document.querySelectorAll('[data-kingdom-card]')];
-  let sent = 0;
-  let failed = 0;
-  for (const card of cards) {
-    const kId = card.dataset.kingdomCard;
-    const k = gameState.kingdoms[kId];
-    if (!k) continue;
+  const mine = myKingdomId();
+  const k = mine ? gameState.kingdoms[mine] : null;
+  let sent = false;
+  let failed = false;
+  if (k && $('cfg_name')) {
     const patch = {};
-    const name = cleanName($(`cfg_${kId}_name`)?.value, k.name);
+    const name = cleanName($('cfg_name')?.value, k.name);
     if (name !== k.name) patch.name = name;
-    const personality = $(`cfg_${kId}_personality`)?.value;
+    const personality = $('cfg_personality')?.value;
     if (PERSONALITY_IDS.includes(personality) && personality !== k.personality) patch.personality = personality;
-    const aiSwitch = $(`cfg_${kId}_ai`);
-    if (!online && aiSwitch && aiSwitch.checked !== (k.ai?.enabled !== false)) patch.aiEnabled = aiSwitch.checked;
-    if (!Object.keys(patch).length) continue;
-    sent++;
-    // ผลลัพธ์ (สำเร็จ/เหตุผลที่ทำไม่ได้) แสดงเป็น toast โดยตัวรันคำสั่งอยู่แล้ว
-    const res = await dispatchCommand('configureKingdom', patch, { kingdomId: kId });
-    if (!res?.ok) failed++;
+    const mode = document.querySelector('input[name="cfg_aiMode"]:checked')?.value;
+    if (MODE_ORDER.includes(mode) && mode !== aiModeOf(k) && !(online && mode === 'auto')) patch.aiMode = mode;
+    if (Object.keys(patch).length) {
+      sent = true;
+      // ผลลัพธ์ (สำเร็จ/เหตุผลที่ทำไม่ได้) แสดงเป็น toast โดยตัวรันคำสั่งอยู่แล้ว
+      const res = await dispatchCommand('configureKingdom', patch);
+      if (!res?.ok) failed = true;
+    }
   }
 
   let intervalChanged = false;
@@ -142,43 +177,51 @@ export async function saveSettings() {
     }
   }
   if (!sent && !intervalChanged) showToast('ไม่มีการตั้งค่าที่เปลี่ยน', 'info');
-  // ถ้ามีเมืองที่บันทึกไม่ผ่าน เปิดหน้าต่างค้างไว้ให้แก้ (ค่าเดิมยังอยู่ในฟอร์ม)
+  // บันทึกไม่ผ่าน = เปิดหน้าต่างค้างไว้ให้แก้ (ค่าเดิมยังอยู่ในฟอร์ม)
   if (!failed) hideModal('settingsModal');
 }
 
-/** คืนสิทธิ์ตั้งภาษี/ปันส่วนให้ AI (configureKingdom { manualPolicy: false }) */
-export async function resetManualPolicy(kId) {
-  if (!gameState.kingdoms[kId]) return;
-  await dispatchCommand('configureKingdom', { manualPolicy: false }, { kingdomId: kId });
+/** คืนสิทธิ์ภาษี/ปันส่วน/แรงงาน/ล่ามอนให้ AI ของเมืองผู้เล่น (configureKingdom { resetManual: true }) */
+export async function resetManualPolicy() {
+  if (!myKingdomId()) return;
+  await dispatchCommand('configureKingdom', { resetManual: true });
   if (!$('settingsModal')?.classList.contains('hidden')) openSettingsModal();
 }
 
 // ===========================================================================
-// หน้าโลกใหม่
+// หน้าโลกใหม่: เลือกเมืองของคุณ + โหมด AI | เมืองอื่นตั้งชื่อ/ระบอบได้ (AI เล่นเองเสมอ)
 // ===========================================================================
 // ค่าที่ผู้เล่นพิมพ์ไว้ต่อเมือง จำไว้ตอนเปลี่ยนจำนวนเมือง (QA ผู้ช่วย2 ข้อ 14)
 const draft = {};
+let draftPlayer = null;
+let draftMode = 'advisor';
 
 function rememberDraft() {
   document.querySelectorAll('[data-new-kingdom]').forEach((row) => {
     const kId = row.dataset.newKingdom;
-    draft[kId] = {
-      name: $(`new_${kId}_name`)?.value ?? '',
-      personality: $(`new_${kId}_personality`)?.value,
-      aiEnabled: Boolean($(`new_${kId}_ai`)?.checked),
-    };
+    draft[kId] = { name: $(`new_${kId}_name`)?.value ?? '', personality: $(`new_${kId}_personality`)?.value };
   });
+  const p = document.querySelector('input[name="newPlayerKingdom"]:checked')?.value;
+  if (p) draftPlayer = p;
+  const m = document.querySelector('input[name="new_aiMode"]:checked')?.value;
+  if (MODE_ORDER.includes(m)) draftMode = m;
 }
 
-function newWorldRow(kId) {
+function newWorldRow(kId, playerId) {
   const pal = KINGDOM_PALETTES[kId];
   const d = draft[kId] || {};
   const personality = d.personality || pal.personality;
-  const aiEnabled = d.aiEnabled ?? kId !== 'K1';
+  const isPlayer = kId === playerId;
   return `
-    <div class="kingdom-config-card" ${kColorStyle(pal.color)} data-new-kingdom="${escapeHtml(kId)}">
-      <div class="cluster"><span class="card-title">${escapeHtml(pal.emoji)} อาณาจักรที่ ${escapeHtml(KINGDOM_IDS.indexOf(kId) + 1)}</span></div>
-      <div class="kingdom-config-grid settings-grid">
+    <div class="kingdom-config-card${isPlayer ? ' is-mine' : ''}" ${kColorStyle(pal.color)} data-new-kingdom="${escapeHtml(kId)}">
+      <div class="cluster">
+        <label class="player-pick">
+          <input type="radio" name="newPlayerKingdom" value="${escapeHtml(kId)}"${isPlayer ? ' checked' : ''}>
+          <span class="card-title">${escapeHtml(pal.emoji)} อาณาจักรที่ ${escapeHtml(KINGDOM_IDS.indexOf(kId) + 1)}</span>
+        </label>
+        ${isPlayer ? '<span class="k-you">👑 เมืองของคุณ</span>' : '<span class="pill pill-muted">🤖 AI เล่นเอง</span>'}
+      </div>
+      <div class="kingdom-config-grid settings-grid-2">
         <label class="field">
           <span class="field-label">ชื่ออาณาจักร</span>
           <input type="text" id="new_${escapeHtml(kId)}_name" value="${escapeHtml(d.name ?? '')}" maxlength="${MAX_KINGDOM_NAME}" placeholder="${escapeHtml(pal.defaultName)}">
@@ -187,17 +230,30 @@ function newWorldRow(kId) {
           <span class="field-label">ระบอบการปกครอง</span>
           <select id="new_${escapeHtml(kId)}_personality">${personalityOptions(personality)}</select>
         </label>
-        ${switchField(`new_${kId}_ai`, aiEnabled, 'ให้ AI บริหาร', kId === 'K1' ? 'ปิดไว้ถ้าอยากบริหารอาณาจักรแรกเอง' : '')}
       </div>
     </div>`;
 }
 
-/** วาดแถวตั้งค่าเมืองตามจำนวนที่เลือก (ค่าที่พิมพ์ไว้ไม่หาย) */
+/** วาดแถวตั้งค่าเมืองตามจำนวนที่เลือก (ค่าที่พิมพ์ไว้ไม่หาย) + โหมด AI ของเมืองผู้เล่น */
 export function renderNewWorldKingdomRows(count) {
   rememberDraft();
   const n = Math.min(KINGDOM_IDS.length, Math.max(2, Number(count) || 3));
+  const ids = KINGDOM_IDS.slice(0, n);
+  if (!ids.includes(draftPlayer)) draftPlayer = ids[0];
   const container = $('newWorldKingdomsSetup');
-  if (container) container.innerHTML = KINGDOM_IDS.slice(0, n).map(newWorldRow).join('');
+  if (container) {
+    container.innerHTML = `
+      <fieldset class="mode-group">
+        <legend class="field-label">โหมด AI ของเมืองคุณ</legend>
+        ${modeOptions(draftMode, { online: false, prefix: 'new' })}
+      </fieldset>
+      <p class="hint">เลือกเมืองของคุณด้วยวงกลมหน้าชื่อ (เล่นได้ 1 เมือง) — เมืองอื่น AI เล่นเองเสมอ</p>
+      ${ids.map((id) => newWorldRow(id, draftPlayer)).join('')}`;
+    // เปลี่ยนเมืองของคุณ/โหมด → วาดป้ายใหม่ (ค่าที่พิมพ์ไม่หาย)
+    container.querySelectorAll('input[name="newPlayerKingdom"], input[name="new_aiMode"]').forEach((r) => {
+      r.onchange = () => renderNewWorldKingdomRows(n);
+    });
+  }
 }
 
 /** เปิดหน้าโลกใหม่ (modals.js ของผู้ช่วย3 เรียกชื่อนี้ตอน openModal('newGameModal')) */
@@ -207,10 +263,14 @@ export function openNewWorldModal() {
   if (sizeSel) {
     sizeSel.innerHTML = MAP_SIZES.map((s) => `<option value="${s}"${s === gameState.mapSize ? ' selected' : ''}>${{ 28: 'เล็ก', 40: 'กลาง', 48: 'ใหญ่', 64: 'มหึมา' }[s]} (${s} × ${s} ช่อง)</option>`).join('');
   }
-  // ครั้งแรกที่เปิด ให้แถวเริ่มจากค่าของโลกปัจจุบัน
+  // ครั้งแรกที่เปิด ให้แถวเริ่มจากค่าของโลกปัจจุบัน (เมืองของคุณ + โหมดเดิม)
   if (!document.querySelector('[data-new-kingdom]')) {
-    for (const [kId, k] of Object.entries(gameState.kingdoms)) {
-      draft[kId] ??= { name: k.name, personality: k.personality, aiEnabled: k.ai?.enabled !== false };
+    for (const [kId, k] of Object.entries(gameState.kingdoms)) draft[kId] ??= { name: k.name, personality: k.personality };
+    const mine = myKingdomId();
+    if (mine) {
+      draftPlayer = mine;
+      const mode = aiModeOf(gameState.kingdoms[mine]);
+      draftMode = MODE_ORDER.includes(mode) ? mode : 'advisor';
     }
     if (countSel) countSel.value = String(Math.min(5, Math.max(2, Object.keys(gameState.kingdoms).length)));
   }
@@ -230,22 +290,24 @@ export function createNewWorld() {
   const difficulty = $('startDifficulty')?.value || 'normal';
   const seedText = $('newSeedInput')?.value.trim() ?? '';
   const seed = seedText ? (Number.isFinite(Number(seedText)) ? Number(seedText) : seedText) : undefined;
-  const kingdoms = KINGDOM_IDS.slice(0, count).map((id) => ({
+  const ids = KINGDOM_IDS.slice(0, count);
+  const kingdoms = ids.map((id) => ({
     id,
     name: cleanName(draft[id]?.name, KINGDOM_PALETTES[id].defaultName),
     personality: PERSONALITY_IDS.includes(draft[id]?.personality) ? draft[id].personality : KINGDOM_PALETTES[id].personality,
-    aiEnabled: draft[id]?.aiEnabled ?? id !== 'K1',
   }));
+  const playerKingdom = ids.includes(draftPlayer) ? draftPlayer : ids[0];
 
   try {
-    startLocalWorld(isoWorld, { seed, mapSize, kingdoms, difficulty, activeKingdom: 'K1' });
+    startLocalWorld(isoWorld, { seed, mapSize, kingdoms, difficulty, playerKingdom, playerAiMode: draftMode });
   } catch (err) {
     console.error('[settings] สร้างโลกใหม่ไม่สำเร็จ', err);
     showToast('สร้างโลกใหม่ไม่สำเร็จ ลองใหม่อีกครั้ง', 'danger');
     return;
   }
   hideModal('newGameModal');
-  showToast(`🌍 สร้างโลกใหม่แล้ว: ${count} อาณาจักร • ${mapSize}×${mapSize} ช่อง • รหัสแผนที่ ${gameState.seed}`, 'ok');
+  const myName = gameState.kingdoms[playerKingdom]?.name ?? playerKingdom;
+  showToast(`🌍 สร้างโลกใหม่แล้ว: คุณคือ ${myName} • ${count} อาณาจักร • ${mapSize}×${mapSize} ช่อง • รหัสแผนที่ ${gameState.seed}`, 'ok');
 }
 
 // ===========================================================================

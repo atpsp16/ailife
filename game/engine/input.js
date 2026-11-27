@@ -6,6 +6,7 @@ import { buildingLabel } from '@/game/config/buildings';
 import { myKingdomId } from '@/game/client/dispatch';
 import { canExecute } from '@/game/commands';
 import { clearPlacement, placement, setPlacement } from '@/game/render/placement';
+import { stopFollow } from '@/game/render/camera';
 import * as construction from '@/game/sim/systems/construction';
 import * as placementWorld from '@/game/sim/world/placement';
 import { simulation } from '@/game/sim/Simulation';
@@ -43,6 +44,7 @@ export function initCameraControls(signal) {
       const dx = e.clientX - lastMouse.x;
       const dy = e.clientY - lastMouse.y;
       dragDistance += Math.hypot(dx, dy);
+      if (dragDistance >= 5) stopFollow('drag'); // ลากเอง = เลิกให้กล้องตามคน
       isoWorld.camera.x += dx;
       isoWorld.camera.y += dy;
       lastMouse = { x: e.clientX, y: e.clientY };
@@ -93,6 +95,7 @@ export function initCameraControls(signal) {
       const dx = e.touches[0].clientX - lastMouse.x;
       const dy = e.touches[0].clientY - lastMouse.y;
       dragDistance += Math.hypot(dx, dy);
+      if (dragDistance >= 8) stopFollow('drag');
       isoWorld.camera.x += dx;
       isoWorld.camera.y += dy;
       lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -121,6 +124,7 @@ export function initCameraControls(signal) {
 
   let minimapDragging = false;
   const moveCameraFromMinimap = (e) => {
+    stopFollow('drag');
     // ใช้พื้นที่ภายใน (ไม่รวมขอบ) และเล็งไปที่กลางช่อง
     const rect = minimap.getBoundingClientRect();
     const x = e.clientX - rect.left - minimap.clientLeft;

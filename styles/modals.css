@@ -75,6 +75,39 @@
 }
 .modal-footer .btn, .modal-footer .tool-btn { min-height: 36px; padding: 0 var(--sp-4); }
 
+/* ---------- หน้าตั้งค่า / โลกใหม่ (§19: เมืองของคุณ + โหมด AI) ---------- */
+.kingdom-config-card.is-mine { border-color: var(--gold-line); }
+.settings-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); align-items: end; }
+.mode-group { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.mode-group > legend { margin-bottom: 6px; padding: 0; }
+.mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+.mode-option:hover { border-color: var(--border-strong); }
+.mode-option.is-selected, .mode-option:has(input:checked) { border-color: var(--gold-line); background: var(--gold-soft); }
+.mode-option input { margin-top: 3px; accent-color: var(--gold); flex-shrink: 0; width: 18px; height: 18px; }
+.mode-option:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.manual-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.rival-settings { display: flex; flex-direction: column; gap: 6px; }
+.rival-setting { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: var(--surface-raised); border-left: 3px solid var(--k-color, var(--border-strong)); }
+.rival-setting .k-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--k-color, var(--text-3)); }
+.rival-setting .pill { margin-left: auto; }
+.player-pick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.player-pick input { width: 18px; height: 18px; accent-color: var(--gold); }
+.settings-advanced > summary { cursor: pointer; list-style: none; }
+.settings-advanced > summary::-webkit-details-marker { display: none; }
+.settings-advanced > summary::before { content: '▸'; color: var(--text-3); }
+.settings-advanced[open] > summary::before { content: '▾'; }
+@media (max-width: 600px) { .settings-grid-2 { grid-template-columns: 1fr; } }
+
 /* ---------- section ---------- */
 .modal-section { display: flex; flex-direction: column; gap: var(--sp-3); }
 .section-title {

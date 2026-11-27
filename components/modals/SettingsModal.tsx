@@ -1,16 +1,16 @@
 import Icon from '@/components/ui/Icon';
 import ModalFrame from './ModalFrame';
 
-// หน้าตั้งค่า — game/ui/settings.js (openSettingsModal) เติมการ์ดรายเมืองและตัวเลือกความถี่เอง
-// ต่อเมือง: ชื่อ, บุคลิก, เปิด/ปิด AI (คนเดียว), คืนสิทธิ์นโยบาย | ส่วนกลาง: ความถี่การคิด (คนเดียว) | ออนไลน์: AI ดูแลตอนออฟไลน์
+// หน้าตั้งค่า (§19 "1 ผู้เล่น = 1 เมือง") — game/ui/settings.js (openSettingsModal) เติมเนื้อหาเอง
+// อาณาจักรของคุณ: ชื่อ ระบอบ โหมด AI คืนสิทธิ์ | คู่แข่ง: อ่านอย่างเดียว | ขั้นสูง: ความถี่การคิด (คนเดียว) | ออนไลน์: AI ดูแลตอนออฟไลน์
 export default function SettingsModal() {
   return (
     <ModalFrame
       id="settingsModal"
       wide
       icon="sliders"
-      title="ตั้งค่าอาณาจักรและสมอง AI"
-      subtitle="ตั้งชื่ออาณาจักร เลือกระบอบการปกครอง และกำหนดว่าจะให้ AI บริหารอาณาจักรไหน"
+      title="ตั้งค่าเมืองของคุณ"
+      subtitle="ตั้งชื่อ เลือกระบอบการปกครอง และเลือกว่าจะให้ AI ช่วยแค่ไหน"
       footer={
         <button className="btn btn-primary" id="btnSaveSettings">
           <Icon name="check" />
@@ -21,23 +21,17 @@ export default function SettingsModal() {
       <section className="modal-section">
         <h4 className="section-title">
           <Icon name="crown" />
-          อาณาจักร
+          อาณาจักรของคุณ
         </h4>
         <div id="perKingdomSettingsContainer" className="stack"></div>
       </section>
 
       <section className="modal-section">
         <h4 className="section-title">
-          <Icon name="clock" />
-          จังหวะการคิดของ AI
+          <Icon name="users" />
+          คู่แข่ง (AI เล่นเอง — ดูได้อย่างเดียว)
         </h4>
-        <label className="field">
-          <span className="field-label">ความถี่การคิดอัตโนมัติ</span>
-          <select id="aiIntervalSelect" defaultValue="0.5">
-            <option value="0.5">ทุก 12 ชั่วโมงในเกม</option>
-          </select>
-          <span id="aiIntervalHint" className="hint">ความถี่ที่ AI ของทุกอาณาจักรคิดและตัดสินใจเอง</span>
-        </label>
+        <div id="rivalSettingsContainer" className="rival-settings"></div>
       </section>
 
       {/* แสดงเฉพาะโหมดออนไลน์ (settings.js ตั้ง hidden) */}
@@ -54,6 +48,20 @@ export default function SettingsModal() {
           </span>
         </label>
       </section>
+
+      <details className="modal-section settings-advanced">
+        <summary className="section-title">
+          <Icon name="clock" />
+          ขั้นสูง
+        </summary>
+        <label className="field">
+          <span className="field-label">ความถี่การคิดอัตโนมัติของ AI</span>
+          <select id="aiIntervalSelect" defaultValue="0.5">
+            <option value="0.5">ทุก 12 ชั่วโมงในเกม</option>
+          </select>
+          <span id="aiIntervalHint" className="hint">ความถี่ที่ AI ของทุกอาณาจักรคิดและตัดสินใจเอง</span>
+        </label>
+      </details>
     </ModalFrame>
   );
 }

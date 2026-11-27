@@ -6,6 +6,7 @@ import { getDayPhaseInfo } from '@/game/core/time';
 import { positionSmoother } from '@/game/render/interp';
 import { isRaisedMountain } from '@/game/render/iso';
 import { spritesVersion } from '@/game/render/assets';
+import { followTick } from '@/game/render/camera';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 import { ChatLayer } from '@/game/render/pixi/ChatLayer';
 import { css } from '@/game/render/pixi/colors';
@@ -206,9 +207,11 @@ class PixiWorldScene {
       this.height = height;
     }
 
+    const now = performance.now();
+    // กล้องตามชาวเมือง (camera.js) ก่อนคำนวณส่วนที่อยู่บนจอ
+    followTick(world, now);
     const cam = world.camera;
     const zoom = cam.zoom > 0 ? cam.zoom : 1;
-    const now = performance.now();
     this.updateTextureScale(zoom, now);
 
     // Ticker.system ของ Pixi (งาน GC + EventsTicker) เดินจากเฟรมของเกม ไม่มีลูป rAF แยก

@@ -80,15 +80,20 @@
 .hud-a .speed-btn.active { border-color: var(--a-amber); background: var(--a-amber); color: var(--a-on-amber); font-weight: 700; }
 
 /* แถบทรัพยากร */
+/* แถบทรัพยากรอยู่บรรทัดเดียวเสมอ (ไม่ให้ "ความสุข" ตกบรรทัดสอง) — จอแคบเลื่อนแนวนอนแทน */
 .resource-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
   min-width: 0;
   min-height: 64px;
   padding: 6px 8px;
+  /* กันล้น (เช่นมีป้ายป่วย + ค้างค่าจ้างพร้อมกันบนจอแคบ): เลื่อนแนวนอนได้แทนตกบรรทัด */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.resource-bar::-webkit-scrollbar { display: none; }
 .res-chip2 {
   display: inline-flex;
   align-items: center;
@@ -117,6 +122,7 @@
 .res-chip2 .rate.pos { color: #86efac; background: none; }
 .res-chip2 .rate.neg { color: #fca5a5; background: none; }
 .res-chip2 .rate.neu { color: #cbd5e1; background: none; }
+.res-chip2 .rate-win { font-weight: 400; opacity: 0.85; }
 .res-chip2.is-warn strong { color: #fca5a5; }
 .res-divider { width: 1px; height: 36px; margin: 0 6px; background: rgba(148, 163, 184, 0.35); }
 .resource-bar #govWagePill { margin: 0 6px; }
@@ -407,6 +413,8 @@
 .advice-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .advice-cost { flex: 1 1 120px; font-size: 13px; color: #fde68a; }
 .advice-cost.is-short { color: #fca5a5; }
+.advice-eta { display: block; font-size: 12px; color: #93c5fd; }
+.advice-why { font-size: 12px; color: #fca5a5; line-height: 1.4; }
 .advice-foot .btn { min-height: 36px; padding: 0 14px; }
 .advice-empty { font-size: 13px; color: #cbd5e1; line-height: 1.5; }
 .btn-info { background: var(--a-info); border-color: var(--a-info); color: #0b1220; font-weight: 700; }
@@ -432,7 +440,20 @@
 /* toast: ลอยเหนือแถบหมวด | เปิดลิ้นชักอยู่ = ย้ายขึ้นไปใต้แถบบน ไม่ทับลิ้นชัก */
 body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 104px; bottom: auto; }
 
-/* ---------- จอกลาง (≤1180px): แถบทรัพยากรขึ้นบรรทัดใหม่ได้, คอลัมน์ขวาแคบลง ---------- */
+/* จอ ≤1360px: ชิปทรัพยากรชิดขึ้น ให้แถบพอดีบรรทัดเดียวข้างการ์ดเวลา */
+@media (max-width: 1360px) {
+  .res-chip2 { padding: 4px 7px; gap: 6px; }
+  .res-chip2-icon { font-size: 18px; }
+  .res-divider { margin: 0 3px; }
+}
+
+@media (max-width: 1300px) {
+  .hud-a .time-card { width: 220px; }
+  .res-chip2 { padding: 4px 5px; gap: 5px; }
+  .res-chip2-tx strong { font-size: 17px; }
+}
+
+/* ---------- จอกลาง (≤1180px): แถบทรัพยากรขึ้นบรรทัดใหม่ทั้งแถบ (ใต้การ์ดเวลา), คอลัมน์ขวาแคบลง ---------- */
 @media (max-width: 1180px) {
   :root { --a-col-w: 300px; }
   .hud-a .top-bar { flex-wrap: wrap; }

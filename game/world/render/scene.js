@@ -8,10 +8,13 @@ import { chatBubbles, drawBubbles } from '@/game/render/chatBubbles';
 import { glowRadius } from '@/game/world/render/objects';
 import { mountainSprite, resourceSprite } from '@/game/render/assets';
 import { monsterAnim } from '@/game/render/monsterAnim';
+import { followTick } from '@/game/render/camera';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 
 export class SceneRenderer {
   render(ctx, width, height, overlays) {
+    // กล้องตามชาวเมือง (camera.js) ก่อนวาดพื้นและคำนวณส่วนที่อยู่บนจอ
+    followTick(this);
     const dayPhase = getDayPhaseInfo(gameState.minutes);
     const grid = this.grid;
     const N = grid.length;
