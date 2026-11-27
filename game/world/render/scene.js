@@ -6,7 +6,7 @@ import { positionSmoother } from '@/game/render/interp';
 import { buildingLit, markIndoors } from '@/game/render/occupancy';
 import { chatBubbles, drawBubbles } from '@/game/render/chatBubbles';
 import { glowRadius } from '@/game/world/render/objects';
-import { mountainSprite, resourceSprite } from '@/game/render/assets';
+import { isPixelArt, mountainSprite, PIXEL_BACKDROP, resourceSprite } from '@/game/render/assets';
 import { monsterAnim } from '@/game/render/monsterAnim';
 import { followTick } from '@/game/render/camera';
 import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
@@ -23,15 +23,19 @@ export class SceneRenderer {
     const N = grid.length;
     const fog = !!overlays.fog;
 
-    // พื้นหลังท้องฟ้าเปลี่ยนสีตามช่วงเวลา เช้า/กลางวัน/เย็น/กลางคืน
-    const skyGrad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, Math.max(width, height) * 0.75);
-    skyGrad.addColorStop(0, dayPhase.skyTop);
-    skyGrad.addColorStop(1, dayPhase.skyBot);
-    ctx.fillStyle = skyGrad;
+    // พื้นหลังท้องฟ้าเปลี่ยนสีตามช่วงเวลา เช้า/กลางวัน/เย็น/กลางคืน | ชุดพิกเซล = ทะเลเข้มสีเรียบ ไม่มีดาว (ตรงกับ Pixi)
+    const pixel = isPixelArt();
+    if (pixel) ctx.fillStyle = PIXEL_BACKDROP;
+    else {
+      const skyGrad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, Math.max(width, height) * 0.75);
+      skyGrad.addColorStop(0, dayPhase.skyTop);
+      skyGrad.addColorStop(1, dayPhase.skyBot);
+      ctx.fillStyle = skyGrad;
+    }
     ctx.fillRect(0, 0, width, height);
 
     // ดวงดาวระยิบระยับในตอนกลางคืน
-    if (dayPhase.isNight) {
+    if (dayPhase.isNight && !pixel) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
       for (let s = 0; s < 45; s++) {
         const sx = ((s * 197) % width);

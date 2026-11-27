@@ -92,6 +92,9 @@ export function spriteFrame(name) {
 /** ชุดภาพปัจจุบันเป็นพิกเซลอาร์ต (nearest, ซูมเป็นขั้น, ท่าทางเป็นเฟรม) */
 export const isPixelArt = () => !!atlas?.pixel;
 
+/** ชุดพิกเซล: พื้นหลังรอบแผนที่ = ทะเลเทอร์ควอยซ์เข้ม (สีในจานสีกลาง) แทนท้องฟ้าไล่สี+ดาว — แสงตามช่วงเวลายังทับเหมือนเดิม */
+export const PIXEL_BACKDROP = '#0a2f36';
+
 /** ผู้ใช้เลือกชุดพิกเซล: ?art=pixel | ?art=classic (จำไว้ใน localStorage) */
 export function wantsPixelArt() {
   if (typeof window === 'undefined') return false;

@@ -5,7 +5,7 @@ import { gameState } from '@/game/core/state';
 import { getDayPhaseInfo } from '@/game/core/time';
 import { positionSmoother } from '@/game/render/interp';
 import { isRaisedMountain } from '@/game/render/iso';
-import { spritesVersion } from '@/game/render/assets';
+import { isPixelArt, PIXEL_BACKDROP, spritesVersion } from '@/game/render/assets';
 import { followTick } from '@/game/render/camera';
 import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
@@ -84,7 +84,9 @@ class SkyLayer {
   }
 
   update(width, height, phase, animTime) {
-    const key = `${width}|${height}|${phase.skyTop}|${phase.skyBot}`;
+    // ชุดพิกเซล: ทะเลเข้มสีเรียบ ไม่มีดาว (assets.js PIXEL_BACKDROP)
+    const pixel = isPixelArt();
+    const key = `${width}|${height}|${phase.skyTop}|${phase.skyBot}|${pixel ? 1 : 0}`;
     if (key !== this.key) {
       this.key = key;
       const cw = Math.max(1, Math.ceil(width / 4));
@@ -92,18 +94,21 @@ class SkyLayer {
       this.source.resize(cw, ch, 1);
       const ctx = this.canvas.getContext('2d');
       ctx.setTransform(cw / width, 0, 0, ch / height, 0, 0);
-      const grad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, Math.max(width, height) * 0.75);
-      grad.addColorStop(0, phase.skyTop);
-      grad.addColorStop(1, phase.skyBot);
-      ctx.fillStyle = grad;
+      if (pixel) ctx.fillStyle = PIXEL_BACKDROP;
+      else {
+        const grad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, Math.max(width, height) * 0.75);
+        grad.addColorStop(0, phase.skyTop);
+        grad.addColorStop(1, phase.skyBot);
+        ctx.fillStyle = grad;
+      }
       ctx.fillRect(0, 0, width, height);
       this.source.update();
       this.texture.update();
       this.sprite.scale.set(width / cw, height / ch);
     }
 
-    this.stars.visible = !!phase.isNight;
-    if (!phase.isNight) return;
+    this.stars.visible = !!phase.isNight && !pixel;
+    if (!this.stars.visible) return;
     const starKey = `${width}|${height}`;
     const stars = this.stars.children;
     for (let s = 0; s < STAR_COUNT; s++) {
