@@ -13,7 +13,7 @@
 | เล่นคนเดียว | เอนจิ้นเกมรันในเบราว์เซอร์ | Node.js เท่านั้น |
 | เล่นออนไลน์ (หลายคน, โลกถาวร 24 ชม.) | เซิร์ฟเวอร์เกม (game server) รันโลกตลอดเวลา ผู้เล่นเข้าสู่ระบบแล้วต่อผ่าน WebSocket | Docker (PostgreSQL) + `.env.local` |
 
-**เล่นบนเว็บได้เลย (โหมดคนเดียว):** <https://namtancrazy37-hash.github.io/ailife/> — build อัตโนมัติจาก `main` ด้วย [.github/workflows/pages.yml](.github/workflows/pages.yml)
+**เล่นบนเว็บได้เลย (โหมดคนเดียว):** <https://atpsp16.github.io/ailife/> — build อัตโนมัติจาก `main` ด้วย [.github/workflows/pages.yml](.github/workflows/pages.yml)
 (GitHub Pages เป็นไฟล์นิ่ง จึงไม่มีการเข้าสู่ระบบ/โลกออนไลน์ ลองเองในเครื่อง: `STATIC_EXPORT=1 NEXT_PUBLIC_BASE_PATH= npx next build` หลังลบ `app/api` กับ `app/(auth)` ในสำเนาโปรเจค)
 
 สร้างด้วย Next.js 16 (App Router) และ PixiJS (WebGL) ถ้าเครื่องใช้ WebGL ไม่ได้จะสลับไปใช้ Canvas2D ให้เอง
