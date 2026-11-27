@@ -43,6 +43,8 @@ export async function loadSpriteAtlas(url) {
     await img.decode();
     const scale = Number(m.scale) > 0 ? Number(m.scale) : 3;
     const pixel = m.pixel === true;
+    // ลำดับเขตของขอบหยัก (ต่ำ → สูง): เขตสูงกว่าวาดขอบหยักทับช่องเขตต่ำกว่าที่ติดกัน
+    const edgeRank = new Map((Array.isArray(m.edgeOrder) ? m.edgeOrder : []).map((b, i) => [b, i]));
     const frames = new Map();
     for (const [name, f] of Object.entries(m.frames || {})) {
       frames.set(name, {
@@ -62,7 +64,7 @@ export async function loadSpriteAtlas(url) {
       charVariants.get(m[1]).add(m[2]);
     }
     for (const [k, set] of charVariants) charVariants.set(k, [...set].sort());
-    atlas = { url: base.href, image: img, scale, frames, charVariants, pixel };
+    atlas = { url: base.href, image: img, scale, frames, charVariants, pixel, edgeRank };
     lookups.clear();
     version++;
     return true;
@@ -431,9 +433,50 @@ export function groundTileFrame(tile, gx, gy, isWinter = false) {
   const h = (Math.imul(gx + 3, 2246822519) ^ Math.imul(gy + 7, 3266489917)) >>> 0;
   const v = [1, 1, 2, 3][(h >>> 13) & 3];
   const names = [`tile.${b}.v${v}`, `tile.${b}.v1`, 'tile.oasis.v1'];
-  if (isWinter) names.unshift(`tile.${b}.v${v}.winter`, `tile.${b}.v1.winter`);
+  // หน้าหนาวมี v1–v2 (v3 ใช้ v2)
+  if (isWinter) names.unshift(`tile.${b}.v${v}.winter`, `tile.${b}.v${v === 3 ? 2 : 1}.winter`, `tile.${b}.v1.winter`);
   return firstOf(`T|${b}|${v}|${isWinter ? 1 : 0}`, names);
 }
+
+// ขอบเขตหยัก (build-atlas "edges"): edge.<เขตข้างเคียง>.<ด้าน>.<k>[.winter] วาดทับช่องนี้เมื่อเขตข้างเคียงลำดับสูงกว่า
+// ด้าน (แบบ shore.js): บนขวา gy-1 = 1 | บนซ้าย gx-1 = 2 | ล่างขวา gx+1 = 4 | ล่างซ้าย gy+1 = 8 | ลาน/น้ำไม่มีขอบหยัก
+const EDGE_DIRS = [[0, -1, 1], [-1, 0, 2], [1, 0, 4], [0, 1, 8]];
+const edgeVariant = (gx, gy, bit) => ((Math.imul(gx + 13, 2654435761) ^ Math.imul(gy + 29, 40503) ^ Math.imul(bit, 97)) >>> 7) & 1;
+
+/** ชิ้นขอบหยักที่ต้องวาดทับช่อง (gx, gy) ใส่ลง out (ใช้ array เดิมซ้ำได้) | fog = ไม่บอกเขตของช่องที่ยังไม่สำรวจ */
+export function groundEdgeFrames(grid, gx, gy, isWinter = false, fog = false, out = []) {
+  out.length = 0;
+  const rank = atlas?.pixel ? atlas.edgeRank : null;
+  if (!rank || rank.size === 0) return out;
+  const t = grid[gx]?.[gy];
+  if (!t || t.terrain === 'water' || t.reserved === 'plaza') return out;
+  const mine = rank.get(biomeId(t.biome)) ?? -1;
+  for (const [dx, dy, bit] of EDGE_DIRS) {
+    const n = grid[gx + dx]?.[gy + dy];
+    if (!n || n.terrain === 'water' || n.reserved === 'plaza' || (fog && !n.explored)) continue;
+    const nb = biomeId(n.biome);
+    if ((rank.get(nb) ?? -1) <= mine) continue;
+    const name = `edge.${nb}.${bit}.${edgeVariant(gx, gy, bit)}`;
+    const f = firstOf(`E|${name}|${isWinter ? 1 : 0}`, isWinter ? [`${name}.winter`, name] : [name]);
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/** ชิ้นฟองตลิ่งพิกเซลของช่องน้ำตาม mask (shore.js) ใส่ลง out | phase = เฟรมน้ำ (ฟองสลับลายตามคลื่น) */
+export function shoreFoamFrames(mask, gx, gy, phase = 0, out = []) {
+  out.length = 0;
+  if (!atlas?.pixel || !mask) return out;
+  for (const [, , bit] of EDGE_DIRS) {
+    if (!(mask & bit)) continue;
+    const f = spriteFrame(`foam.${bit}.${(edgeVariant(gx, gy, bit) + phase) & 1}`);
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/** เฟรมผิวน้ำปัจจุบัน 0..2 (ใช้สลับลายฟองให้ตรงจังหวะคลื่น) */
+export const waterPhase = (t) => Math.floor(t / WATER_FRAME_S) % 3;
 
 const WATER_FRAME_S = 0.55;
 /** ภาพผิวน้ำเฟรมปัจจุบัน (t = วินาที) — ฤดูหนาวเป็นน้ำแข็งนิ่ง (tile.water.f1.winter) */

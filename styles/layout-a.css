@@ -1,7 +1,7 @@
 /* UI แบบ A — เมนูหมวดด้านล่าง (ผู้ใช้เลือก 2026-11-27)
    ซ้ายบน เวลา | ต่อกัน แถบทรัพยากรเมืองผู้เล่น | ขวา คอลัมน์เมืองของฉัน (330px) | กลางล่าง แถบหมวด → ลิ้นชัก | ขวาล่าง กล้อง
    ใช้ตัวเลือก .hud-a / #uiLayer.hud-a ให้ชนะกฎโครง grid เดิม (base.css / responsive.css) โดยไม่ต้องลบทิ้งทีเดียว
-   ปุ่มกดได้ ≥ 44px, แผงมืดโปร่ง rgba(15,23,42,.88) ขอบ rgba(148,163,184,.25) มุม 16 */
+   ปุ่มกดได้ ≥ 44px, แผงมืดโปร่ง ขอบบาง มุม 16 | สีทั้งหมดอ้างตัวแปร --a-* ด้านล่าง (ธีมพิกเซล styles/theme-pixel.css แทนที่ตัวแปร) */
 
 :root {
   --a-edge: 16px;
@@ -12,6 +12,26 @@
   --a-amber: #f5b83d;
   --a-on-amber: #1f1300;
   --a-info: #60a5fa;
+  --a-on-info: #0b1220;
+  --a-info-glow: rgba(96, 165, 250, 0.45);
+  --a-amber-hover: #f8c65c;
+  --a-amber-line: rgba(245, 184, 61, 0.55);
+  --a-amber-soft: rgba(245, 184, 61, 0.14);
+  --a-panel-solid: rgba(15, 23, 42, 0.96);
+  --a-raised: rgba(30, 41, 59, 0.9);
+  --a-sunken: #0b1220;
+  --a-line-strong: rgba(148, 163, 184, 0.35);
+  --a-chip: rgba(148, 163, 184, 0.14);
+  --a-handle: rgba(203, 213, 225, 0.5);
+  /* ข้อความ: หัวข้อ/ตัวเลข | รอง | บวก | ลบ | ลิงก์/เวลา | ราคา | อันตราย */
+  --a-text-hi: #f8fafc;
+  --a-text-soft: #cbd5e1;
+  --a-pos: #86efac;
+  --a-neg: #fca5a5;
+  --a-neg-soft: rgba(248, 113, 113, 0.16);
+  --a-link: #93c5fd;
+  --a-cost: #fde68a;
+  --a-danger: #f87171;
   --a-col-w: 330px;
   --a-bar-h: 88px;
   /* toast ลอยเหนือแถบหมวด */
@@ -67,13 +87,13 @@
 .hud-a .time-main { align-items: center; gap: 10px; }
 .hud-a .clock { font-size: 30px; }
 .hud-a .time-meta { gap: 4px; }
-.hud-a .time-day { font-size: 13px; color: #cbd5e1; }
+.hud-a .time-day { font-size: 13px; color: var(--a-text-soft); }
 .hud-a .speed-buttons { display: flex; gap: 6px; padding: 0; background: none; border: 0; }
 .hud-a .speed-btn {
   flex: 1;
   height: 40px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--a-line-strong);
   font-size: 15px;
   font-weight: 600;
 }
@@ -108,8 +128,8 @@
 .res-chip2:focus-visible { box-shadow: 0 0 0 2px var(--a-amber); }
 .res-chip2-icon { font-size: 20px; line-height: 1; }
 .res-chip2-tx { display: flex; flex-direction: column; line-height: 1.15; }
-.res-chip2-tx strong { font-size: 18px; font-weight: 700; color: #f8fafc; white-space: nowrap; }
-.res-chip2-tx small { font-size: 12px; color: #cbd5e1; white-space: nowrap; }
+.res-chip2-tx strong { font-size: 18px; font-weight: 700; color: var(--a-text-hi); white-space: nowrap; }
+.res-chip2-tx small { font-size: 12px; color: var(--a-text-soft); white-space: nowrap; }
 .res-chip2 .rate {
   display: inline;
   min-width: 0;
@@ -119,12 +139,12 @@
   border-radius: 0;
   font-weight: 600;
 }
-.res-chip2 .rate.pos { color: #86efac; background: none; }
-.res-chip2 .rate.neg { color: #fca5a5; background: none; }
-.res-chip2 .rate.neu { color: #cbd5e1; background: none; }
+.res-chip2 .rate.pos { color: var(--a-pos); background: none; }
+.res-chip2 .rate.neg { color: var(--a-neg); background: none; }
+.res-chip2 .rate.neu { color: var(--a-text-soft); background: none; }
 .res-chip2 .rate-win { font-weight: 400; opacity: 0.85; }
-.res-chip2.is-warn strong { color: #fca5a5; }
-.res-divider { width: 1px; height: 36px; margin: 0 6px; background: rgba(148, 163, 184, 0.35); }
+.res-chip2.is-warn strong { color: var(--a-neg); }
+.res-divider { width: 1px; height: 36px; margin: 0 6px; background: var(--a-line-strong); }
 .resource-bar #govWagePill { margin: 0 6px; }
 
 /* แถบสถานะออนไลน์ / กำลังดู / ชิปผู้ใช้ */
@@ -168,14 +188,14 @@
   height: 68px;
   flex-shrink: 0;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: #0b1220;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-sunken);
   cursor: crosshair;
 }
 .kingdom-card-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.kingdom-card-name { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 700; color: #f8fafc; min-width: 0; flex-wrap: wrap; }
+.kingdom-card-name { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 700; color: var(--a-text-hi); min-width: 0; flex-wrap: wrap; }
 .kingdom-card-name .k-dot, .rival-chip .k-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--k-color, var(--a-amber)); flex-shrink: 0; }
-.kingdom-card-line { font-size: 13px; color: #cbd5e1; line-height: 1.4; overflow-wrap: anywhere; }
+.kingdom-card-line { font-size: 13px; color: var(--a-text-soft); line-height: 1.4; overflow-wrap: anywhere; }
 .rival-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .rival-chip {
   display: inline-flex;
@@ -184,7 +204,7 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--a-line-strong);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -193,7 +213,7 @@
   cursor: pointer;
 }
 .rival-chip:hover { background: var(--surface-hover); }
-.rival-chip.is-active { border-color: var(--k-color, var(--a-amber)); background: color-mix(in srgb, var(--k-color, #f5b83d) 18%, transparent); color: #fff; }
+.rival-chip.is-active { border-color: var(--k-color, var(--a-amber)); background: color-mix(in srgb, var(--k-color, var(--a-amber)) 18%, transparent); color: var(--a-text-hi); }
 .rival-chip:focus-visible { outline: 2px solid var(--a-amber); outline-offset: 2px; }
 
 /* ---------- ปุ่มกล้อง (ขวาล่าง) ---------- */
@@ -240,7 +260,7 @@
   border: 2px solid transparent;
   border-radius: 14px;
   background: transparent;
-  color: #f1f5f9;
+  color: var(--a-text-hi);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
@@ -252,13 +272,13 @@
 .cat-btn:focus-visible { outline: 2px solid var(--a-amber); outline-offset: 2px; }
 /* "สร้าง" = หมวดหลัก: เน้นด้วยสีอำพันที่ตัวอักษร/ขอบเท่านั้น | ลิ้นชักที่เปิดอยู่ = ทึบอำพันแบบเดียวกันทุกปุ่ม
    (เดิม "สร้าง" ทึบตลอด พอเปิดหมวดอื่นดูเหมือนเลือกสองหมวด) */
-.cat-btn.is-primary { color: var(--a-amber); border-color: rgba(245, 184, 61, 0.55); font-weight: 700; }
-.cat-btn.is-primary:hover { background: rgba(245, 184, 61, 0.14); }
+.cat-btn.is-primary { color: var(--a-amber); border-color: var(--a-amber-line); font-weight: 700; }
+.cat-btn.is-primary:hover { background: var(--a-amber-soft); }
 .cat-btn.is-open, .cat-btn.is-primary.is-open { border-color: var(--a-amber); background: var(--a-amber); color: var(--a-on-amber); font-weight: 700; }
-.cat-btn.is-open:hover { background: #f8c65c; }
+.cat-btn.is-open:hover { background: var(--a-amber-hover); }
 .cat-btn.is-open .cat-badge { box-shadow: 0 0 0 2px var(--a-amber); }
-.cat-btn.is-menu { width: 84px; color: #cbd5e1; font-size: 14px; }
-.cat-divider { width: 1px; margin: 8px 2px; background: rgba(148, 163, 184, 0.3); flex-shrink: 0; }
+.cat-btn.is-menu { width: 84px; color: var(--a-text-soft); font-size: 14px; }
+.cat-divider { width: 1px; margin: 8px 2px; background: var(--a-line-strong); flex-shrink: 0; }
 .cat-badge {
   position: absolute;
   top: 6px;
@@ -268,7 +288,7 @@
   padding: 0 5px;
   border-radius: 10px;
   background: var(--a-info);
-  color: #0b1220;
+  color: var(--a-on-info);
   font-size: 12px;
   font-weight: 700;
   line-height: 20px;
@@ -290,7 +310,7 @@
   max-height: min(62vh, 100%);
   border-radius: var(--a-radius);
   border-color: var(--a-line);
-  background: rgba(15, 23, 42, 0.96);
+  background: var(--a-panel-solid);
   pointer-events: auto;
   animation: drawer-in 0.18s var(--ease);
 }
@@ -337,7 +357,7 @@
   min-height: 36px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--a-line-strong);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -368,16 +388,16 @@
 .build-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .build-card-head .card-title { font-size: 15px; }
 .build-icon { font-size: 20px; line-height: 1; }
-.build-card-effect { font-size: 13px; color: #cbd5e1; line-height: 1.45; }
+.build-card-effect { font-size: 13px; color: var(--a-text-soft); line-height: 1.45; }
 .build-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cost-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.cost-chip { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); font-size: 12.5px; font-weight: 600; color: #fde68a; white-space: nowrap; }
-.cost-chip.is-short { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
+.cost-chip { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0 8px; border-radius: 999px; background: var(--a-chip); font-size: 12.5px; font-weight: 600; color: var(--a-cost); white-space: nowrap; }
+.cost-chip.is-short { background: var(--a-neg-soft); color: var(--a-neg); }
 .build-card .card-actions { justify-content: flex-end; }
 .build-card .card-actions .btn { min-height: 38px; }
 .build-card.is-locked { opacity: 0.72; }
 .build-card-more { font-size: 12.5px; color: var(--text-2); }
-.build-card-more > summary { cursor: pointer; color: #93c5fd; width: max-content; min-height: 24px; }
+.build-card-more > summary { cursor: pointer; color: var(--a-link); width: max-content; min-height: 24px; }
 .build-card-more > summary:focus-visible { outline: 2px solid var(--a-amber); outline-offset: 2px; border-radius: 4px; }
 .build-card-more[open] > summary { margin-bottom: 4px; }
 
@@ -390,7 +410,7 @@
   max-width: calc(100% - var(--a-edge) * 2);
   padding: 14px 16px;
   pointer-events: auto;
-  background: rgba(15, 23, 42, 0.92) !important;
+  background: var(--a-panel-solid) !important;
   animation: drawer-in 0.16s var(--ease);
 }
 .inspect-body { display: flex; flex-direction: column; gap: 10px; }
@@ -404,18 +424,18 @@
   align-items: center;
   justify-content: center;
   background: var(--k-color, #fb923c);
-  color: #1f1300;
+  color: var(--a-on-amber);
   font-size: 20px;
   font-weight: 700;
 }
-.inspect-avatar.is-building { background: rgba(148, 163, 184, 0.18); font-size: 22px; }
+.inspect-avatar.is-building { background: var(--a-chip); font-size: 22px; }
 .inspect-who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.inspect-who strong { font-size: 17px; font-weight: 700; color: #f8fafc; overflow-wrap: anywhere; }
-.inspect-who span { font-size: 13px; color: #cbd5e1; }
+.inspect-who strong { font-size: 17px; font-weight: 700; color: var(--a-text-hi); overflow-wrap: anywhere; }
+.inspect-who span { font-size: 13px; color: var(--a-text-soft); }
 .inspect-head .close-btn { width: 36px; height: 36px; flex-shrink: 0; font-size: 15px; }
-.inspect-activity { padding: 8px 12px; border-radius: 10px; background: rgba(30, 41, 59, 0.9); font-size: 14px; line-height: 1.45; }
+.inspect-activity { padding: 8px 12px; border-radius: 10px; background: var(--a-raised); font-size: 14px; line-height: 1.45; }
 .inspect-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; }
-.inspect-grid dt { color: #cbd5e1; }
+.inspect-grid dt { color: var(--a-text-soft); }
 .inspect-grid dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .inspect-body > .btn { min-height: 40px; }
 
@@ -429,46 +449,46 @@
 /* ---------- การ์ดในคอลัมน์ขวา (เป้าหมาย / ที่ปรึกษา / ต้องตัดสินใจ) ---------- */
 .right-column .side-panel { padding: 10px 14px 14px; }
 .right-column .panel-title { font-size: 15px; font-weight: 700; }
-.panel-sub { font-size: 12px; font-weight: 400; color: #cbd5e1; margin-left: 4px; }
+.panel-sub { font-size: 12px; font-weight: 400; color: var(--a-text-soft); margin-left: 4px; }
 .quest-card { border-color: var(--a-amber) !important; background: var(--a-panel-strong) !important; }
 .quest-card .panel-title { color: var(--a-amber); font-size: 13.5px; }
 .quest-body { display: flex; flex-direction: column; gap: 6px; }
-.quest-reward { font-size: 12px; color: #fde68a; }
-.quest-title { font-size: 17px; font-weight: 700; color: #f8fafc; line-height: 1.35; }
-.quest-desc { font-size: 14px; color: #cbd5e1; line-height: 1.5; }
-.quest-timed { font-size: 12.5px; color: #93c5fd; }
-.quest-side { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 0; padding: 6px 0 0; list-style: none; border-top: 1px solid var(--divider); font-size: 12.5px; color: #cbd5e1; }
+.quest-reward { font-size: 12px; color: var(--a-cost); }
+.quest-title { font-size: 17px; font-weight: 700; color: var(--a-text-hi); line-height: 1.35; }
+.quest-desc { font-size: 14px; color: var(--a-text-soft); line-height: 1.5; }
+.quest-timed { font-size: 12.5px; color: var(--a-link); }
+.quest-side { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 0; padding: 6px 0 0; list-style: none; border-top: 1px solid var(--divider); font-size: 12.5px; color: var(--a-text-soft); }
 .quest-side li { display: flex; justify-content: space-between; gap: 8px; }
 .quest-side-num { color: var(--text); font-weight: 600; white-space: nowrap; }
 .quest-checks { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
-.quest-checks li { display: flex; align-items: baseline; gap: 6px; color: #cbd5e1; }
+.quest-checks li { display: flex; align-items: baseline; gap: 6px; color: var(--a-text-soft); }
 /* ตัดบรรทัดที่ช่องว่างเท่านั้น (rightcol.js ห่อแต่ละช่วงคำ — ตัวตัดคำไทยแยก "อิ่มหนำ" เป็น "อิ่ม/หนำ") */
 .quest-checks .nw { white-space: nowrap; }
-.quest-checks .is-ok { color: #86efac; }
+.quest-checks .is-ok { color: var(--a-pos); }
 .quest-check-mark { width: 14px; flex-shrink: 0; font-weight: 700; text-align: center; }
-.quest-checks .is-todo .quest-check-mark { color: #fca5a5; }
-.quest-progress { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #cbd5e1; }
+.quest-checks .is-todo .quest-check-mark { color: var(--a-neg); }
+.quest-progress { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--a-text-soft); }
 .quest-progress .meter { flex: 1; height: 8px; margin: 0; }
 .quest-progress .meter-fill { background: var(--a-amber); }
 .quest-go { min-height: 44px; margin-top: 4px; font-size: 15px; font-weight: 700; }
 
 .advice-list { display: flex; flex-direction: column; gap: 8px; }
-.advice-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(30, 41, 59, 0.9); }
-.advice-title { font-size: 15px; font-weight: 700; color: #f8fafc; }
-.advice-reason { font-size: 13px; color: #cbd5e1; line-height: 1.45; }
+.advice-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--a-raised); }
+.advice-title { font-size: 15px; font-weight: 700; color: var(--a-text-hi); }
+.advice-reason { font-size: 13px; color: var(--a-text-soft); line-height: 1.45; }
 .advice-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.advice-cost { flex: 1 1 120px; font-size: 13px; color: #fde68a; }
-.advice-cost.is-short { color: #fca5a5; }
-.advice-eta { font-size: 12.5px; color: #93c5fd; line-height: 1.4; }
-.advice-why { font-size: 12px; color: #fca5a5; line-height: 1.4; }
+.advice-cost { flex: 1 1 120px; font-size: 13px; color: var(--a-cost); }
+.advice-cost.is-short { color: var(--a-neg); }
+.advice-eta { font-size: 12.5px; color: var(--a-link); line-height: 1.4; }
+.advice-why { font-size: 12px; color: var(--a-neg); line-height: 1.4; }
 .advice-foot .btn { min-height: 36px; padding: 0 14px; }
-.advice-empty { font-size: 13px; color: #cbd5e1; line-height: 1.5; }
-.btn-info { background: var(--a-info); border-color: var(--a-info); color: #0b1220; font-weight: 700; }
-.btn-info:hover { background: #93c5fd; border-color: #93c5fd; }
+.advice-empty { font-size: 13px; color: var(--a-text-soft); line-height: 1.5; }
+.btn-info { background: var(--a-info); border-color: var(--a-info); color: var(--a-on-info); font-weight: 700; }
+.btn-info:hover { background: var(--a-link); border-color: var(--a-link); }
 /* คำแนะนำใหม่มา (แทน toast): กระพริบขอบการ์ด */
 .advice-card.is-flash { animation: card-flash 1.4s ease-out; }
 @keyframes card-flash {
-  0%, 60% { border-color: var(--a-info); box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.45); }
+  0%, 60% { border-color: var(--a-info); box-shadow: 0 0 0 3px var(--a-info-glow); }
   100% { border-color: var(--a-line); box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) { .advice-card.is-flash { animation: none; border-color: var(--a-info); } }
@@ -477,7 +497,7 @@
 .alert-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .alert-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--a-info); }
 .alert-row.level-warn .alert-dot { background: var(--a-amber); }
-.alert-row.level-danger .alert-dot { background: #f87171; }
+.alert-row.level-danger .alert-dot { background: var(--a-danger); }
 .alert-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 .alert-row .btn { min-height: 34px; padding: 0 12px; flex-shrink: 0; }
 .column-toggle { position: relative; }
@@ -560,9 +580,9 @@
     background: transparent;
     cursor: pointer;
   }
-  .right-column > .sheet-handle::before { content: ''; display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 3px; background: rgba(203, 213, 225, 0.55); }
+  .right-column > .sheet-handle::before { content: ''; display: block; width: 44px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--a-handle); }
   /* ลิ้นชัก: ขีดจับบนหัว (ปัดลงที่หัวเพื่อปิด) + แท็บเลื่อนแนวนอนแทนการขึ้นบรรทัดใหม่ */
-  .modal-backdrop.is-drawer .modal-card::before { content: ''; display: block; width: 44px; height: 5px; margin: 8px auto -2px; border-radius: 3px; background: rgba(203, 213, 225, 0.45); flex-shrink: 0; }
+  .modal-backdrop.is-drawer .modal-card::before { content: ''; display: block; width: 44px; height: 5px; margin: 8px auto -2px; border-radius: 3px; background: var(--a-handle); flex-shrink: 0; }
   .drawer-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -8px; padding-bottom: 2px; }
   .drawer-tabs::-webkit-scrollbar { display: none; }
   .drawer-tab { flex-shrink: 0; }

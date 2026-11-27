@@ -49,6 +49,13 @@
 // like   ชื่อชิ้นอ้างอิง (ต้องอยู่ก่อนใน config): ใช้สเกลและจุดยึดเดียวกัน (พิกัดในแผ่นต้นฉบับ) — สำหรับเฟรมแอนิเมชัน
 //        เช่น monster.slime_blue.f2 จากแผ่น M2 ที่วางตำแหน่งตรงกับ M1 ภาพสลับเฟรมแล้วไม่ขยับ/ไม่เปลี่ยนขนาด
 // mask   "tile" (โหมด block) ช่องพื้น: ข้าวหลามตัดในภาพ → ช่องมาตรฐาน 32×16 + ด้านข้าง 4 พอดี (ต่อกันไร้รอย ไม่มีรู)
+// "edges": { "biomes": [ต่ำ → สูง], "variants": 2, "foam": ["#e2fffa", "#a8f0e4"] }  (ระดับ config, โหมด block)
+//        สร้างชิ้นขอบเขตหยักจาก tile.<เขต>.v1[.winter]: edge.<เขต>.<ด้าน>.<k>[.winter] = ลายของเขตนั้นเฉพาะแถบหยัก
+//        กว้าง ~1–4 พิกเซลตามขอบด้านนั้นของช่อง (ด้าน: 1 บนขวา, 2 บนซ้าย, 4 ล่างขวา, 8 ล่างซ้าย แบบ game/render/shore.js)
+//        ตัววาดวาดทับช่องที่ติดเขตลำดับสูงกว่า (ลำดับเขียนลง manifest.edgeOrder) | foam.<ด้าน>.<k> = ฟองพิกเซลบนผิวน้ำ
+//        ห่างขอบ 2 พิกเซล (ผิวน้ำต่ำกว่าบก 2 พิกเซล) สีจาก "foam"
+// mix    (กับ mask "tile") ["#rrggbb", 0.3] ผสมสีทั้งช่องเข้าหาสีนี้ (เช่น โทนเย็นหน้าหนาว) ก่อน snap จานสี
+// snow   (กับ mask "tile") ความหนาแน่น 0–1 ของหย่อมหิมะ 1–3 พิกเซลบนหน้าบน (สุ่มคงที่ตามชื่อชิ้น) สี "snowColor" (#ffffff)
 // heal   (กับ mask "tile") ค่าเริ่มต้นเปิด: ขอบหน้าบน 1 พิกเซลใช้สีด้านใน (ไม่มีเส้นประตามรอยต่อช่อง) | false = ปิด
 // unify  (กับ mask "tile") ชื่อช่องอ้างอิง เช่น "tile.oasis.v1": เลื่อนสีหน้าบน/ด้านซ้าย/ด้านขวาให้สีพื้นหลักตรงกับช่องอ้างอิง
 //        (ลายในเนื้อคงเดิม) — แบบต่างๆ ของเขตเดียวกันวางสลับกันแล้วไม่เป็นหย่อมสี
@@ -536,6 +543,155 @@ function healTileEdges(img) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// ขอบเขตหยัก + ฟองตลิ่ง (ชิ้นขนาดเท่าช่อง 32×20 จุดยึด (16, 8) วาดทับช่องพื้น)
+// ---------------------------------------------------------------------------
+function hash01(n) {
+  let h = Math.imul(n ^ 0x9e3779b9, 2654435761) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** พิกเซลหน้าบน (x, y) → ระยะแนวตั้งจากขอบด้าน bit (พิกเซล) และตำแหน่งตามแนวขอบ t (0–1) */
+function edgeCoord(x, y, bit) {
+  const u = (x + 0.5 - TILE_PX_W / 2) / (TILE_PX_W / 2), v = (y + 0.5 - TILE_PX_H / 2) / (TILE_PX_H / 2);
+  let s, t;
+  if (bit === 1) { s = 1 - (u - v); t = (u + v + 1) / 2; } // บนขวา (gy-1)
+  else if (bit === 2) { s = 1 + u + v; t = (u - v + 1) / 2; } // บนซ้าย (gx-1)
+  else if (bit === 4) { s = 1 - (u + v); t = (v - u + 1) / 2; } // ล่างขวา (gx+1)
+  else { s = 1 - (v - u); t = (u + v + 1) / 2; } // ล่างซ้าย (gy+1)
+  return { d: s * (TILE_PX_H / 2), t: Math.min(1, Math.max(0, t)) };
+}
+
+/** ความลึกของแถบหยักตามแนวขอบ (พิกเซลแนวตั้ง) — คลื่นสุ่มคงที่ต่อ seed + เรียวลงที่มุม (ช่องติดกันต่อกันได้) */
+function jagDepth(t, seed, base, amp) {
+  const n = 5, f = t * n, i = Math.floor(f), a = f - i;
+  const w = (1 - Math.cos(a * Math.PI)) / 2;
+  const noise = hash01(seed * 131 + i) * (1 - w) + hash01(seed * 131 + i + 1) * w;
+  const taper = Math.min(1, t / 0.18, (1 - t) / 0.18);
+  return (base + amp * noise) * (0.4 + 0.6 * taper);
+}
+
+function genGroundEdges(frames, e) {
+  const W = TILE_PX_W, H = TILE_PX_H + TILE_PX_SIDE;
+  const regions = tileRegions();
+  const byName = new Map(frames.map((f) => [f.name, f]));
+  const variants = e.variants || 2;
+  const out = [];
+  const masks = [];
+  for (const bit of [1, 2, 4, 8]) {
+    for (let k = 0; k < variants; k++) {
+      const seed = bit * 17 + k * 5 + 3;
+      const m = new Uint8Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (regions[y * W + x] !== 1) continue;
+        const { d, t } = edgeCoord(x, y, bit);
+        const depth = jagDepth(t, seed, 1.1, 2.6);
+        // แถบหลัก + เม็ดหลุดประปรายเลยแถบ 1 พิกเซล (ขอบดูเป็นธรรมชาติ ไม่เป็นเส้นเรียบ)
+        if (d < depth || (d < depth + 1.4 && hash01(seed * 977 + y * 41 + x) < 0.22)) m[y * W + x] = 1;
+      }
+      masks.push({ bit, k, m });
+    }
+  }
+  for (const b of e.biomes || []) {
+    for (const sfx of ['', '.winter']) {
+      const src = byName.get(`tile.${b}.v1${sfx}`);
+      if (!src || src.w !== W || src.h !== H) continue;
+      for (const { bit, k, m } of masks) {
+        const buf = Buffer.alloc(W * H * 4);
+        for (let p = 0; p < W * H; p++) if (m[p] && src.buf[p * 4 + 3] === 255) src.buf.copy(buf, p * 4, p * 4, p * 4 + 4);
+        out.push({ name: `edge.${b}.${bit}.${k}${sfx}`, w: W, h: H, buf, door: null, ax: W / 2, ay: TILE_PX_H / 2, info: { kind: 'edge' } });
+      }
+    }
+  }
+  const foam = (e.foam || []).map(hexToRgb).filter(Boolean);
+  if (foam.length) {
+    const c1 = foam[0], c2 = foam[1] || foam[0];
+    for (const bit of [1, 2, 4, 8]) {
+      for (let k = 0; k < variants; k++) {
+        const seed = bit * 29 + k * 7 + 11;
+        const buf = Buffer.alloc(W * H * 4);
+        const put = (p, c) => { buf[p * 4] = c[0]; buf[p * 4 + 1] = c[1]; buf[p * 4 + 2] = c[2]; buf[p * 4 + 3] = 255; };
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const p = y * W + x;
+          if (regions[p] !== 1) continue;
+          const { d, t } = edgeCoord(x, y, bit);
+          // ผิวน้ำต่ำกว่าบก 2 พิกเซล: 2 พิกเซลแรกถูกตลิ่งบัง → ฟองเริ่มที่ระยะ 2
+          const r = hash01(seed * 613 + y * 37 + x);
+          const gap = jagDepth(t, seed, 0, 1) < 0.18; // ช่วงเว้นของเส้นฟอง
+          if (d >= 2 && d < 3 && !gap) put(p, c1);
+          else if (d >= 3 && d < 4 && r < 0.4) put(p, c2);
+          else if (d >= 4 && d < 6 && r < 0.07) put(p, c1);
+        }
+        out.push({ name: `foam.${bit}.${k}`, w: W, h: H, buf, door: null, ax: W / 2, ay: TILE_PX_H / 2, info: { kind: 'foam' } });
+      }
+    }
+  }
+  return out;
+}
+
+/** ผสมสีทุกพิกเซลทึบเข้าหาสี c ด้วยสัดส่วน a */
+function mixTile(img, c, a) {
+  if (!c || !(a > 0)) return;
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] !== 255) continue;
+    for (let k = 0; k < 3; k++) d[i + k] = d[i + k] * (1 - a) + c[k] * a;
+  }
+}
+
+/** หย่อมหิมะเล็กบนหน้าบน (ไม่ชิดขอบ 1 พิกเซล — ช่องติดกันไม่เห็นรอยต่อ) | density ~ สัดส่วนพิกเซลที่เป็นจุดเริ่มหย่อม */
+function snowTile(img, density, c, name) {
+  const regions = tileRegions();
+  const W = TILE_PX_W, H = TILE_PX_H + TILE_PX_SIDE;
+  let seed = 0;
+  for (let i = 0; i < name.length; i++) seed = (Math.imul(seed, 31) + name.charCodeAt(i)) | 0;
+  const top = (x, y) => x >= 1 && y >= 1 && x < W - 1 && y < H && regions[y * W + x] === 1 && regions[(y - 1) * W + x] === 1
+    && regions[(y + 1) * W + x] === 1 && regions[y * W + x - 1] === 1 && regions[y * W + x + 1] === 1;
+  const put = (x, y) => { if (!top(x, y)) return; const i = (y * W + x) * 4; img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!top(x, y) || hash01(seed + y * 97 + x * 13) >= density) continue;
+    put(x, y);
+    // หย่อม 1–3 พิกเซล (แนวนอนก่อน ตามรูปช่องแบน 2:1)
+    const r = hash01(seed * 7 + y * 31 + x);
+    if (r < 0.6) put(x + 1, y);
+    if (r < 0.25) put(x, y + 1);
+  }
+}
+
+/** สีหลักตรงตัว (RGB ที่พบมากสุด) ของส่วน reg ใน buffer ช่อง */
+function exactMode(buf, regions, reg) {
+  const count = new Map();
+  let best = -1, bestN = 0;
+  for (let p = 0; p < regions.length; p++) {
+    if (regions[p] !== reg || buf[p * 4 + 3] !== 255) continue;
+    const k = (buf[p * 4] << 16) | (buf[p * 4 + 1] << 8) | buf[p * 4 + 2];
+    const n = (count.get(k) || 0) + 1;
+    count.set(k, n);
+    if (n > bestN) { bestN = n; best = k; }
+  }
+  return best;
+}
+
+function unifySnapped(frames) {
+  const byName = new Map(frames.map((f) => [f.name, f]));
+  const regions = tileRegions();
+  for (const f of frames) {
+    const ref = f.unify && byName.get(f.unify);
+    if (!ref || ref.w !== f.w || ref.h !== f.h || f.w * f.h !== regions.length) continue;
+    for (const reg of [1, 2, 3]) {
+      const a = exactMode(f.buf, regions, reg), b = exactMode(ref.buf, regions, reg);
+      if (a < 0 || b < 0 || a === b) continue;
+      for (let p = 0; p < regions.length; p++) {
+        if (regions[p] !== reg || f.buf[p * 4 + 3] !== 255) continue;
+        if (((f.buf[p * 4] << 16) | (f.buf[p * 4 + 1] << 8) | f.buf[p * 4 + 2]) !== a) continue;
+        f.buf[p * 4] = b >> 16; f.buf[p * 4 + 1] = (b >> 8) & 255; f.buf[p * 4 + 2] = b & 255;
+      }
+    }
+  }
+}
+
 /** จานสีกลางจากไฟล์ JSON (["#rrggbb", ...]) */
 function loadPalette(file) {
   const list = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -738,9 +894,11 @@ async function processSprite(spec, baseDir, cfg, done = new Map()) {
       if (!r?.tilePx) throw new Error(`${spec.name}: unify "${spec.unify}" must be an earlier mask tile`);
       unifyTile(px, r.tilePx);
     }
+    if (spec.mix) mixTile(px, hexToRgb(spec.mix[0]), Number(spec.mix[1]) || 0);
+    if (spec.snow) snowTile(px, spec.snow, hexToRgb(spec.snowColor || '#ffffff'), spec.name);
     done.set(spec.name, { worldPerPx: 1 / (b * S), sheetAx: origin.x + d.cx, sheetAy: origin.y + d.cy, tilePx: px });
     return {
-      name: spec.name, w: px.w, h: px.h, buf: Buffer.from(px.data.buffer), door,
+      name: spec.name, w: px.w, h: px.h, buf: Buffer.from(px.data.buffer), door, unify: spec.unify,
       ax: TILE_PX_W / 2, ay: TILE_PX_H / 2,
       info: { src: spec.src, pick: spec.pick, kind: 'tile', block: +b.toFixed(2), baseW: d.baseW },
     };
@@ -851,6 +1009,15 @@ async function main() {
     if (!file) throw new Error(`palette file not found: ${cfg.palette}`);
     console.log(`  palette: ${snapPalette(frames, loadPalette(file))} colors used (fixed ${path.basename(file)})`);
   } else if (cfg.pixel && cfg.palette) console.log(`  palette: ${quantizeFrames(frames, cfg.palette)} colors`);
+  // unify รอบสองหลัง snap: สีที่อยู่กึ่งกลางระหว่างสีในจาน (เช่น หลัง mix โทนเย็น) อาจ snap แยกคนละสีระหว่าง v1/v2
+  // → แทนสีหลักแต่ละส่วนของช่องด้วยสีหลักของช่องอ้างอิงตรงๆ (ไม่เห็นเป็นลายหมากรุก)
+  if (cfg.pixel) unifySnapped(frames);
+  // ขอบเขตหยัก/ฟองตลิ่ง สร้างจากช่องพื้นหลัง snap สีแล้ว (สีอยู่ในจานเดียวกัน)
+  if (cfg.pixel && cfg.edges) {
+    const extra = genGroundEdges(frames, cfg.edges);
+    frames.push(...extra);
+    console.log(`  edges: ${extra.length} pieces (order ${cfg.edges.biomes.join(' < ')})`);
+  }
   const { W, H } = pack(frames);
   const png = await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite(frames.map((f) => ({ input: f.buf, raw: { width: f.w, height: f.h, channels: 4 }, left: f.x, top: f.y })))
@@ -869,6 +1036,7 @@ async function main() {
     image: `atlas.${format}?v=${hash}`,
     scale: S,
     ...(cfg.pixel ? { pixel: true } : {}),
+    ...(cfg.pixel && cfg.edges ? { edgeOrder: cfg.edges.biomes } : {}),
     size: [W, H],
     frames: Object.fromEntries(frames.map((f) => [f.name, { x: f.x, y: f.y, w: f.w, h: f.h, ax: f.ax, ay: f.ay, ...(f.door !== undefined ? { door: f.door } : {}) }])),
   };

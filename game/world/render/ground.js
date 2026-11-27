@@ -5,7 +5,7 @@ import { gridToScreen, isRaisedMountain } from '@/game/render/iso';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
 import { biomeLook } from '@/game/render/biomeLook';
 import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
-import { drawFishShadow, drawSprite, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainFlip, mountainSprite, resourceSprite, spritesVersion, waterTileFrame } from '@/game/render/assets';
+import { drawFishShadow, drawSprite, fishShadowPose, fishSpotResting, groundEdgeFrames, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainFlip, mountainSprite, resourceSprite, shoreFoamFrames, spritesVersion, waterPhase, waterTileFrame } from '@/game/render/assets';
 
 // พื้นผิวพื้น (assets.js loadGroundTextures) เป็น CanvasPattern ต่อ context ปูแบบพิกัดโลก (ตรงกับ Pixi GroundLayer)
 const patternCache = new WeakMap();
@@ -24,6 +24,8 @@ function groundPattern(ctx, name) {
 }
 // ลานหน้าศาลากลางฤดูหนาว: พื้นผิวลานทับสีขาวบางๆ (หิมะ)
 const PLAZA_SNOW = 'rgba(241, 245, 249, 0.42)';
+const EDGE_TMP = [];
+const FOAM_TMP = [];
 import { rectsOverlap } from '@/game/utils/geometry';
 
 // สีลานปูหินรอบศาลากลาง (tile.reserved === 'plaza') ใช้ร่วมกับ Pixi (GroundLayer.js)
@@ -362,6 +364,9 @@ export class GroundRenderer {
       if (!f) return false;
       // (ฟองตลิ่งแบบเส้นนุ่มไม่ใช้กับชุดพิกเซล: ขอบตลิ่งเห็นจากระดับน้ำที่ต่ำกว่าอยู่แล้ว — ฟองพิกเซลเป็นขั้นถัดไป)
       drawSprite(ctx, f, pos.x, pos.y + TILE_H / 2 + 4);
+      // ฟองตลิ่งพิกเซล (หน้าหนาว = น้ำแข็ง ไม่มีฟอง) สลับลายตามเฟรมน้ำ
+      const shore = isWinter ? 0 : this.shoreMasks?.[gx * this.grid.length + gy];
+      if (shore) for (const ff of shoreFoamFrames(shore, gx, gy, waterPhase(animTime), FOAM_TMP)) drawSprite(ctx, ff, pos.x, pos.y + TILE_H / 2 + 4);
       this.drawWaterAnim(ctx, gx, gy, tile, pos, animTime);
       return true;
     }
@@ -369,6 +374,8 @@ export class GroundRenderer {
     const f = groundTileFrame(tile, gx, gy, isWinter);
     if (!f) return false;
     drawSprite(ctx, f, pos.x, pos.y + TILE_H / 2);
+    // ขอบหยักจากเขตข้างเคียงที่ลำดับสูงกว่า (ตรงกับ Pixi GroundLayer)
+    for (const ef of groundEdgeFrames(this.grid, gx, gy, isWinter, !!overlays.fog, EDGE_TMP)) drawSprite(ctx, ef, pos.x, pos.y + TILE_H / 2);
     if (overlays.grid) this.drawFlatDiamond(ctx, pos.x, pos.y, null, 'rgba(15, 23, 42, 0.12)');
     return true;
   }

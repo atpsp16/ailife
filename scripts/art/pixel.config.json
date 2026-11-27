@@ -5,6 +5,22 @@
   "palette": "source-pixel/palette.json",
   "srcDir": "source-pixel",
   "out": "../../public/assets/pixel",
+  "edges": {
+    "biomes": [
+      "saltflat",
+      "desert",
+      "savanna",
+      "oasis",
+      "jungle",
+      "canyon",
+      "highland"
+    ],
+    "variants": 2,
+    "foam": [
+      "#e2fffa",
+      "#a8f0e4"
+    ]
+  },
   "sprites": [
     {
       "name": "tile.desert.v1",
@@ -242,72 +258,224 @@
     },
     {
       "name": "tile.desert.v1.winter",
-      "src": "G4-ground-winter.png",
+      "src": "W1-winter-a.png",
       "pick": 0,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.oasis.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.desert.v2.winter",
+      "src": "W1-winter-a.png",
       "pick": 3,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "unify": "tile.desert.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.jungle.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.oasis.v1.winter",
+      "src": "W1-winter-a.png",
       "pick": 6,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.savanna.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.oasis.v2.winter",
+      "src": "W1-winter-a.png",
       "pick": 1,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "unify": "tile.oasis.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.canyon.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.savanna.v1.winter",
+      "src": "W1-winter-a.png",
       "pick": 4,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.saltflat.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.savanna.v2.winter",
+      "src": "W1-winter-a.png",
       "pick": 7,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "unify": "tile.savanna.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.highland.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.jungle.v1.winter",
+      "src": "W1-winter-a.png",
       "pick": 2,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
-      "name": "tile.plaza.v1.winter",
-      "src": "G4-ground-winter.png",
+      "name": "tile.jungle.v2.winter",
+      "src": "W1-winter-a.png",
       "pick": 5,
       "kind": "tile",
       "mask": "tile",
-      "door": "none"
+      "door": "none",
+      "unify": "tile.jungle.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.canyon.v1.winter",
+      "src": "W1-winter-a.png",
+      "pick": 8,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.canyon.v2.winter",
+      "src": "W2-winter-b.png",
+      "pick": 0,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.canyon.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.saltflat.v1.winter",
+      "src": "W2-winter-b.png",
+      "pick": 3,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.saltflat.v2.winter",
+      "src": "W2-winter-b.png",
+      "pick": 6,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.saltflat.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.highland.v1.winter",
+      "src": "W2-winter-b.png",
+      "pick": 1,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.highland.v2.winter",
+      "src": "W2-winter-b.png",
+      "pick": 4,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.highland.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.plaza.v1.winter",
+      "src": "W2-winter-b.png",
+      "pick": 7,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
+    },
+    {
+      "name": "tile.plaza.v2.winter",
+      "src": "W2-winter-b.png",
+      "pick": 2,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.plaza.v1.winter",
+      "mix": [
+        "#e8f0fa",
+        0.22
+      ],
+      "snow": 0.035
     },
     {
       "name": "tile.water.f1.winter",
-      "src": "G4-ground-winter.png",
-      "pick": 8,
+      "src": "W2-winter-b.png",
+      "pick": 5,
       "kind": "tile",
       "mask": "tile",
       "door": "none"

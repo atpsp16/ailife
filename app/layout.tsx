@@ -15,6 +15,8 @@ import '@/styles/auth.css';
 import '@/styles/responsive.css';
 // UI แบบ A (เมนูหมวดด้านล่าง) — ทับโครงเดิมด้วยตัวเลือก .hud-a จึงต้องมาหลัง responsive.css
 import '@/styles/layout-a.css';
+// ธีม UI พิกเซล (ทราย/เทอร์ควอยซ์) — มีผลเฉพาะ <html data-ui="pixel"> จึงต้องมาท้ายสุด
+import '@/styles/theme-pixel.css';
 
 // ฟอนต์ทั้ง UI (self-host ผ่าน next/font) — styles/tokens.css อ้าง --font-k2d
 // ใช้ 3 น้ำหนักตามแบบที่ผู้ใช้เลือก (400 เนื้อหา / 600 ปุ่ม-ป้าย-หัวข้อ / 700 ตัวเลข-ชื่อ) × thai+latin = preload 6 ไฟล์ที่ใช้ตั้งแต่หน้าแรก
@@ -39,9 +41,20 @@ export const viewport: Viewport = {
   colorScheme: 'dark',
 };
 
+// ธีม UI ตั้งก่อนวาดหน้า (ไม่กระพริบสีเดิม): ?ui=pixel|classic เลือกเอง (จำใน ailife.ui) ไม่งั้นตามชุดภาพ
+// ?art=pixel|classic / ailife.art (ตรงกับ wantsPixelArt ใน game/render/assets.js) — styles/theme-pixel.css อ่าน data-ui
+const UI_THEME_SCRIPT = `(function(){try{var s=localStorage,q=new URLSearchParams(location.search),u=q.get('ui'),a=q.get('art');
+if(u==='pixel'||u==='classic')s.setItem('ailife.ui',u);else u=s.getItem('ailife.ui');
+if(u!=='pixel'&&u!=='classic'){if(a!=='pixel'&&a!=='classic')a=s.getItem('ailife.art');u=a==='pixel'?'pixel':'classic';}
+if(u==='pixel')document.documentElement.setAttribute('data-ui','pixel');}catch(e){}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="th" className={k2d.variable}>
+    // suppressHydrationWarning: สคริปต์ธีมด้านล่างเติม data-ui ให้ <html> ก่อน React hydrate
+    <html lang="th" className={k2d.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: UI_THEME_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

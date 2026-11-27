@@ -4,7 +4,7 @@ import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { computeDoorMasks, doorStepPoints, DOORSTEP_COLORS, forEachDoorStep } from '@/game/render/doors';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
 import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
-import { drawFishShadow, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainSprite, resourceSprite, spritesVersion, waterTileFrame } from '@/game/render/assets';
+import { drawFishShadow, fishShadowPose, fishSpotResting, groundEdgeFrames, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainSprite, resourceSprite, shoreFoamFrames, spritesVersion, waterPhase, waterTileFrame } from '@/game/render/assets';
 import { atlasTexture } from '@/game/render/pixi/atlasTextures';
 import { biomeLook } from '@/game/render/biomeLook';
 import { css, mixColor, toHex } from '@/game/render/pixi/colors';
@@ -343,9 +343,16 @@ export class GroundLayer {
       const kColor = kCfg ? css(kCfg.color).color : -1;
       it.visible = visible;
       if (it.water) {
-        // ชุดพิกเซล: ผิวน้ำเป็นภาพเฟรม (animate) ไม่มีขีดคลื่น
+        // ชุดพิกเซล: ผิวน้ำเป็นภาพเฟรม (animate) ไม่มีขีดคลื่น | ฟองตลิ่งพิกเซลตามด้านที่ติดบก (หน้าหนาวน้ำแข็ง = ไม่มีฟอง)
         const pixel = isPixelArt() && !!waterTileFrame(0);
         it.px.visible = visible && pixel;
+        it.foamMask = visible && pixel && !this.isWinter ? this.shoreMasks?.[it.gx * grid.length + it.gy] || 0 : 0;
+        it.foam ??= [];
+        for (let i = 0; i < 4; i++) {
+          const on = !!(it.foamMask & (1 << i));
+          if (on && !it.foam[i]) { it.foam[i] = new Sprite(Texture.EMPTY); it.foam[i].roundPixels = true; this.waterLayer.addChild(it.foam[i]); }
+          if (it.foam[i]) it.foam[i].visible = on;
+        }
         // ขีดคลื่นเฉพาะน้ำสีเรียบ (พื้นผิวน้ำมีลายคลื่นและเลื่อนเอง driftWater)
         it.wave.visible = visible && !pixel && !groundImage('water');
         it.wave.tint = kColor < 0 ? WAVE_COLOR : mixColor(WAVE_COLOR, kColor, TERRITORY_MIX);
@@ -382,12 +389,27 @@ export class GroundLayer {
       this.waterFrame = wf;
       const tex = atlasTexture(wf);
       const k = wf.width / wf.sw;
+      const phase = waterPhase(t);
       for (const it of this.items) {
         if (!it.water) continue;
         it.px.texture = tex;
         it.px.scale.set(k, k);
         // ผิวน้ำต่ำกว่าพื้น 4 หน่วย (2 พิกเซลศิลป์) เหมือนพื้นเวกเตอร์ extruded(y + 4)
         it.px.position.set(it.x + wf.left, it.y + HH + 4 + wf.top);
+        if (it.foamMask) {
+          // ฟองตลิ่ง: ชิ้นเรียงตามบิตด้าน (1, 2, 4, 8) ตรงกับ it.foam[0..3]
+          const ff = shoreFoamFrames(it.foamMask, it.gx, it.gy, phase, FOAM_TMP);
+          let j = 0;
+          for (let i = 0; i < 4; i++) {
+            if (!(it.foamMask & (1 << i))) continue;
+            const f = ff[j++];
+            const s = it.foam[i];
+            if (!f || !s) continue;
+            s.texture = atlasTexture(f);
+            s.scale.set(k, k);
+            s.position.set(it.x + f.left, it.y + HH + 4 + f.top);
+          }
+        }
       }
     }
     for (const it of this.items) {
@@ -451,6 +473,8 @@ function drawShore(g, x, y, gx, gy, mask, isWinter) {
  * ภูเขาที่มีภาพ: พื้นของเขตใต้ภาพภูเขา (ObjectLayer วาดตัวภูเขา) | คืน false = ไม่มีภาพ ให้วาดแบบเดิม
  */
 const OPAQUE_FILL = { color: 0xffffff, alpha: 1 };
+const EDGE_TMP = [];
+const FOAM_TMP = [];
 function drawPixelTile(g, tile, gx, gy, x, y, overlays, isWinter, shoreMask, grid) {
   if (tile.terrain === 'water') {
     // (ฟองตลิ่งแบบเส้นนุ่มไม่ใช้กับชุดพิกเซล ตรงกับ Canvas2D — ฟองพิกเซลเป็นขั้นถัดไป)
@@ -462,6 +486,10 @@ function drawPixelTile(g, tile, gx, gy, x, y, overlays, isWinter, shoreMask, gri
   // GraphicsContext.texture() ใช้ alpha ของ fill ล่าสุด (เขตแดน 0.14 / ฟองตลิ่ง 0.55–0.9) → ตั้งกลับทึบก่อนทุกครั้ง
   g.setFillStyle(OPAQUE_FILL);
   g.texture(atlasTexture(f), 0xffffff, x + f.left, y + HH + f.top, f.width, f.height);
+  // ขอบหยักจากเขตข้างเคียงที่ลำดับสูงกว่า (ทับเฉพาะหน้าบนของช่องนี้)
+  for (const ef of groundEdgeFrames(grid, gx, gy, isWinter, !!overlays.fog, EDGE_TMP)) {
+    g.texture(atlasTexture(ef), 0xffffff, x + ef.left, y + HH + ef.top, ef.width, ef.height);
+  }
   if (overlays.grid) g.poly([x, y, x + HW, y + HH, x, y + TILE_H, x - HW, y + HH], true).stroke({ width: 1, color: C.grassStroke.color, alpha: C.grassStroke.alpha });
   return true;
 }
