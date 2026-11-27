@@ -32,6 +32,7 @@
   --a-link: #93c5fd;
   --a-cost: #fde68a;
   --a-danger: #f87171;
+  --a-on-danger: #0b1220;
   --a-col-w: 330px;
   --a-bar-h: 88px;
   /* toast ลอยเหนือแถบหมวด */
@@ -341,6 +342,8 @@
   body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer {
     left: calc((var(--a-drawer-w) + 100vw - var(--a-col-w)) / 2);
     max-width: calc(100vw - var(--a-drawer-w) - var(--a-col-w) - 64px);
+    /* ลิ้นชักไม่บังแถบหมวด → toast อยู่เหนือแถบเหมือนตอนปิด (toast.css ลดลงขอบล่างเฉพาะหน้าต่างกลางจอ) */
+    bottom: var(--toast-bottom);
   }
 }
 @keyframes drawer-left {
@@ -645,3 +648,86 @@
   .cat-btn, .cat-btn.is-menu { height: 48px; flex-basis: 48px; }
   .hud-a .time-pills { display: none; }
 }
+
+/* ---------- หมวดการทูต (รอบ C, game/ui/diplomacy.js) ---------- */
+/* เนื้อหาทุกแท็บห่อด้วย .diplo-tab | ลิ้นชักซ้ายแคบ: การ์ดเรียงบนลงล่าง ปุ่มลงบรรทัดใหม่ชิดซ้าย */
+.diplo-tab { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.modal-backdrop.is-drawer .diplo-tab .card-row { flex-direction: column; align-items: stretch; }
+/* แนวตั้ง: flex-basis 240px ของ .card-body (modals.css) จะกลายเป็นความสูง → ให้สูงตามเนื้อหา */
+.modal-backdrop.is-drawer .diplo-tab .card-row > .card-body { flex: 0 0 auto; }
+.modal-backdrop.is-drawer .diplo-tab .card-actions { justify-content: flex-start; }
+.diplo-meter { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.diplo-meter .meter { flex: 1; }
+.diplo-trend { font-size: 12px; color: var(--a-text-soft); white-space: nowrap; }
+.diplo-reasons { margin: 2px 0 0; padding: 0 0 0 18px; font-size: 12.5px; line-height: 1.45; color: var(--a-text-soft); }
+.diplo-reasons li + li { margin-top: 1px; }
+.card.is-focus { border-color: var(--a-amber); box-shadow: 0 0 0 2px var(--a-amber-soft); }
+
+/* การ์ดสงคราม: นับถอยหลังตัวใหญ่ + เกจเวลาที่ผ่านไป */
+.war-card { border-left: 4px solid var(--a-danger) !important; }
+.war-card.war-attacker { border-left-color: var(--a-amber) !important; }
+.war-card.war-ally-attacker, .war-card.war-ally-defender { border-left-color: var(--a-info) !important; }
+.war-countdown { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.war-countdown strong { font-size: 17px; font-weight: 700; color: var(--a-text-hi); }
+.war-countdown span { font-size: 13px; font-weight: 600; color: var(--a-cost); }
+
+/* ทางชนะ */
+.victory-card .quest-checks { margin-top: 4px; }
+.victory-card.is-ok { border-color: var(--ok) !important; }
+.victory-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--a-cost);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--a-cost) 14%, transparent);
+  color: var(--a-text-hi);
+  font-size: 15px;
+  font-weight: 700;
+}
+.victory-banner span { font-size: 12.5px; font-weight: 400; color: var(--a-text-soft); }
+.victory-banner.is-mine { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.victory-slot { display: block; }
+.victory-link { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.victory-link .victory-banner { background: var(--a-panel-strong); }
+.victory-link:focus-visible { outline: 2px solid var(--a-amber); outline-offset: 2px; }
+/* ต้องตัดสินใจมีเรื่องด่วน → ขึ้นเหนือเป้าหมาย/ที่ปรึกษา (ลำดับ flex ของคอลัมน์ขวา) */
+.right-column > .kingdom-card, .right-column > .sheet-handle { order: -3; }
+.right-column > .victory-slot { order: -2; }
+.right-column > .alerts-card.has-danger { order: -1; border-color: var(--a-danger); }
+.cat-badge.is-danger { background: var(--a-danger); color: var(--a-on-danger); }
+
+/* ---------- จบซีซั่น / ประกาศผู้ชนะ (game/ui/season.js) ---------- */
+.season-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 8px 6px 12px;
+  border: 2px solid var(--a-cost);
+  border-radius: var(--r-ctl);
+  background: var(--surface-glass-strong);
+  box-shadow: var(--shadow-panel);
+  color: var(--a-text-hi);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+.season-banner.is-mine { border-color: var(--ok); }
+.season-banner-text { min-width: 0; overflow-wrap: anywhere; }
+.season-banner-count { color: var(--a-text-soft); font-weight: 400; white-space: nowrap; }
+.season-banner-count strong { color: var(--a-cost); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.season-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.season-table th, .season-table td { padding: 6px 8px; border-bottom: 1px solid var(--divider); text-align: left; }
+.season-table th { color: var(--text-3); font-weight: 600; font-size: 12px; }
+.season-table .num { text-align: right; }
+.season-table th, .season-table td:not(:nth-child(2)) { white-space: nowrap; }
+@media (max-width: 600px) { .season-table .col-regime { display: none; } }
+.season-table tr.is-winner td { color: var(--a-cost); }
+.season-table tr.is-me td { background: var(--a-amber-soft); }
+.table-wrap { overflow-x: auto; max-width: 100%; }
+.season-row:not(:has(> :not([hidden]))) { display: none; }

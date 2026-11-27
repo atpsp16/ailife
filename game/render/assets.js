@@ -502,7 +502,8 @@ export function dropSprite(tier) {
 export function drawSprite(ctx, f, x, y, flip = false) {
   const prevQ = ctx.imageSmoothingQuality;
   // พิกเซลอาร์ต: ขยาย ≥ 1 เท่า = nearest (ขอบพิกเซลคม) | ย่อเล็กกว่าภาพจริง (ซูมออกมาก) = เกลี่ยแบบเดิม ไม่ให้ลายแตก
-  ctx.imageSmoothingEnabled = !(atlas?.pixel && f.image === atlas.image && pixelScale(ctx, f) >= 0.99);
+  // f.nearest = ชิ้นพิกเซลนอก atlas (ภาพสำรองของ warArt.js)
+  ctx.imageSmoothingEnabled = !((f.nearest || (atlas?.pixel && f.image === atlas.image)) && pixelScale(ctx, f) >= 0.99);
   ctx.imageSmoothingQuality = 'high';
   if (flip) {
     ctx.save();

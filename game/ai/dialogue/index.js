@@ -5,6 +5,7 @@
 // ctx = { state, kingdom, kingdomId?, rng, minutes?, recentChat? } (ส่งมาจากสมอง AI — kingdom ต้องมี id/name/personality)
 // เทมเพลตอยู่ใน chat.js / thoughts.js / topics.js / replies.js
 import { isWinter } from '@/game/core/clock';
+import { VICTORY_BY_KIND } from '@/game/config/victory';
 import { CHAT_INTENTS, CHAT_TEMPLATES, REJECT_REASONS } from '@/game/ai/dialogue/chat';
 import { NEED_CLOSERS, THOUGHT_CLOSERS, THOUGHT_TEMPLATES } from '@/game/ai/dialogue/thoughts';
 import { MAX_TOPIC_LENGTH, TOPIC_KINDS, TOPIC_PHRASE, TOPIC_SENTIMENT, TOPIC_TEMPLATES, classifyTopic, quoteTopic, sanitizeTopic } from '@/game/ai/dialogue/topics';
@@ -16,6 +17,8 @@ import {
 
 export { CHAT_INTENTS, REPLY_INTENTS, TOPIC_KINDS, MAX_TOPIC_LENGTH, REJECT_REASONS, sanitizeTopic };
 export { classifyPlayerText, PLAYER_INTENTS, MAX_PLAYER_TEXT } from '@/game/ai/dialogue/player';
+// ข้อความประกาศ/บันทึกของรอบ C (สงคราม คำขาด พันธมิตร สงบศึก ทางชนะ ซีซั่น) + เหตุผลความสัมพันธ์ (§21)
+export { diploText, relationReasons, DIPLO_TEXT_KEYS } from '@/game/ai/dialogue/diplomacy';
 
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const meOf = (ctx) => cleanText(ctx?.kingdom?.name ?? ctx?.kingdom?.id ?? '', 40) || undefined;
@@ -56,6 +59,13 @@ function chatSlots(ctx, slots) {
     loot: lootText(slots.loot),
     offer: OFFER_TH[slots.kind] ?? 'ข้อเสนอ',
     level: amountText(slots.level),
+    // รอบ C (§21)
+    ally: kingdomName(st, slots.ally),
+    enemy: kingdomName(st, slots.enemy),
+    wars: amountText(slots.wars),
+    grudgeTiles: amountText(slots.grudgeTiles),
+    days: amountText(slots.days),
+    victoryTitle: VICTORY_BY_KIND[slots.kind]?.title,
   };
 }
 
@@ -96,6 +106,7 @@ export function composeThought(ctx, decision = {}) {
  * @param {string} intent
  * @param {object} [slots] เช่น { target: 'K2', resource: 'wood', amount: 15, reason: 'need' }
  *   market_buy รับ purpose: 'shortage' (ค่าตั้งต้น ซื้อเพราะขาดแคลน) | 'build' (ทองเหลือ ซื้อวัสดุมาสร้าง, building? = buildingType)
+ *   ask_help รับ enemy (รหัสเมือง) = ขอให้ช่วยรบ | reason ของ reject_trade/reject_land/help_refused: REJECT_REASONS (รวม grudge, leader)
  * @returns {string|null} null = intent ไม่รู้จัก หรือ slot ที่ต้องใช้ขาด
  */
 export function composeChat(ctx, intent, slots = {}) {
@@ -111,6 +122,10 @@ export function composeChat(ctx, intent, slots = {}) {
     return pickFresh(ctx, poolFor(CHAT_TEMPLATES, 'market_buy:build', personality), values, recent);
   }
   // ข้อเสนอหมดเวลา: บอกผลที่สภาเมืองตัดสินแทน (accepted ไม่ใช่ boolean = ประโยคกลาง)
+  // ขอให้ช่วยรบ (มี enemy): ใช้ประโยคเรื่องสงครามเท่านั้น
+  if (effective === 'ask_help' && s.enemy) {
+    return pickFresh(ctx, poolFor(CHAT_TEMPLATES, 'ask_help:war', personality), values, recent);
+  }
   if (effective === 'offer_expired' && typeof s.accepted === 'boolean') {
     return pickFresh(ctx, poolFor(CHAT_TEMPLATES, `offer_expired:${s.accepted ? 'accepted' : 'rejected'}`, personality), values, recent);
   }

@@ -1,8 +1,12 @@
-// ผู้ดูแล: ผู้ช้วย6 — ดินแดน ซื้อที่ดิน สงคราม ความมั่นคง + command buyLand/conquer
+// ผู้ดูแล: ผู้ช้วย6 — ดินแดน ซื้อที่ดิน สงคราม (ประกาศก่อน §21) ความมั่นคง + command claimLand/buyLand/declareWar/respondWar/cancelWar/conquer/propose
 // แก้ QA ข้อ 2: ซื้อ/ยึดแล้วไม่ได้อาคาร (โอนเฉพาะช่องว่างที่ติดชายแดนจริง ต่อกันเป็นผืน) และสงครามแพ้ได้ตามกำลัง
 // แก้ QA ข้อ 9 (ฝั่งความมั่นคง): unrest สูง → กำลังรบลด และชายแดนเริ่มแยกตัวเป็นที่ไม่มีเจ้าของ
-// การขยายเขตมี 3 ทาง: claimLand (ผนวกที่ว่าง), buyLand (ซื้อ), conquer (ยึด) — การก่อสร้างไม่ยึดที่ให้ฟรี
+// การขยายเขตมี 3 ทาง: claimLand (ผนวกที่ว่าง), buyLand (ซื้อ), declareWar/conquer (ประกาศสงคราม → รบตอนครบเวลา) — การก่อสร้างไม่ยึดที่ให้ฟรี
+import { BALANCE } from '@/game/config/balance';
+import { RESOURCE_LABELS } from '@/game/config/buildings';
+import { clearPlayerWar, isAutoAi, markPlayerWar } from '@/game/ai/mode';
 import { EVENTS } from '@/game/core/events';
+import { nextId } from '@/game/core/ids';
 import { pushEventLog } from '@/game/core/logs';
 import { MINUTES_PER_DAY } from '@/game/core/clock';
 import { evaluateProposal, landPrice } from '@/game/ai/negotiation';
@@ -14,7 +18,8 @@ import {
   NEIGHBORS4, borderTiles, forEachTile, frontierTiles, getTile, manhattan, mapSizeOf, territoryCount, townHallOf,
 } from '@/game/sim/world/grid';
 import {
-  adjustRelation, cooldownLeft, ensureDiplo, formatWait, getRelation, isPlayerControlled, logForKingdom, queueOffer, registerOfferHandler, setCooldown,
+  PACT_LABELS, addGratitude, addGrudge, addPact, adjustRelation, alliesOf, cooldownLeft, diploText, dropOffers, ensureDiplo, formatWait, getRelation,
+  isPlayerControlled, logForKingdom, onPactFormed, pactBetween, proposeAlliance, proposeEvent, queueOffer, registerOfferHandler, setCooldown, warBetween,
 } from '@/game/sim/systems/diplomacy';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -392,6 +397,7 @@ function contestedTension(ctx, kId, tiles) {
     const delta = Math.max(C.contestedMaxPenalty, Math.floor(count * C.contestedRelationPerTile));
     if (delta < 0) {
       adjustRelation(ctx, kId, otherId, delta, 'claim');
+      addGrudge(ctx, otherId, kId, ctx.balance.diplomacy.ledger.grudge.claim); // ถูกแย่งที่ชายแดน (§21)
       out[otherId] = delta;
     }
   }
@@ -432,18 +438,151 @@ function claimLandCommand(ctx, params) {
 }
 
 // ============================================================================
-// สงคราม: ผลตามกำลัง มีโอกาสแพ้ มี cooldown และความเหนื่อยล้า
+// สงครามประกาศก่อน (ENGINE §21): declareWar → นับถอยหลัง war.warningHours → ตอน battleAt รบด้วยกำลังตอนนั้น (ctx.rng)
+// gameState.wars[] = { id, attacker, defender, demand: { gold }|null, declaredAt, battleAt, status, allies: { attacker: [], defender: [] },
+//   stance: null|'fight', front: { gx, gy }|null, forecast: { attack, defense, attackerWin, updatedAt }, endedAt, result }
+// status: 'declared' (รอรบ) → 'paid' (จ่ายคำขาด) | 'cancelled' (ฝ่ายบุกเลิก/สงบศึก) | 'won' | 'lost' (มุมฝ่ายบุก)
+// ระหว่างรอ: ฝ่ายรับ respondWar pay/ally/fight | ฝ่ายบุก cancelWar | พันธมิตร (สัญญา alliance) ของฝ่ายรับเข้าร่วมเอง
+// สงครามที่จบแล้วอยู่ในรายการอีก war.keepEndedDays วัน (UI/ตัววาด/ชาวเมืองใช้ผล) แล้วถูกลบ
 // ============================================================================
 
-function conquerCommand(ctx, params) {
-  const W = ctx.balance.diplomacy.war;
-  const attackerId = ctx.kingdomId;
-  const targetError = checkTarget(ctx, params.target);
-  if (targetError) return { ok: false, reason: targetError };
-  const defenderId = params.target;
-  const attacker = ctx.kingdom;
-  const defender = ctx.state.kingdoms[defenderId];
+const warList = (state) => (Array.isArray(state?.wars) ? state.wars : []);
 
+/** สงครามที่ยังไม่รบทั้งหมด (อ่านอย่างเดียว) */
+export const activeWars = (state) => warList(state).filter((w) => w?.status === 'declared');
+
+/** สงครามตาม id (สถานะใดก็ได้) */
+export const findWar = (state, warId) => warList(state).find((w) => w?.id === warId) ?? null;
+
+/** ฝั่งของ kId ในสงคราม: 'attacker' | 'defender' (รวมพันธมิตรของฝั่งนั้น) | null */
+export function warSide(war, kId) {
+  if (!war || !kId) return null;
+  if (war.attacker === kId || war.allies?.attacker?.includes(kId)) return 'attacker';
+  if (war.defender === kId || war.allies?.defender?.includes(kId)) return 'defender';
+  return null;
+}
+
+/** สงครามที่ยังไม่รบที่ kId เกี่ยวข้อง (ฝ่ายบุก/ฝ่ายรับ/พันธมิตร) */
+export const warsInvolving = (state, kId) => activeWars(state).filter((w) => warSide(w, kId));
+
+const sideIds = (war, side) => [side === 'attacker' ? war.attacker : war.defender, ...(war.allies?.[side] || [])];
+const enemySide = (side) => (side === 'attacker' ? 'defender' : 'attacker');
+
+/**
+ * กำลังของทั้งสองฝั่งถ้ารบตอนนี้ (ไม่สุ่ม): พันธมิตรส่งกำลัง pact.alliance.allyShare | ฝ่ายรับได้ defenderBonus (+ fortifyBonus ถ้าตอบว่าสู้)
+ * @returns {{ attack, defense, attackerWin, updatedAt }}
+ */
+export function battleForecast(ctx, war) {
+  const W = ctx.balance.diplomacy.war;
+  const share = ctx.balance.diplomacy.pact.alliance.allyShare;
+  const allyPower = (ids) => share * (ids || []).reduce((sum, id) => sum + (ctx.state.kingdoms[id] ? militaryStrength(ctx, id) : 0), 0);
+  const attack = round1(militaryStrength(ctx, war.attacker) + allyPower(war.allies?.attacker));
+  const fortify = war.stance === 'fight' ? 1 + W.fortifyBonus : 1;
+  const defense = round1((militaryStrength(ctx, war.defender) + allyPower(war.allies?.defender)) * W.defenderBonus * fortify);
+  return { attack, defense, attackerWin: Math.round(estimateWinChance(attack, defense, W.randomness) * 1000) / 1000, updatedAt: ctx.minutes };
+}
+
+/** คำขาดสูงสุดที่ยื่นต่อเมืองนี้ได้ = min(demand.max, ชาวเมือง × demand.perPop) แต่ไม่ต่ำกว่า demand.min (อ่านอย่างเดียว) */
+export function maxDemand(state, defenderId, balance = BALANCE) {
+  const D = balance.diplomacy.war.demand;
+  const pop = num(state?.kingdoms?.[defenderId]?.pop);
+  return Math.max(D.min, Math.min(D.max, Math.floor(pop * num(D.perPop || Infinity))));
+}
+
+/** คำขาดที่แนะนำ (ทอง) ให้ UI/AI: ทองฝ่ายรับ × demand.share × โอกาสชนะ ในช่วง demand.min–maxDemand (อ่านอย่างเดียว) */
+export function suggestDemand(state, attackerId, defenderId, winChance = 1) {
+  const W = BALANCE.diplomacy.war;
+  const gold = num(state?.kingdoms?.[defenderId]?.resources?.gold);
+  return Math.round(clamp(gold * W.demand.share * clamp(winChance, 0, 1), W.demand.min, maxDemand(state, defenderId)));
+}
+
+const kname = (ctx, id) => ctx.state.kingdoms[id]?.name ?? id;
+const textOr = (ctx, key, slots, fallback) => diploText(ctx, key, slots) ?? fallback;
+/** ต่อท้าย "— ความสัมพันธ์ -15" (ข้อความกลางของบทพูดไม่มีตัวเลขความสัมพันธ์) */
+const withRel = (text, relText) => (relText && !text.includes('ความสัมพันธ์') ? `${text} — ${relText}` : text);
+
+/** แจ้งเจ้าของเมือง (บันทึกเมือง + toast เฉพาะเจ้าของ) */
+function tell(ctx, kId, text, tone = 'info') {
+  if (ctx.dryRun || !ctx.state.kingdoms[kId]) return;
+  pushEventLog(text, kId);
+  ctx.emit(EVENTS.TOAST, { message: text, tone, kingdomId: kId, ownerOnly: true });
+}
+
+function setTruce(ctx, a, b, days) {
+  setCooldown(ctx, a, 'truce', b, days);
+  setCooldown(ctx, b, 'truce', a, days);
+}
+
+/** จบสงคราม: ตั้งสถานะ/ผล + ล้างคำขาด/คำขอช่วยรบของสงครามนี้ที่ค้างในคิว */
+function endWar(ctx, war, status, result) {
+  war.status = status;
+  war.endedAt = ctx.minutes;
+  war.result = result ?? null;
+  dropOffers(ctx, (o) => o?.terms?.warId === war.id);
+  clearPlayerWar(ctx.state.kingdoms[war.attacker], war.id);
+}
+
+/** พันธมิตรที่เข้าร่วมฝั่ง side ได้ไหม (ไม่ใช่คู่กรณี ยังไม่อยู่ในสงคราม ไม่มีสัญญากับฝั่งตรงข้าม) */
+function canJoin(ctx, war, side, allyId) {
+  if (!ctx.state.kingdoms[allyId] || allyId === war.attacker || allyId === war.defender) return false;
+  if (warSide(war, allyId)) return false;
+  return !sideIds(war, enemySide(side)).some((id) => pactBetween(ctx.state, allyId, id));
+}
+
+/** ให้ allyId เข้าร่วมฝั่ง side: ความสัมพันธ์กับฝั่งตรงข้ามลด + ฝั่งตรงข้ามแค้น | แจ้งทุกฝ่าย */
+function joinWar(ctx, war, side, allyId) {
+  if (ctx.dryRun || !canJoin(ctx, war, side, allyId)) return false;
+  const W = ctx.balance.diplomacy.war;
+  const L = ctx.balance.diplomacy.ledger;
+  war.allies[side].push(allyId);
+  const enemyId = side === 'attacker' ? war.defender : war.attacker;
+  const friendId = side === 'attacker' ? war.attacker : war.defender;
+  adjustRelation(ctx, allyId, enemyId, W.allyRelation, 'war');
+  addGrudge(ctx, enemyId, allyId, L.grudge.allyEnemy);
+  war.forecast = battleForecast(ctx, war);
+  const text = textOr(ctx, 'war_ally_joined', { ally: allyId, friend: friendId, enemy: enemyId },
+    `🛡️ [${kname(ctx, allyId)}] ส่งกำลังมาช่วย [${kname(ctx, friendId)}] ในสงครามกับ [${kname(ctx, enemyId)}]`);
+  for (const id of new Set([allyId, friendId, enemyId])) tell(ctx, id, text, id === enemyId ? 'warn' : 'info');
+  speak(ctx, allyId, 'ally_join_war', { target: enemyId, ally: friendId });
+  return true;
+}
+
+// สัญญาพันธมิตรใหม่ → ถ้าฝ่ายหนึ่งกำลังถูกประกาศสงครามใส่ อีกฝ่ายเข้าช่วยรับ
+onPactFormed((ctx, pact) => {
+  if (pact.type !== 'alliance') return;
+  for (const war of activeWars(ctx.state)) {
+    if (war.defender === pact.a && canJoin(ctx, war, 'defender', pact.b)) joinWar(ctx, war, 'defender', pact.b);
+    else if (war.defender === pact.b && canJoin(ctx, war, 'defender', pact.a)) joinWar(ctx, war, 'defender', pact.a);
+  }
+});
+
+/** ช่องชายแดนของฝ่ายรับที่ติดฝ่ายบุก ใกล้ศาลากลางฝ่ายบุกที่สุด (จุดรบ — ช่องแรกที่จะถูกยึด) | null */
+function warFront(ctx, attackerId, defenderId) {
+  const t = pickTransferTiles(ctx, defenderId, attackerId, 1)[0];
+  return t ? { gx: t.gx, gy: t.gy } : null;
+}
+
+/** อ่านคำขาดจาก params → { demand: {gold}|null } หรือ { error } (สูงสุดตามขนาดเมืองฝ่ายรับ — maxDemand) */
+function readDemand(ctx, raw, defenderId) {
+  if (raw === undefined || raw === null || raw === false) return { demand: null };
+  const D = ctx.balance.diplomacy.war.demand;
+  const max = maxDemand(ctx.state, defenderId, ctx.balance);
+  const gold = Number(raw?.gold);
+  if (!Number.isInteger(gold) || gold < D.min || gold > max) return { error: `คำขาดต้องเป็นทองจำนวนเต็ม ${D.min}–${max} (ไม่เกินชาวเมือง × ${D.perPop})` };
+  return { demand: { gold } };
+}
+
+/** ตรวจว่า attackerId ประกาศสงครามกับ defenderId ได้ไหม (อ่านอย่างเดียว) → { ok, reason?, outlook? } */
+function declareStatus(ctx, attackerId, defenderId) {
+  const W = ctx.balance.diplomacy.war;
+  const attacker = ctx.state.kingdoms[attackerId];
+  const defender = ctx.state.kingdoms[defenderId];
+  const pact = pactBetween(ctx.state, attackerId, defenderId);
+  if (pact) {
+    const left = pact.until === null || pact.until === undefined ? '' : ` (เหลือ${formatWait(pact.until - ctx.minutes)})`;
+    return { ok: false, reason: `มีสัญญา${PACT_LABELS[pact.type] ?? ''}กับ ${defender.name} อยู่${left} — ยกเลิกสัญญาก่อนจึงประกาศสงครามได้` };
+  }
+  if (warBetween(ctx.state, attackerId, defenderId)) return { ok: false, reason: `กำลังมีสงครามกับ ${defender.name} อยู่แล้ว` };
   const rest = cooldownLeft(ctx, attackerId, 'war');
   if (rest > 0) return { ok: false, reason: `กองทัพยังพักฟื้นจากศึกครั้งก่อน (${formatWait(rest)})` };
   const truce = cooldownLeft(ctx, attackerId, 'truce', defenderId);
@@ -453,29 +592,196 @@ function conquerCommand(ctx, params) {
   if (pickTransferTiles(ctx, defenderId, attackerId, W.minTilesOnWin).length < W.minTilesOnWin) {
     return { ok: false, reason: `ชายแดนของ ${defender.name} ที่ติดเรามีแต่อาคาร ไม่มีที่ว่างให้ยึด` };
   }
-
   const outlook = warOutlook(ctx, attackerId, defenderId);
   if (!(outlook.attack >= 1)) return { ok: false, reason: 'ไม่มีกำลังพลพอจะออกรบ' };
   const cost = { food: outlook.foodCost };
   if (!canAfford(attacker, cost)) return { ok: false, reason: notEnoughReason(attacker, cost, 'เสบียงไม่พอเคลื่อนทัพ'), data: outlook };
-  if (ctx.dryRun) return { ok: true, data: outlook };
+  return { ok: true, outlook };
+}
 
-  spend(ctx, attackerId, cost, 'war');
+/**
+ * declareWar { target, demand?: { gold } } — ประกาศสงคราม: จ่ายเสบียงทัพทันที แล้วรบจริงเมื่อครบ war.warningHours
+ * demand = คำขาด (ฝ่ายรับจ่ายทอง = เลิกรบ) | conquer { target } = ประกาศแบบไม่มีคำขาด
+ */
+function declareWarCommand(ctx, params) {
+  const W = ctx.balance.diplomacy.war;
+  const L = ctx.balance.diplomacy.ledger;
+  const attackerId = ctx.kingdomId;
+  const targetError = checkTarget(ctx, params?.target);
+  if (targetError) return { ok: false, reason: targetError };
+  const defenderId = params.target;
+  const attacker = ctx.kingdom;
+  const defender = ctx.state.kingdoms[defenderId];
+  const { demand, error } = readDemand(ctx, params.demand, defenderId);
+  if (error) return { ok: false, reason: error };
+  const status = declareStatus(ctx, attackerId, defenderId);
+  if (!status.ok) return status;
+  const { outlook } = status;
+  const battleAt = ctx.minutes + Math.round(W.warningHours * 60);
+  const joining = alliesOf(ctx.state, defenderId).filter((id) => id !== attackerId && !pactBetween(ctx.state, id, attackerId));
+  if (ctx.dryRun) return { ok: true, data: { ...outlook, battleAt, warningHours: W.warningHours, demand, defenderAllies: joining } };
+
+  spend(ctx, attackerId, { food: outlook.foodCost }, 'war');
+  if (!Array.isArray(ctx.state.wars)) ctx.state.wars = [];
+  const war = {
+    id: nextId('war'), attacker: attackerId, defender: defenderId, demand, declaredAt: ctx.minutes, battleAt, status: 'declared',
+    allies: { attacker: [], defender: [] }, stance: null, front: warFront(ctx, attackerId, defenderId), forecast: null, endedAt: null, result: null,
+  };
+  ctx.state.wars.push(war);
+  // ผู้เล่นประกาศเอง (กดเอง/รับคำแนะนำ/เมืองที่ผู้เล่นคุม) → AI ห้ามถอนแทนผู้เล่นภายหลัง
+  if (ctx.source === 'player' || ctx.source === 'advice' || !isAutoAi(attacker)) markPlayerWar(attacker, war.id);
+  // ทัพพักหลังรบ attackerCooldownDays — นับรวมช่วงนับถอยหลัง (ประกาศสงครามซ้อนกันไม่ได้)
+  setCooldown(ctx, attackerId, 'war', null, W.warningHours / 24 + W.attackerCooldownDays);
+  const relationBefore = getRelation(ctx.state, attackerId, defenderId);
+  const relation = adjustRelation(ctx, attackerId, defenderId, W.relationOnDeclare, 'war');
+  addGrudge(ctx, defenderId, attackerId, L.grudge.declared + (demand ? L.grudge.demand : 0), { wars: 1 });
+  for (const allyId of joining) joinWar(ctx, war, 'defender', allyId);
+  war.forecast = battleForecast(ctx, war);
+
+  const wait = formatWait(battleAt - ctx.minutes);
+  const relText = `ความสัมพันธ์ ${fmtDelta(relation - relationBefore)}`;
+  const demandText = demand ? ` — คำขาด: จ่าย ${demand.gold} ทองแล้วจะไม่บุก` : '';
+  const warSlots = { attacker: attackerId, defender: defenderId, wait: battleAt - ctx.minutes, ...(demand ? { demand } : {}) };
+  const defenderText = withRel(textOr(ctx, 'war_declared', warSlots, `⚔️ [${attacker.name}] ประกาศสงครามกับ [${defender.name}] จะยกทัพมาถึงชายแดน${wait}${demandText}`), relText);
+  tell(ctx, defenderId, defenderText, 'warn');
+  if (demand && isPlayerControlled(defender)) {
+    // คำขาดเข้า "ต้องตัดสินใจ" ของเมืองผู้เล่น หมดเวลาตอนรบ (ไม่ตอบ = สู้)
+    queueOffer(ctx, defenderId, 'tribute', attackerId, { warId: war.id, gold: demand.gold }, { expiresAt: battleAt });
+  }
+  speak(ctx, attackerId, demand ? 'demand_tribute' : 'declare_war', { target: defenderId, ...(demand ? { gold: demand.gold } : {}) });
+  return {
+    ok: true,
+    message: defenderText,
+    sfx: 'event',
+    data: { warId: war.id, battleAt, demand, ...outlook, attackerWin: war.forecast.attackerWin, relation, relationDelta: round1(relation - relationBefore) },
+  };
+}
+
+/** สงครามที่ kId ตอบได้ในฐานะฝ่ายรับ → { war } หรือ { error } */
+function defenderWar(ctx, warId, kId) {
+  const war = findWar(ctx.state, warId);
+  if (!war || war.status !== 'declared') return { error: 'ไม่พบสงครามนี้ (อาจจบไปแล้ว)' };
+  if (war.defender !== kId) return { error: 'ตอบได้เฉพาะสงครามที่เมืองเราถูกประกาศใส่' };
+  return { war };
+}
+
+/** จ่ายคำขาด (ไม่แจ้งฝ่ายบุก — ผู้เรียกแจ้งเอง) → { ok, reason?, paid, receiverText, proposerText } */
+function doPayTribute(ctx, war) {
+  const W = ctx.balance.diplomacy.war;
+  const defender = ctx.state.kingdoms[war.defender];
+  if (!war.demand) return { ok: false, reason: 'สงครามนี้ไม่มีคำขาดให้จ่าย — ลองยื่นข้อเสนอสงบศึกแทน' };
+  const gold = num(war.demand.gold);
+  if (!canAfford(defender, { gold })) return { ok: false, reason: notEnoughReason(defender, { gold }, `ทองไม่พอจ่ายคำขาด ${gold} ทอง`) };
+  if (ctx.dryRun) return { ok: true, paid: gold };
+  const paid = Math.floor(transferResource(ctx, war.defender, war.attacker, 'gold', gold, 'tribute'));
+  endWar(ctx, war, 'paid', { paid });
+  setTruce(ctx, war.attacker, war.defender, W.truceDays);
+  addGrudge(ctx, war.defender, war.attacker, ctx.balance.diplomacy.ledger.grudge.paid);
+  speak(ctx, war.defender, 'pay_tribute', { target: war.attacker, gold: paid });
+  const slots = { attacker: war.attacker, defender: war.defender, demand: { gold: paid } };
+  return {
+    ok: true, paid,
+    receiverText: textOr(ctx, 'war_paid', slots, `💰 [${defender.name}] ยอมจ่ายคำขาด ${paid} ทองให้ [${kname(ctx, war.attacker)}] — สงครามยุติ พักรบ ${Math.round(W.truceDays)} วัน`),
+    proposerText: `ได้ทอง ${paid} ตามคำขาด — สงครามยุติ`,
+  };
+}
+
+/** ฝ่ายรับตอบว่าสู้ (ตั้งแนวป้องกัน +fortifyBonus) → { ok, receiverText } */
+function doStandFirm(ctx, war) {
+  if (ctx.dryRun) return { ok: true };
+  const first = war.stance !== 'fight';
+  war.stance = 'fight';
+  dropOffers(ctx, (o) => o?.type === 'tribute' && o?.terms?.warId === war.id);
+  war.forecast = battleForecast(ctx, war);
+  if (first && war.demand) {
+    addGrudge(ctx, war.attacker, war.defender, ctx.balance.diplomacy.ledger.grudge.refused);
+    speak(ctx, war.defender, 'refuse_tribute', { target: war.attacker, gold: war.demand.gold });
+  }
+  const text = textOr(ctx, 'war_refused', { attacker: war.attacker, defender: war.defender, wait: Math.max(0, num(war.battleAt) - ctx.minutes) },
+    `🛡️ [${kname(ctx, war.defender)}] ${war.demand ? 'ไม่ยอมจ่ายคำขาด ' : ''}เตรียมรับศึกจาก [${kname(ctx, war.attacker)}] (ตั้งแนวป้องกัน กำลังตั้งรับ +${Math.round(ctx.balance.diplomacy.war.fortifyBonus * 100)}%)`);
+  return { ok: true, first, receiverText: text };
+}
+
+/** ขอให้ allyId มาช่วยฝั่งของ fromId (ข้อเสนอ help { warId }) — เมือง AI ตัดสินทันที เมืองผู้เล่นเข้าคิวจนถึงตอนรบ */
+function requestWarHelp(ctx, war, fromId, allyId) {
+  const side = war.defender === fromId ? 'defender' : war.attacker === fromId ? 'attacker' : null;
+  if (!side) return { ok: false, reason: 'ขอได้เฉพาะสงครามที่เมืองเราเป็นคู่กรณี' };
+  if (typeof allyId !== 'string' || !ctx.state.kingdoms[allyId]) return { ok: false, reason: 'เลือกเมืองที่จะขอให้มาช่วยก่อน' };
+  if (!canJoin(ctx, war, side, allyId)) {
+    return { ok: false, reason: warSide(war, allyId) ? `${kname(ctx, allyId)} อยู่ในสงครามนี้แล้ว` : `${kname(ctx, allyId)} มาช่วยไม่ได้ (เป็นคู่กรณีหรือมีสัญญากับฝ่ายตรงข้าม)` };
+  }
+  return proposeEvent(ctx, fromId, allyId, 'help', { warId: war.id }, () => {
+    joinWar(ctx, war, side, allyId);
+    return { ok: true, message: `🛡️ [${kname(ctx, allyId)}] ตอบรับ ส่งกำลังมาช่วย [${kname(ctx, fromId)}]`, data: { joined: true, warId: war.id } };
+  }, { expiresAt: war.battleAt });
+}
+
+/** respondWar { warId, action: 'pay'|'ally'|'fight', ally? } — ฝ่ายรับตอบสงครามที่ถูกประกาศใส่ */
+function respondWarCommand(ctx, params) {
+  const kId = ctx.kingdomId;
+  const { war, error } = defenderWar(ctx, params?.warId, kId);
+  if (error) return { ok: false, reason: error };
+  const action = params?.action;
+  if (action === 'pay') {
+    const res = doPayTribute(ctx, war);
+    if (!res.ok || ctx.dryRun) return res.ok ? { ok: true, data: { paid: res.paid } } : res;
+    tell(ctx, war.attacker, `✅ [${ctx.kingdom.name}] ${res.proposerText}`, 'ok');
+    return { ok: true, message: res.receiverText, data: { paid: res.paid, warId: war.id } };
+  }
+  if (action === 'fight') {
+    const res = doStandFirm(ctx, war);
+    if (ctx.dryRun) return { ok: true };
+    if (res.first) tell(ctx, war.attacker, res.receiverText, 'warn');
+    return { ok: true, message: res.receiverText, data: { warId: war.id, stance: 'fight' } };
+  }
+  if (action === 'ally') return requestWarHelp(ctx, war, kId, params?.ally);
+  return { ok: false, reason: 'ต้องเลือก จ่ายคำขาด / ขอพันธมิตรช่วย / สู้' };
+}
+
+/** cancelWar { warId } — ฝ่ายบุกเลิกสงครามก่อนรบ (ไม่คืนเสบียง) พักรบคู่นี้ war.cancelTruceDays วัน */
+function cancelWarCommand(ctx, params) {
+  const W = ctx.balance.diplomacy.war;
+  const war = findWar(ctx.state, params?.warId);
+  if (!war || war.status !== 'declared') return { ok: false, reason: 'ไม่พบสงครามนี้ (อาจจบไปแล้ว)' };
+  if (war.attacker !== ctx.kingdomId) return { ok: false, reason: 'ยกเลิกได้เฉพาะสงครามที่เมืองเราประกาศเอง' };
+  if (ctx.dryRun) return { ok: true };
+  endWar(ctx, war, 'cancelled', { cancelled: true });
+  setTruce(ctx, war.attacker, war.defender, W.cancelTruceDays);
+  speak(ctx, war.attacker, 'cancel_war', { target: war.defender });
+  const text = textOr(ctx, 'war_cancelled', { attacker: war.attacker, defender: war.defender },
+    `🏳️ [${ctx.kingdom.name}] ยกเลิกสงครามกับ [${kname(ctx, war.defender)}] — พักรบ ${Math.round(W.cancelTruceDays)} วัน`);
+  for (const id of new Set([war.defender, ...war.allies.defender, ...war.allies.attacker])) tell(ctx, id, text);
+  return { ok: true, message: text, data: { warId: war.id } };
+}
+
+/** รบจริงตอน battleAt: สูตรเดิม (กำลัง × สุ่ม 1 ± randomness) + พันธมิตร + โบนัสตั้งรับ → โอนช่อง/ริบของแบบเดิม */
+function resolveBattle(ctx, war) {
+  const W = ctx.balance.diplomacy.war;
+  const L = ctx.balance.diplomacy.ledger;
+  const attackerId = war.attacker;
+  const defenderId = war.defender;
+  const attacker = ctx.state.kingdoms[attackerId];
+  const defender = ctx.state.kingdoms[defenderId];
+  const forecast = battleForecast(ctx, war);
+  war.forecast = forecast;
   const r = W.randomness;
-  const attackPower = outlook.attack * ctx.rng.float(1 - r, 1 + r);
-  const defensePower = outlook.defense * ctx.rng.float(1 - r, 1 + r);
-  const won = attackPower > defensePower;
+  const attackPower = forecast.attack * ctx.rng.float(1 - r, 1 + r);
+  const defensePower = forecast.defense * ctx.rng.float(1 - r, 1 + r);
+  const won = forecast.attack >= 1 && attackPower > defensePower;
 
   const relationBefore = getRelation(ctx.state, attackerId, defenderId);
-  const relation = adjustRelation(ctx, attackerId, defenderId, W.relationOnAttack, 'war');
+  const relation = adjustRelation(ctx, attackerId, defenderId, W.relationOnBattle, 'war');
   const relText = `ความสัมพันธ์ ${fmtDelta(relation - relationBefore)}`;
   const da = ensureDiplo(attacker);
   const dd = ensureDiplo(defender);
   da.weariness = clamp(da.weariness + W.weariness.attack, 0, W.weariness.max);
   dd.weariness = clamp(dd.weariness + W.weariness.defend, 0, W.weariness.max);
-  setCooldown(ctx, attackerId, 'war', null, W.attackerCooldownDays);
-  setCooldown(ctx, attackerId, 'truce', defenderId, W.truceDays);
-  setCooldown(ctx, defenderId, 'truce', attackerId, W.truceDays);
+  for (const id of [...war.allies.attacker, ...war.allies.defender]) {
+    const d = ctx.state.kingdoms[id] ? ensureDiplo(ctx.state.kingdoms[id]) : null;
+    if (d) d.weariness = clamp(d.weariness + W.weariness.defend / 2, 0, W.weariness.max);
+  }
+  setCooldown(ctx, attackerId, 'war', null, Math.max(W.attackerCooldownDays, cooldownLeft(ctx, attackerId, 'war') / MINUTES_PER_DAY));
+  setTruce(ctx, attackerId, defenderId, W.truceDays);
 
   const A = W.aftermath;
   const loserId = won ? defenderId : attackerId;
@@ -483,36 +789,269 @@ function conquerCommand(ctx, params) {
   addEffect(ctx, defenderId, { key: `war:${attackerId}`, label: `ถูก ${attacker.name} บุก`, days: A.days, ...A.defender });
   addEffect(ctx, loserId, { key: `warloss:${won ? attackerId : defenderId}`, label: 'บ้านเมืองเสียหายจากสงคราม', days: A.days, production: { all: A.loserProduction } });
 
-  let message;
-  let defenderText;
-  const data = { won, attack: outlook.attack, defense: outlook.defense, winChance: outlook.winChance, foodCost: outlook.foodCost, relation, relationDelta: round1(relation - relationBefore) };
+  let gained = 0;
+  let loot = { gold: 0, food: 0 };
   if (won) {
     const tiles = pickTransferTiles(ctx, defenderId, attackerId, W.tilesOnWin);
-    const gained = transferTiles(tiles, attackerId);
-    const gold = transferResource(ctx, defenderId, attackerId, 'gold', Math.floor(num(defender.resources.gold) * W.loot.gold), 'war');
-    const food = transferResource(ctx, defenderId, attackerId, 'food', Math.floor(num(defender.resources.food) * W.loot.food), 'war');
+    gained = transferTiles(tiles, attackerId);
+    loot = {
+      gold: Math.floor(transferResource(ctx, defenderId, attackerId, 'gold', Math.floor(num(defender.resources.gold) * W.loot.gold), 'war')),
+      food: Math.floor(transferResource(ctx, defenderId, attackerId, 'food', Math.floor(num(defender.resources.food) * W.loot.food), 'war')),
+    };
     adjustMood(ctx, attackerId, { happiness: W.happiness.attackerWin, unrest: W.unrest.attack + W.unrest.winner });
     adjustMood(ctx, defenderId, { happiness: W.happiness.defenderLose, unrest: W.unrest.defenderLose });
-    Object.assign(data, { gained, loot: { gold, food } });
-    const lootText = gold > 0 || food > 0 ? ` ริบทอง ${Math.floor(gold)} อาหาร ${Math.floor(food)}` : '';
-    message = `⚔️ [${attacker.name}] บุกชนะ [${defender.name}] ยึดชายแดนได้ ${gained} ช่อง${lootText} — ${relText}`;
-    defenderText = `⚠️ [${defender.name}] ถูก [${attacker.name}] บุก เสียชายแดน ${gained} ช่อง${gold > 0 || food > 0 ? ` ถูกริบทอง ${Math.floor(gold)} อาหาร ${Math.floor(food)}` : ''} — ${relText}`;
-    speak(ctx, attackerId, 'conquer_win', { target: defenderId, gained, loot: { gold, food } });
-    speak(ctx, defenderId, 'condemn', { target: attackerId, won: false });
   } else {
     adjustMood(ctx, attackerId, { happiness: W.happiness.attackerLose, unrest: W.unrest.attack + W.unrest.attackerLose });
     adjustMood(ctx, defenderId, { happiness: W.happiness.defenderWin });
-    Object.assign(data, { gained: 0 });
-    message = `🛡️ [${defender.name}] ต้านการบุกของ [${attacker.name}] ได้สำเร็จ ฝ่ายบุกเสียเสบียง ${outlook.foodCost} โดยเปล่าประโยชน์ — ${relText}`;
+  }
+  // บัญชีแค้น/บุญคุณ: ฝ่ายรับแค้นตามช่องที่เสีย | ฝ่ายบุกที่แพ้แค้นเล็กน้อย | ฝั่งที่ได้รับความช่วยเหลือจำบุญคุณพันธมิตร
+  addGrudge(ctx, defenderId, attackerId, L.grudge.battle + L.grudge.perTileLost * gained, { tilesLost: gained });
+  if (!won) addGrudge(ctx, attackerId, defenderId, L.grudge.defeated);
+  for (const allyId of war.allies.defender) addGratitude(ctx, defenderId, allyId, L.gratitude.allyHelp);
+  for (const allyId of war.allies.attacker) addGratitude(ctx, attackerId, allyId, L.gratitude.allyHelp);
+
+  const result = { won, gained, loot, attack: forecast.attack, defense: forecast.defense };
+  endWar(ctx, war, won ? 'won' : 'lost', result);
+  const lootText = loot.gold > 0 || loot.food > 0 ? ` ริบทอง ${loot.gold} อาหาร ${loot.food}` : '';
+  const slots = { attacker: attackerId, defender: defenderId, tiles: gained, ...(loot.gold > 0 || loot.food > 0 ? { loot } : {}) };
+  let attackerText;
+  let defenderText;
+  if (won) {
+    attackerText = withRel(textOr(ctx, 'battle_won', slots, `⚔️ [${attacker.name}] บุกชนะ [${defender.name}] ยึดชายแดนได้ ${gained} ช่อง${lootText}`), relText);
+    // ฝ่ายรับเห็นในมุมของตัวเอง (ขึ้นต้นด้วยชื่อฝ่ายรับ — QA เดิม)
+    defenderText = `⚠️ [${defender.name}] ถูก [${attacker.name}] บุก เสียชายแดน ${gained} ช่อง${lootText ? ` ถูกริบทอง ${loot.gold} อาหาร ${loot.food}` : ''} — ${relText}`;
+    speak(ctx, attackerId, 'conquer_win', { target: defenderId, gained, loot });
+    speak(ctx, defenderId, 'condemn', { target: attackerId, won: false });
+  } else {
+    attackerText = withRel(textOr(ctx, 'battle_lost', slots, `🛡️ [${defender.name}] ต้านการบุกของ [${attacker.name}] ได้สำเร็จ ฝ่ายบุกถอยทัพกลับไป`), relText);
     defenderText = `🛡️ [${defender.name}] ต้านการบุกของ [${attacker.name}] ได้ — ${relText}`;
     speak(ctx, attackerId, 'conquer_lose', { target: defenderId });
     speak(ctx, defenderId, 'defend_win', { target: attackerId });
   }
-  // ฝ่ายถูกบุกต้องรู้เสมอ (ไม่ว่าผู้บุกเป็น AI หรือผู้เล่นอีกคน): บันทึกและแจ้งในมุมของฝ่ายรับ
-  // ฝ่ายบุกได้ message ผ่าน executeCommand (บันทึก + toast เมื่อเป็นผู้เล่น)
-  pushEventLog(defenderText, defenderId);
-  ctx.emit(EVENTS.TOAST, { message: defenderText, tone: 'warn', kingdomId: defenderId });
-  return { ok: true, message, sfx: 'event', data };
+  tell(ctx, attackerId, attackerText, won ? 'ok' : 'warn');
+  tell(ctx, defenderId, defenderText, won ? 'warn' : 'ok');
+  for (const id of [...war.allies.attacker, ...war.allies.defender]) tell(ctx, id, warSide(war, id) === 'attacker' ? attackerText : defenderText);
+  ctx.emit(EVENTS.SFX, { kind: 'event' });
+  return result;
+}
+
+/** ทุกชั่วโมงเกม: ถึงเวลารบ → รบ | ยังไม่ถึง → อัปเดต forecast | สงครามที่จบนานแล้วถูกลบ */
+function warsOnHour(ctx) {
+  if (!Array.isArray(ctx.state.wars)) ctx.state.wars = [];
+  const W = ctx.balance.diplomacy.war;
+  for (const war of ctx.state.wars) {
+    if (war?.status !== 'declared') continue;
+    if (!ctx.state.kingdoms[war.attacker] || !ctx.state.kingdoms[war.defender]) { endWar(ctx, war, 'cancelled', { cancelled: true }); continue; }
+    if (!war.allies || typeof war.allies !== 'object') war.allies = { attacker: [], defender: [] };
+    for (const side of ['attacker', 'defender']) war.allies[side] = (Array.isArray(war.allies[side]) ? war.allies[side] : []).filter((id) => ctx.state.kingdoms[id]);
+    if (ctx.minutes >= num(war.battleAt)) resolveBattle(ctx, war);
+    else war.forecast = battleForecast(ctx, war);
+  }
+  const keep = Math.round(W.keepEndedDays * MINUTES_PER_DAY);
+  ctx.state.wars = ctx.state.wars.filter((w) => w && (w.status === 'declared' || !(num(w.endedAt) + keep <= ctx.minutes)));
+  if (ctx.state.wars.length > W.maxWars) {
+    const ended = ctx.state.wars.filter((w) => w.status !== 'declared');
+    const drop = new Set(ended.slice(0, ctx.state.wars.length - W.maxWars));
+    ctx.state.wars = ctx.state.wars.filter((w) => !drop.has(w));
+  }
+}
+
+// ============================================================================
+// ข้อเสนอเหตุการณ์ที่เกี่ยวกับสงคราม/ความช่วยเหลือ (ENGINE §21) — ใช้คิวข้อเสนอ §17 | terms มุมผู้เสนอ
+//   tribute { warId, gold } (คำขาด) · help { resource, amount } | help { warId } (ขอให้ช่วยรบ) · peace { gold, warId|null, days }
+// ============================================================================
+
+registerOfferHandler('tribute', {
+  proposal: (offer) => ({ type: 'tribute', from: offer.from, warId: offer.terms?.warId, gold: offer.terms?.gold }),
+  describe: (ctx, offer, toId) => {
+    const war = findWar(ctx.state, offer.terms?.warId);
+    const wait = war ? formatWait(num(war.battleAt) - ctx.minutes) : '';
+    return textOr(ctx, 'tribute_offer', { from: offer.from, to: toId, gold: num(offer.terms?.gold), ...(war ? { wait: Math.max(0, num(war.battleAt) - ctx.minutes) } : {}) },
+      `[${kname(ctx, offer.from)}] ยื่นคำขาด: จ่าย ${num(offer.terms?.gold)} ทอง ไม่งั้นจะยกทัพมาบุก${wait ? `ใน${wait.replace('อีก ', '')}` : ''} (ไม่ตอบ = สู้)`);
+  },
+  check: (ctx, offer, toId) => {
+    const { war, error } = defenderWar(ctx, offer.terms?.warId, toId);
+    if (error) return { ok: false, reason: error };
+    return doPayTribute({ ...ctx, dryRun: true }, war);
+  },
+  execute(ctx, offer, toId) {
+    const { war, error } = defenderWar(ctx, offer.terms?.warId, toId);
+    if (error) return { ok: false, reason: error };
+    return doPayTribute(ctx, war);
+  },
+  onReject(ctx, offer, toId) {
+    const { war } = defenderWar(ctx, offer.terms?.warId, toId);
+    if (war) doStandFirm(ctx, war);
+  },
+});
+
+/** ของที่ขอช่วยยังให้ได้ไหม (ผู้ให้มีของ ผู้ขอมีที่เก็บ) */
+function helpGoodsStatus(ctx, giverId, askerId, resource, amount) {
+  const giver = ctx.state.kingdoms[giverId];
+  if (!canAfford(giver, { [resource]: amount })) return { ok: false, reason: `${giver.name} มี${resLabel(resource)}ไม่พอ` };
+  if (freeSpace(ctx, askerId, resource) < 1) return { ok: false, reason: `คลัง${resLabel(resource)}ของ ${kname(ctx, askerId)} เต็มแล้ว` };
+  return { ok: true };
+}
+
+/** ให้ของช่วย: โอน + บุญคุณ + ความสัมพันธ์เหมือนของขวัญ */
+function giveHelp(ctx, giverId, askerId, resource, amount) {
+  const moved = Math.floor(transferResource(ctx, giverId, askerId, resource, amount, 'gift'));
+  if (moved <= 0) return { ok: false, reason: `ส่ง${resLabel(resource)}ไม่สำเร็จ` };
+  addGratitude(ctx, askerId, giverId, ctx.balance.diplomacy.ledger.gratitude.help);
+  const gain = Math.max(1, Math.round(ctx.balance.diplomacy.ledger.gratitude.help / 3));
+  adjustRelation(ctx, giverId, askerId, gain, 'gift');
+  speak(ctx, giverId, 'help_given', { target: askerId, resource, amount: moved });
+  const text = textOr(ctx, 'help_given', { from: giverId, to: askerId, resource, amount: moved },
+    `🤲 [${kname(ctx, giverId)}] ส่ง${resLabel(resource)} ${moved} หน่วยช่วย [${kname(ctx, askerId)}] — ความสัมพันธ์ +${gain}`);
+  return { ok: true, moved, text };
+}
+
+registerOfferHandler('help', {
+  proposal: (offer) => ({ type: 'help', from: offer.from, ...(offer.terms || {}) }),
+  describe: (ctx, offer, toId) => {
+    const t = offer.terms || {};
+    if (t.warId) {
+      const war = findWar(ctx.state, t.warId);
+      const enemy = war ? (war.attacker === offer.from ? war.defender : war.attacker) : null;
+      return textOr(ctx, 'help_request', { from: offer.from, to: toId, enemy },
+        `[${kname(ctx, offer.from)}] ขอให้ส่งกำลังไปช่วยรบกับ [${kname(ctx, enemy)}]${war ? ` (รบ${formatWait(num(war.battleAt) - ctx.minutes)})` : ''}`);
+    }
+    return textOr(ctx, 'help_request', { from: offer.from, to: toId, resource: t.resource, amount: t.amount },
+      `[${kname(ctx, offer.from)}] กำลังลำบาก ขอความช่วยเหลือ: ${resLabel(t.resource)} ${num(t.amount)} หน่วย`);
+  },
+  check: (ctx, offer, toId) => {
+    const t = offer.terms || {};
+    if (t.warId) {
+      const war = findWar(ctx.state, t.warId);
+      if (!war || war.status !== 'declared') return { ok: false, reason: 'สงครามนี้จบไปแล้ว' };
+      const side = warSide(war, offer.from) && (war.attacker === offer.from ? 'attacker' : 'defender');
+      return side && canJoin(ctx, war, side, toId) ? { ok: true } : { ok: false, reason: 'เข้าร่วมสงครามนี้ไม่ได้แล้ว' };
+    }
+    return helpGoodsStatus(ctx, toId, offer.from, t.resource, num(t.amount));
+  },
+  execute(ctx, offer, toId) {
+    const t = offer.terms || {};
+    if (t.warId) {
+      const war = findWar(ctx.state, t.warId);
+      const side = war?.status === 'declared' ? (war.attacker === offer.from ? 'attacker' : war.defender === offer.from ? 'defender' : null) : null;
+      if (!side || !joinWar(ctx, war, side, toId)) return { ok: false, reason: 'เข้าร่วมสงครามนี้ไม่ได้แล้ว' };
+      return { ok: true, receiverText: `🛡️ [${kname(ctx, toId)}] ส่งกำลังไปช่วย [${kname(ctx, offer.from)}]`, proposerText: 'ส่งกำลังมาช่วยรบ' };
+    }
+    const st = helpGoodsStatus(ctx, toId, offer.from, t.resource, num(t.amount));
+    if (!st.ok) return st;
+    const res = giveHelp(ctx, toId, offer.from, t.resource, num(t.amount));
+    if (!res.ok) return res;
+    return { ok: true, receiverText: res.text, proposerText: `ได้รับ${resLabel(t.resource)} ${res.moved} หน่วย` };
+  },
+  onReject(ctx, offer, toId) {
+    if (!offer.terms?.warId) addGrudge(ctx, offer.from, toId, ctx.balance.diplomacy.ledger.grudge.helpRefused);
+  },
+  speak(ctx, offer, toId, accepted, reasonKey) {
+    if (offer.terms?.warId) {
+      if (!accepted) speak(ctx, toId, 'ally_decline', { target: offer.from, reason: reasonKey });
+    } else if (!accepted) speak(ctx, toId, 'help_refused', { target: offer.from, reason: reasonKey });
+  },
+});
+
+/** สงบศึก/คืนดี: ผู้เสนอจ่ายทอง → (มีสงคราม) เลิกรบ | แค้นผู้รับลด | สัญญาไม่รุกราน */
+function makePeace(ctx, fromId, toId, gold, warId) {
+  const P = ctx.balance.diplomacy.peace;
+  const war = warId ? findWar(ctx.state, warId) : null;
+  if (warId && (!war || war.status !== 'declared')) return { ok: false, reason: 'สงครามนี้จบไปแล้ว' };
+  if (!canAfford(ctx.state.kingdoms[fromId], { gold })) return { ok: false, reason: `${kname(ctx, fromId)} มีทองไม่พอ` };
+  const paid = Math.floor(transferResource(ctx, fromId, toId, 'gold', gold, 'peace'));
+  if (paid <= 0) return { ok: false, reason: 'โอนทองไม่สำเร็จ' };
+  if (war) {
+    endWar(ctx, war, 'cancelled', { peace: paid });
+    setTruce(ctx, war.attacker, war.defender, ctx.balance.diplomacy.war.truceDays);
+  }
+  addGrudge(ctx, toId, fromId, -paid * P.grudgePerGold);
+  addPact(ctx, fromId, toId, 'nonaggression', P.days);
+  speak(ctx, toId, 'peace_accept', { target: fromId, gold: paid });
+  const text = textOr(ctx, 'peace_accepted', { from: fromId, to: toId, gold: paid, days: P.days },
+    `🕊️ [${kname(ctx, toId)}] รับข้อเสนอสงบศึกจาก [${kname(ctx, fromId)}] (ได้ทอง ${paid})${war ? ' — สงครามยุติ' : ''} สัญญาไม่รุกราน ${Math.round(P.days)} วัน`);
+  return { ok: true, paid, text };
+}
+
+registerOfferHandler('peace', {
+  proposal: (offer) => ({ type: 'peace', from: offer.from, gold: offer.terms?.gold, warId: offer.terms?.warId ?? null }),
+  describe: (ctx, offer, toId) => {
+    const t = offer.terms || {};
+    return textOr(ctx, 'peace_offer', { from: offer.from, to: toId, gold: num(t.gold), days: num(t.days) || ctx.balance.diplomacy.peace.days },
+      `[${kname(ctx, offer.from)}] ขอ${t.warId ? 'สงบศึก' : 'คืนดี'}: จ่าย ${num(t.gold)} ทอง${t.warId ? ' เพื่อเลิกสงคราม' : ' ขอให้ลืมความแค้น'} และไม่รุกรานกัน ${Math.round(num(t.days) || ctx.balance.diplomacy.peace.days)} วัน`);
+  },
+  check: (ctx, offer, toId) => {
+    const t = offer.terms || {};
+    if (t.warId && !warBetween(ctx.state, offer.from, toId)) return { ok: false, reason: 'สงครามนี้จบไปแล้ว' };
+    if (!canAfford(ctx.state.kingdoms[offer.from], { gold: num(t.gold) })) return { ok: false, reason: `${kname(ctx, offer.from)} มีทองไม่พอแล้ว` };
+    if (freeSpace(ctx, toId, 'gold') < 1) return { ok: false, reason: 'คลังทองของเราเต็ม' };
+    return { ok: true };
+  },
+  execute(ctx, offer, toId) {
+    const t = offer.terms || {};
+    const res = makePeace(ctx, offer.from, toId, num(t.gold), t.warId ?? null);
+    if (!res.ok) return res;
+    return { ok: true, receiverText: res.text, proposerText: `สงบศึกแล้ว (จ่าย ${res.paid} ทอง)` };
+  },
+  speak(ctx, offer, toId, accepted) {
+    if (!accepted) speak(ctx, toId, 'peace_reject', { target: offer.from });
+  },
+});
+
+const resLabel = (key) => RESOURCE_LABELS[key] ?? key;
+
+/**
+ * propose { to, type, ... } — ยื่นข้อเสนอเหตุการณ์ (ENGINE §21): เมือง AI ตัดสินทันที | เมืองที่ผู้เล่นคุม → เข้าคิว
+ *   'help' { resource, amount } ขอของช่วย | 'help' { warId } ขอให้มาช่วยรบ | 'alliance' { days? } | 'peace' { gold, warId? }
+ */
+function proposeCommand(ctx, params) {
+  const fromId = ctx.kingdomId;
+  const targetError = checkTarget(ctx, params?.to);
+  if (targetError) return { ok: false, reason: targetError };
+  const toId = params.to;
+  const D = ctx.balance.diplomacy;
+  const type = params.type;
+  if (type === 'alliance') return proposeAlliance(ctx, fromId, toId, Math.floor(num(params.days)));
+  if (type === 'help') {
+    if (params.warId !== undefined && params.warId !== null) {
+      const war = findWar(ctx.state, params.warId);
+      if (!war || war.status !== 'declared') return { ok: false, reason: 'ไม่พบสงครามนี้ (อาจจบไปแล้ว)' };
+      return requestWarHelp(ctx, war, fromId, toId);
+    }
+    const resource = params.resource;
+    if (!RESOURCE_LABELS[resource]) return { ok: false, reason: 'ไม่รู้จักทรัพยากรนี้' };
+    const amount = Math.floor(Number(params.amount));
+    if (!Number.isFinite(amount) || amount < 1 || amount > D.help.maxAmount) return { ok: false, reason: `จำนวนต้องเป็นจำนวนเต็ม 1–${D.help.maxAmount}` };
+    if (freeSpace(ctx, fromId, resource) < 1) return { ok: false, reason: `คลัง${resLabel(resource)}ของเราเต็มแล้ว` };
+    const st = helpGoodsStatus(ctx, toId, fromId, resource, amount);
+    if (!st.ok) return st;
+    return proposeEvent(ctx, fromId, toId, 'help', { resource, amount }, () => {
+      const res = giveHelp(ctx, toId, fromId, resource, amount);
+      if (!res.ok) return res;
+      logForKingdom(ctx, toId, res.text);
+      return { ok: true, message: res.text, data: { received: res.moved } };
+    });
+  }
+  if (type === 'peace') {
+    const gold = Math.floor(Number(params.gold));
+    if (!Number.isFinite(gold) || gold < D.peace.minGold || gold > D.war.demand.max) return { ok: false, reason: `ทองต้องเป็นจำนวนเต็ม ${D.peace.minGold}–${D.war.demand.max}` };
+    if (!canAfford(ctx.kingdom, { gold })) return { ok: false, reason: notEnoughReason(ctx.kingdom, { gold }, 'ทองไม่พอ') };
+    let warId = params.warId ?? null;
+    if (warId !== null) {
+      const war = findWar(ctx.state, warId);
+      if (!war || war.status !== 'declared' || !((war.attacker === fromId && war.defender === toId) || (war.attacker === toId && war.defender === fromId))) {
+        return { ok: false, reason: `ไม่พบสงครามกับ ${kname(ctx, toId)} (อาจจบไปแล้ว)` };
+      }
+    } else warId = warBetween(ctx.state, fromId, toId)?.id ?? null;
+    const war = warId ? findWar(ctx.state, warId) : null;
+    return proposeEvent(ctx, fromId, toId, 'peace', { gold, warId, days: D.peace.days }, () => {
+      const res = makePeace(ctx, fromId, toId, gold, warId);
+      if (!res.ok) return res;
+      logForKingdom(ctx, toId, res.text);
+      return { ok: true, message: res.text, data: { paid: res.paid, warId } };
+    }, war ? { expiresAt: war.battleAt } : {});
+  }
+  return { ok: false, reason: 'ไม่รู้จักชนิดข้อเสนอนี้ (help / alliance / peace)' };
 }
 
 // ============================================================================
@@ -559,6 +1098,12 @@ export const territorySystem = {
 
   onReset(ctx) {
     for (const k of Object.values(ctx.state.kingdoms)) ensureDiplo(k);
+    if (!Array.isArray(ctx.state.wars)) ctx.state.wars = [];
+  },
+
+  /** สงคราม: ถึงเวลารบ → รบ | อัปเดตโอกาสชนะ | ลบสงครามที่จบนานแล้ว (ก่อนระบบการทูตตัดสินคิวข้อเสนอ) */
+  onHour(ctx) {
+    warsOnHour(ctx);
   },
 
   onDay(ctx) {
@@ -569,7 +1114,12 @@ export const territorySystem = {
 export const territoryCommands = {
   claimLand: claimLandCommand,
   buyLand: buyLandCommand,
-  conquer: conquerCommand,
+  declareWar: declareWarCommand,
+  respondWar: respondWarCommand,
+  cancelWar: cancelWarCommand,
+  propose: proposeCommand,
+  // เดิม: บุกทันที → ตอนนี้ = ประกาศสงครามแบบไม่มีคำขาด (ENGINE §21)
+  conquer: (ctx, params) => declareWarCommand(ctx, { target: params?.target }),
 };
 
 // เวลาพักรบเป็นนาที (ใช้ในเทสต์/AI)

@@ -7,7 +7,8 @@ import {
   CHAT_INTENTS, MAX_TOPIC_LENGTH, PLAYER_INTENTS, REPLY_INTENTS, TOPIC_KINDS, classifyPlayerText, composeChat, composeThought,
   replyToMessage, replyToTopic,
 } from '@/game/ai/dialogue';
-import { CHAT_TEMPLATES } from '@/game/ai/dialogue/chat';
+import { CHAT_TEMPLATES, REJECT_REASONS } from '@/game/ai/dialogue/chat';
+import { DIPLO_TEXT_KEYS, diploText, relationReasons } from '@/game/ai/dialogue';
 import { THOUGHT_CLOSERS, THOUGHT_TEMPLATES } from '@/game/ai/dialogue/thoughts';
 import { TOPIC_TEMPLATES, classifyTopic } from '@/game/ai/dialogue/topics';
 import { REPLY_TEMPLATES } from '@/game/ai/dialogue/replies';
@@ -17,7 +18,7 @@ import { PROFESSIONS } from '@/game/config/professions';
 const THAI = /[฀-๿]/;
 const KNOWN_SLOTS = new Set(['me', 'self', 'addr', 'target', 'resource', 'amount', 'give', 'giveAmount', 'get', 'getAmount', 'building', 'tech',
   'profession', 'gained', 'gold', 'tiles', 'added', 'healed', 'tax', 'ration', 'loot', 'label', 'reason', 'reason2', 'topic', 'topicPhrase', 'food', 'sick',
-  'offer', 'pop', 'happy', 'level']);
+  'offer', 'pop', 'happy', 'level', 'ally', 'enemy', 'wars', 'grudgeTiles', 'days', 'victoryTitle']);
 const KINGDOM_BY_PERSONALITY = { monarchy: 'K1', republic: 'K2', federation: 'K3', merchant: 'K4', empire: 'K5' };
 
 /** state 5 เมือง (K1..K5 = monarchy, republic, federation, merchant, empire) + ctx ของเมืองหนึ่ง */
@@ -34,6 +35,7 @@ function makeCtx(personality = 'monarchy', { seed = 1, state } = {}) {
 const FULL_SLOTS = {
   target: 'K2', resource: 'wood', amount: 15, give: 'stone', giveAmount: 10, get: 'food', getAmount: 12, building: 'hut', tech: 'agriculture',
   profession: 'chef', gained: 6, gold: 15, tiles: 4, added: 3, healed: 2, tax: 15, ration: 'normal', loot: { gold: 12, food: 8 }, level: 3,
+  ally: 'K3', wars: 2, grudgeTiles: 6, days: 10, kind: 'economy',
 };
 
 function expectPlainThai(text) {
@@ -454,5 +456,113 @@ describe('announce_upgrade (บ้านอัปเกรด ENGINE.md §18)', 
     const thought = composeThought(makeCtx('merchant'), { action: 'upgradeBuilding', params: { buildingId: 'bld_1' }, label: 'อัปเกรดบ้านเป็นระดับ 3', reasons: ['เตียงเต็มแล้ว'] });
     expect(thought).toContain('อัปเกรดบ้านเป็นระดับ 3');
     expect(thought).not.toContain('upgradeBuilding');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// รอบ C (§21): ข้อความประกาศ/บันทึก + บทพูดสงคราม/พันธมิตร/ทางชนะ
+// ---------------------------------------------------------------------------
+describe('diploText (ข้อความประกาศแบบไม่สุ่ม)', () => {
+  const ALL = {
+    a: 'K1', b: 'K2', from: 'K2', to: 'K1', attacker: 'K2', defender: 'K1', ally: 'K3', target: 'K3', friend: 'K1', enemy: 'K2', winner: 'K1',
+    gold: 80, tiles: 6, amount: 30, days: 7, day: 74, wars: 2, season: 3, wait: 36 * 60, until: 40 * 1440 + 390, resource: 'food',
+    loot: { gold: 12, food: 8 }, demand: { gold: 80 }, kind: 'economy',
+  };
+
+  it('ทุก key ได้ข้อความไทยล้วน ชื่อเมืองในวงเล็บ [ชื่อ] (§16) ไม่มีช่องค้าง', () => {
+    const s = makeCtx().state;
+    for (const key of DIPLO_TEXT_KEYS) {
+      const text = diploText(s, key, ALL);
+      expect(text, key).not.toBeNull();
+      expectPlainThai(text);
+      expect(text, key).not.toMatch(/\bK\d\b/);
+    }
+    expect(diploText(s, 'nope', ALL)).toBeNull();
+  });
+
+  it('เลือกประโยคที่ช่องครบ (ละเอียดสุดก่อน) — ผลเดิมทุกครั้ง', () => {
+    const s = makeCtx().state;
+    const [k1, k2, k3] = ['K1', 'K2', 'K3'].map((id) => `[${s.kingdoms[id].name}]`);
+    expect(diploText(s, 'war_declared', { attacker: 'K2', defender: 'K1', wait: 36 * 60, demand: { gold: 80 } }))
+      .toBe(`⚔️ ${k2} ประกาศสงครามกับ ${k1} พร้อมคำขาด: จ่ายทอง 80 ภายใน 1 วัน 12 ชม. ไม่งั้นทัพจะบุก`);
+    expect(diploText(s, 'war_declared', { attacker: 'K2', defender: 'K1', wait: 36 * 60 })).toBe(`⚔️ ${k2} ประกาศสงครามกับ ${k1} — ทัพจะบุกในอีก 1 วัน 12 ชม.`);
+    expect(diploText(s, 'war_declared', { attacker: 'K2', defender: 'K1' })).toBe(`⚔️ ${k2} ประกาศสงครามกับ ${k1}`);
+    expect(diploText(s, 'battle_won', { attacker: 'K2', defender: 'K1', tiles: 6, loot: { gold: 12, food: 8 } }))
+      .toBe(`⚔️ ${k2} ชนะศึก ยึดดินแดนจาก ${k1} ได้ 6 ช่อง (ยึดของได้ ทอง 12 และอาหาร 8)`);
+    // ally_joined: side = ฝั่งที่ไปช่วย
+    expect(diploText(s, 'war_ally_joined', { ally: 'K3', attacker: 'K2', defender: 'K1', side: 'defender' })).toBe(`🤝 ${k3} ส่งทัพเข้าร่วมรบข้าง ${k1} สู้กับ ${k2}`);
+    expect(diploText(s, 'pact_ended', { a: 'K1', b: 'K2', type: 'alliance' })).toBe(`📜 พันธมิตรระหว่าง ${k1} กับ ${k2} ครบกำหนดแล้ว`);
+    expect(diploText(s, 'pact_alliance', { a: 'K1', b: 'K2', until: 40 * 1440 + 390 })).toBe(`🤝 ${k1} กับ ${k2} เป็นพันธมิตรกันแล้ว (ถึงวันที่ 41)`);
+    expect(diploText(s, 'victory_won', { a: 'K1', kind: 'culture', day: 61 })).toBe(`🏆 ${k1} ชนะแบบ 🎭 ยุครุ่งเรือง ในวันที่ 61!`);
+    expect(diploText(s, 'season_end', {})).toBe('🏁 ซีซั่นนี้จบแล้ว');
+    expect(diploText(s, 'war_cancelled', { attacker: 'K2' })).toBeNull(); // ขาดคู่กรณี
+  });
+
+  it('relationReasons: สงคราม แค้น บุญคุณ สัญญา แนวโน้ม — ไม่มีเรื่อง = ประโยคกลาง', () => {
+    expect(relationReasons({})).toEqual(['ยังไม่มีเรื่องติดค้างกัน']);
+    const r = relationReasons({
+      self: 'K1', other: 'K2', relation: -20, target: -5, minutes: 1000,
+      ledger: { grudge: 70, gratitude: 30, tilesLost: 6, wars: 1 },
+      pact: { type: 'nonaggression', until: 40 * 1440 + 390 },
+      war: { attacker: 'K2', defender: 'K1', battleAt: 1000 + 36 * 60 },
+    });
+    expect(r).toEqual([
+      '⚔️ อีกฝ่ายประกาศสงครามกับเรา (ทัพจะปะทะในอีก 1 วัน 12 ชม.)',
+      '😠 แค้นฝังใจที่ถูกยึดดินแดนไป 6 ช่อง',
+      '💝 ยังจำบุญคุณที่อีกฝ่ายเคยมีน้ำใจช่วยเหลือ',
+      '🕊️ มีสัญญาไม่รุกรานกัน (ถึงวันที่ 41)',
+      '📈 ความสัมพันธ์ค่อยๆ ดีขึ้น',
+    ]);
+    expect(relationReasons({ ledger: { grudge: 2, gratitude: 3 } })).toEqual(['ยังไม่มีเรื่องติดค้างกัน']);
+  });
+});
+
+describe('บทพูดรอบ C', () => {
+  it('คำขาด/ช่วยรบ/ใกล้ชนะ/ชนะ ใช้ชื่อเมืองและชื่อทางชนะถูกต้อง', () => {
+    const ctx = makeCtx('empire');
+    const k2 = ctx.state.kingdoms.K2.name;
+    expect(composeChat(ctx, 'demand_tribute', { target: 'K2', gold: 80 })).toContain('80');
+    expect(composeChat(ctx, 'demand_tribute', { target: 'K2' })).toBeNull(); // ขาดจำนวนทอง
+    expect(composeChat(ctx, 'ally_join_war', { target: 'K2', ally: 'K3' })).toContain(k2);
+    expect(composeChat(makeCtx('federation'), 'near_victory', { target: 'K2', kind: 'economy' })).toContain(k2);
+    expect(composeChat(makeCtx('monarchy'), 'victory_win', { kind: 'peace' })).toContain('สันติภาพ');
+  });
+
+  it('ขอให้ช่วยรบ (enemy) ใช้ประโยคเรื่องสงครามเท่านั้น | ไม่มี enemy = ขอของ', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const ctx = makeCtx('republic', { seed });
+      const enemy = ctx.state.kingdoms.K5.name;
+      expect(composeChat(ctx, 'ask_help', { target: 'K1', enemy: 'K5' })).toContain(enemy);
+      expect(composeChat(ctx, 'ask_help', { target: 'K1', resource: 'food', amount: 30 })).toContain('อาหาร');
+    }
+  });
+
+  it('เหตุผลใหม่ grudge/leader มีประโยคเฉพาะของ reject_trade/reject_land/help_refused', () => {
+    expect(REJECT_REASONS).toEqual(expect.arrayContaining(['grudge', 'leader']));
+    for (const intent of ['reject_trade', 'reject_land', 'help_refused']) {
+      for (const reason of ['grudge', 'leader']) {
+        const key = `${intent}:${reason}`;
+        expect(CHAT_TEMPLATES[key], key).toBeTruthy();
+        const ctx = makeCtx('merchant');
+        const text = composeChat(ctx, intent, { target: 'K2', reason });
+        const expected = CHAT_TEMPLATES[key].any.map((t) => t.replaceAll('{target}', ctx.state.kingdoms.K2.name).replaceAll('{me}', ctx.kingdom.name));
+        expect(expected, key).toContain(text);
+      }
+    }
+  });
+
+  it('เมืองอื่นตอบบทพูดรอบ C ได้ (คำขาด = ศัตรู, ถอนทัพ = โล่งใจ, ชนะ = ยินดี/ไม่ยอม)', () => {
+    const msg = (intent, from = 'K2', message = 'x') => ({ kingdomId: from, intent, message });
+    expect(['defy', 'apologize']).toContain(replyToMessage(makeCtx('empire'), msg('demand_tribute')).intent);
+    expect(replyToMessage(makeCtx('monarchy'), msg('cancel_war'))).toMatchObject({ intent: 'neutral' });
+    expect(replyToMessage(makeCtx('monarchy'), msg('victory_win')).intent).toBe('congratulate');
+    const ctx = makeCtx('monarchy');
+    expect(replyToMessage(ctx, msg('victory_win', 'K2', `${ctx.kingdom.name} แพ้แล้ว`)).intent).toBe('defy');
+    expect(replyToMessage(makeCtx('federation'), msg('near_victory')).intent).toBe('agree');
+    for (const intent of ['ally_invite', 'peace_offer', 'pay_tribute', 'refuse_tribute', 'ally_join_war', 'help_given', 'grudge_remind', 'gratitude_remind']) {
+      const r = replyToMessage(makeCtx('republic'), msg(intent, 'K1'));
+      expect(r, intent).not.toBeNull();
+      expectPlainThai(r.text);
+    }
   });
 });

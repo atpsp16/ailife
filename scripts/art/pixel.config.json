@@ -1121,6 +1121,343 @@
       "src": "chars/child_girl.png",
       "poses": 8,
       "height": 28
+    },
+    {
+      "name": "fx.war.flag.f1",
+      "src": "C1-war-b.png",
+      "crop": [
+        150,
+        40,
+        448,
+        300
+      ],
+      "kind": "actor",
+      "height": 48
+    },
+    {
+      "name": "fx.war.flag.f2",
+      "src": "C1-war-b.png",
+      "crop": [
+        598,
+        40,
+        448,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.war.flag.f1"
+    },
+    {
+      "name": "fx.war.flag.f3",
+      "src": "C1-war-b.png",
+      "crop": [
+        1046,
+        40,
+        448,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.war.flag.f1"
+    },
+    {
+      "name": "fx.battle.f1",
+      "src": "C1-war-a.png",
+      "crop": [
+        170,
+        380,
+        396,
+        260
+      ],
+      "kind": "actor"
+    },
+    {
+      "name": "fx.battle.f2",
+      "src": "C1-war-a.png",
+      "crop": [
+        566,
+        380,
+        396,
+        260
+      ],
+      "kind": "actor",
+      "like": "fx.battle.f1"
+    },
+    {
+      "name": "fx.battle.f3",
+      "src": "C1-war-a.png",
+      "crop": [
+        962,
+        380,
+        396,
+        260
+      ],
+      "kind": "actor",
+      "like": "fx.battle.f1"
+    },
+    {
+      "name": "fx.dust.f1",
+      "src": "C1-war-a.png",
+      "crop": [
+        2,
+        700,
+        376,
+        250
+      ],
+      "kind": "actor"
+    },
+    {
+      "name": "fx.dust.f2",
+      "src": "C1-war-a.png",
+      "crop": [
+        378,
+        700,
+        376,
+        250
+      ],
+      "kind": "actor",
+      "like": "fx.dust.f1"
+    },
+    {
+      "name": "fx.dust.f3",
+      "src": "C1-war-a.png",
+      "crop": [
+        754,
+        700,
+        376,
+        250
+      ],
+      "kind": "actor",
+      "like": "fx.dust.f1"
+    },
+    {
+      "name": "fx.dust.f4",
+      "src": "C1-war-a.png",
+      "crop": [
+        1130,
+        700,
+        376,
+        250
+      ],
+      "kind": "actor",
+      "like": "fx.dust.f1"
+    },
+    {
+      "name": "fx.firework.f1",
+      "src": "C2-fx-a.png",
+      "crop": [
+        39,
+        40,
+        290,
+        300
+      ],
+      "kind": "actor",
+      "anchor": [
+        145,
+        159
+      ]
+    },
+    {
+      "name": "fx.firework.f2",
+      "src": "C2-fx-a.png",
+      "crop": [
+        329,
+        40,
+        290,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.firework.f1"
+    },
+    {
+      "name": "fx.firework.f3",
+      "src": "C2-fx-a.png",
+      "crop": [
+        619,
+        40,
+        290,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.firework.f1"
+    },
+    {
+      "name": "fx.firework.f4",
+      "src": "C2-fx-a.png",
+      "crop": [
+        909,
+        40,
+        290,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.firework.f1"
+    },
+    {
+      "name": "fx.firework.f5",
+      "src": "C2-fx-a.png",
+      "crop": [
+        1199,
+        40,
+        290,
+        300
+      ],
+      "kind": "actor",
+      "like": "fx.firework.f1"
+    },
+    {
+      "name": "fx.smoke.f1",
+      "src": "C3-extra-a.png",
+      "crop": [
+        116,
+        140,
+        326,
+        340
+      ],
+      "kind": "actor",
+      "height": 40
+    },
+    {
+      "name": "fx.smoke.f2",
+      "src": "C3-extra-a.png",
+      "crop": [
+        442,
+        140,
+        326,
+        340
+      ],
+      "kind": "actor",
+      "like": "fx.smoke.f1"
+    },
+    {
+      "name": "fx.smoke.f3",
+      "src": "C3-extra-a.png",
+      "crop": [
+        768,
+        140,
+        326,
+        340
+      ],
+      "kind": "actor",
+      "like": "fx.smoke.f1"
+    },
+    {
+      "name": "fx.smoke.f4",
+      "src": "C3-extra-a.png",
+      "crop": [
+        1094,
+        140,
+        326,
+        340
+      ],
+      "kind": "actor",
+      "like": "fx.smoke.f1"
+    },
+    {
+      "name": "icon.war",
+      "src": "C2-fx-a.png",
+      "crop": [
+        160,
+        420,
+        200,
+        170
+      ],
+      "kind": "actor",
+      "height": 18
+    },
+    {
+      "name": "icon.alliance",
+      "src": "C2-fx-b.png",
+      "crop": [
+        490,
+        405,
+        235,
+        170
+      ],
+      "kind": "actor",
+      "height": 18
+    },
+    {
+      "name": "icon.victory",
+      "src": "C2-fx-a.png",
+      "crop": [
+        830,
+        415,
+        205,
+        175
+      ],
+      "kind": "actor",
+      "height": 18
+    },
+    {
+      "name": "icon.pact",
+      "src": "C2-fx-a.png",
+      "crop": [
+        1165,
+        415,
+        200,
+        185
+      ],
+      "kind": "actor",
+      "height": 18
+    },
+    {
+      "name": "icon.act.shelter",
+      "src": "C2-fx-a.png",
+      "crop": [
+        130,
+        700,
+        235,
+        230
+      ],
+      "kind": "actor",
+      "height": 26
+    },
+    {
+      "name": "icon.act.muster",
+      "src": "C2-fx-a.png",
+      "crop": [
+        476,
+        700,
+        235,
+        230
+      ],
+      "kind": "actor",
+      "height": 26
+    },
+    {
+      "name": "icon.act.repair",
+      "src": "C2-fx-a.png",
+      "crop": [
+        822,
+        700,
+        235,
+        230
+      ],
+      "kind": "actor",
+      "height": 26
+    },
+    {
+      "name": "icon.act.flee",
+      "src": "C2-fx-a.png",
+      "crop": [
+        1168,
+        700,
+        235,
+        230
+      ],
+      "kind": "actor",
+      "height": 26
+    },
+    {
+      "name": "icon.act.battle",
+      "src": "C3-extra-a.png",
+      "crop": [
+        610,
+        580,
+        315,
+        315
+      ],
+      "kind": "actor",
+      "height": 26
     }
   ]
 }

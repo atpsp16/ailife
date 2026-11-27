@@ -12,7 +12,7 @@ import { dayNumber } from '@/game/core/clock';
 import { SAVE_VERSION } from '@/game/core/defaults';
 import { simulation } from '@/game/sim/Simulation';
 import { buildFromSaveV5, SaveError, cleanText, isPlainObject } from '@/game/schemas/save';
-import { convertV4, isV4Save, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
+import { convertV4, isV4Save, migrateV5toV6, migrateV6toV7, migrateV7toV8 } from '@/game/persistence/migrate';
 
 /** ขนาดไฟล์สูงสุดที่ยอมอ่าน (ไบต์) ให้ UI เช็ค file.size ก่อนอ่าน */
 export const MAX_SAVE_BYTES = 30 * 1024 * 1024;
@@ -89,6 +89,10 @@ export function parseSaveText(text) {
       raw = migrated.raw;
       const name = cleanText(raw.gameState?.kingdoms?.[migrated.playerKingdom]?.name ?? '', 40);
       if (name) notes.push(`เมืองของคุณคือ ${name} (เปลี่ยนโหมด AI ของเมืองได้ในหน้าตั้งค่า) และมีภารกิจช่วงต้นให้ทำ`);
+    }
+    if (raw.version === 7 && SAVE_VERSION >= 8) {
+      raw = migrateV7toV8(raw);
+      notes.push('เพิ่มสงครามแบบประกาศล่วงหน้า พันธมิตร และทางชนะ 4 แบบ — ความยากของ AI คู่แข่ง: ปกติ');
     }
     if (raw.version !== SAVE_VERSION) return { ok: false, reason: 'ไฟล์เซฟนี้เป็นเวอร์ชันที่เกมไม่รู้จัก' };
     const built = buildFromSaveV5(raw, { passthrough });

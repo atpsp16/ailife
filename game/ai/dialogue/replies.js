@@ -88,15 +88,39 @@ export const REPLY_TEMPLATES = {
   ack: {
     any: ['รับทราบ {addr}', 'เข้าใจแล้ว {addr}'],
   },
+  // รอบ C (§21): ถอนทัพ/สงบศึกสำเร็จ — โล่งใจ
+  relieved: {
+    any: ['ดีแล้วที่ไม่ต้องรบกัน', 'โล่งใจที่ความขัดแย้งจบลงได้', 'หวังว่าความสงบจะอยู่กับทุกอาณาจักรไปนานๆ'],
+    federation: ['สหพันธ์ยินดีที่ทุกฝ่ายเลือกคุยกันแทนการรบ'],
+    empire: ['ความสงบนี้จะอยู่ได้นานแค่ไหน จักรวรรดิจะคอยดู'],
+  },
+  // มีคนเตือนว่าเมืองหนึ่งใกล้ชนะ
+  rally: {
+    any: ['จริงด้วย {addr} เราต้องจับตาดูให้ดี', '{me} เห็นด้วย ปล่อยให้ใครนำโด่งคนเดียวไม่ได้', 'ถ้าต้องร่วมมือกันสกัด {me} ก็พร้อม'],
+    empire: ['จักรวรรดิไม่ต้องให้ใครเตือน เราจับตาอยู่แล้ว'],
+  },
+  // เมืองอื่นช่วยเหลือกัน
+  kind_deed: {
+    any: ['น้ำใจแบบนี้หาได้ยากจริงๆ {addr}', 'ช่วยเหลือกันแบบนี้ แผ่นดินเราจะได้สงบสุข', 'เป็นตัวอย่างที่ดีของเพื่อนบ้านเลยนะ {addr}'],
+    merchant: ['ใจกว้างแบบนี้ ค้าขายกันได้ยาวแน่ {addr}'],
+  },
+  // อีกฝ่ายชนะ แต่เราไม่ชอบหน้า
+  sour: {
+    any: ['ชนะครั้งนี้ไม่ได้แปลว่าจะชนะตลอดไป {target}', '{me} ยังไม่ยอมแพ้หรอก {target}', 'รอดูซีซั่นหน้าเถอะ {target}'],
+    empire: ['จักรวรรดิจะกลับมาทวงตำแหน่งนี้คืน {target}'],
+  },
 };
 
 /** intent ขาออกของ replyToMessage */
 export const REPLY_INTENTS = Object.freeze(['greet_back', 'accept', 'reject', 'thank', 'apologize', 'defy', 'congratulate', 'offer_help', 'agree', 'neutral']);
 
-const HOSTILE = new Set(['warn', 'threaten', 'declare_war', 'condemn']);
+// demand_tribute/refuse_tribute/grudge_remind (§21) = ท่าทีเป็นศัตรูเหมือนการขู่
+const HOSTILE = new Set(['warn', 'threaten', 'declare_war', 'condemn', 'demand_tribute', 'refuse_tribute', 'grudge_remind']);
 const PROPOSALS = new Set(['propose_trade', 'propose_land']);
-const NEWS = new Set(['announce_build', 'announce_upgrade', 'announce_research', 'announce_festival', 'announce_immigrant', 'announce_heal', 'announce_policy', 'announce_land', 'announce_training', 'celebrate', 'monster_victory', 'conquer_win']);
-const WARMTH = new Set(['ally', 'peace']);
+const NEWS = new Set(['announce_build', 'announce_upgrade', 'announce_research', 'announce_festival', 'announce_immigrant', 'announce_heal', 'announce_policy', 'announce_land', 'announce_training', 'celebrate', 'monster_victory', 'conquer_win', 'ally_accept']);
+const WARMTH = new Set(['ally', 'peace', 'ally_invite', 'peace_offer', 'gratitude_remind']);
+const RELIEF = new Set(['cancel_war', 'peace_accept', 'pay_tribute']);
+const TROUBLE = new Set(['ally_join_war', 'peace_reject', 'help_refused', 'ally_decline']);
 const TOUGH = new Set(['empire', 'monarchy']);
 
 /**
@@ -122,6 +146,15 @@ export function chooseReply({ incoming, relation, personality, food, mentionsUs,
     return relation >= -30 ? { pool: 'considering', intent: 'neutral' } : { pool: 'hostile_reject', intent: 'reject' };
   }
   if (incoming === 'gift' || incoming === 'offer_help') return { chat: 'thank', intent: 'thank' };
+  // รอบ C (§21)
+  if (incoming === 'help_given') return mentionsUs ? { chat: 'thank', intent: 'thank' } : { pool: 'kind_deed', intent: 'neutral' };
+  if (incoming === 'victory_win') {
+    if (mentionsUs || relation < -20) return { pool: 'sour', intent: 'defy' };
+    return { pool: 'congratulate', intent: 'congratulate' };
+  }
+  if (incoming === 'near_victory') return relation >= -20 ? { pool: 'rally', intent: 'agree' } : { pool: 'ack', intent: 'neutral' };
+  if (RELIEF.has(incoming)) return { pool: 'relieved', intent: 'neutral' };
+  if (TROUBLE.has(incoming)) return { pool: 'worried', intent: 'neutral' };
   if (incoming === 'thank') return { pool: 'welcome', intent: 'neutral' };
   if (WARMTH.has(incoming)) {
     const open = relation >= -10 || (personality !== 'empire' && relation >= -40);

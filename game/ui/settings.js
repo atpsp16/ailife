@@ -17,6 +17,8 @@ import { aiModeOf, manualOf } from '@/game/ai/mode';
 import { isoWorld } from '@/game/world/IsometricWorld';
 
 const MAP_SIZES = [28, 40, 48, 64];
+/** ระดับความยาก (§21, คำศัพท์ §16) = ความเก่งของ AI คู่แข่ง */
+const AI_DIFFICULTY_LABELS = { easy: 'ง่าย', normal: 'ปกติ', hard: 'ยาก' };
 const INTERVAL_LABELS = { 0.25: 'ทุก 6 ชั่วโมงในเกม (คิดถี่มาก)', 0.5: 'ทุก 12 ชั่วโมงในเกม', 1: 'ทุก 1 วันในเกม', 2: 'ทุก 2 วันในเกม' };
 
 const $ = (id) => document.getElementById(id);
@@ -137,6 +139,18 @@ export function openSettingsModal() {
   if (onlineSection) onlineSection.hidden = !isOnline();
   const toggle = $('aiWhenOfflineToggle');
   if (toggle) toggle.checked = Boolean(getSession().you?.aiWhenOffline);
+  // ซีซั่น (§21, worldInfo ของ ai-01): ป้ายซีซั่นปัจจุบัน + ปุ่มผลซีซั่นก่อน (แสดงเฉพาะเมื่อมีค่า)
+  const info = isOnline() ? getSession().worldInfo : null;
+  const seasonLabel = $('worldSeasonLabel');
+  if (seasonLabel) {
+    seasonLabel.hidden = !(info?.season != null);
+    seasonLabel.textContent = info?.season != null ? `${info.name ? `${info.name} • ` : ''}ซีซั่น ${info.season}` : '';
+  }
+  const lastBtn = $('btnLastSeason');
+  if (lastBtn) {
+    lastBtn.hidden = !info?.lastSeason;
+    if (info?.lastSeason?.season != null) lastBtn.textContent = `🏆 ผลซีซั่น ${info.lastSeason.season}`;
+  }
 
   showModal('settingsModal');
 }
@@ -288,6 +302,8 @@ export function createNewWorld() {
   const count = Math.min(KINGDOM_IDS.length, Math.max(2, Number($('newKingdomCountSelect')?.value) || 3));
   const mapSize = MAP_SIZES.includes(Number($('newMapSizeSelect')?.value)) ? Number($('newMapSizeSelect').value) : 48;
   const difficulty = $('startDifficulty')?.value || 'normal';
+  // §21 ความเก่งของ AI คู่แข่ง (gameState.aiDifficulty) — แยกจาก difficulty (= ทรัพยากรเริ่มต้น)
+  const aiDifficulty = AI_DIFFICULTY_LABELS[$('aiDifficultySelect')?.value] ? $('aiDifficultySelect').value : 'normal';
   const seedText = $('newSeedInput')?.value.trim() ?? '';
   const seed = seedText ? (Number.isFinite(Number(seedText)) ? Number(seedText) : seedText) : undefined;
   const ids = KINGDOM_IDS.slice(0, count);
@@ -299,7 +315,7 @@ export function createNewWorld() {
   const playerKingdom = ids.includes(draftPlayer) ? draftPlayer : ids[0];
 
   try {
-    startLocalWorld(isoWorld, { seed, mapSize, kingdoms, difficulty, playerKingdom, playerAiMode: draftMode });
+    startLocalWorld(isoWorld, { seed, mapSize, kingdoms, difficulty, aiDifficulty, playerKingdom, playerAiMode: draftMode });
   } catch (err) {
     console.error('[settings] สร้างโลกใหม่ไม่สำเร็จ', err);
     showToast('สร้างโลกใหม่ไม่สำเร็จ ลองใหม่อีกครั้ง', 'danger');
@@ -307,7 +323,7 @@ export function createNewWorld() {
   }
   hideModal('newGameModal');
   const myName = gameState.kingdoms[playerKingdom]?.name ?? playerKingdom;
-  showToast(`🌍 สร้างโลกใหม่แล้ว: คุณคือ ${myName} • ${count} อาณาจักร • ${mapSize}×${mapSize} ช่อง • รหัสแผนที่ ${gameState.seed}`, 'ok');
+  showToast(`🌍 สร้างโลกใหม่แล้ว: คุณคือ ${myName} • ${count} อาณาจักร • ${mapSize}×${mapSize} ช่อง • ความยาก${AI_DIFFICULTY_LABELS[aiDifficulty]} • รหัสแผนที่ ${gameState.seed}`, 'ok');
 }
 
 // ===========================================================================

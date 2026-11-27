@@ -1,4 +1,4 @@
-import { isPixelArt } from '@/game/render/assets';
+import { isPixelArt, spriteFrame } from '@/game/render/assets';
 
 // ============================================================================
 // ท่าทางชาวเมืองต่อเฟรม (ใช้ร่วมกัน Canvas2D characters.js และ Pixi actors.js ให้ขยับเหมือนกัน)
@@ -68,6 +68,7 @@ export function agentPose(agent, walkPhase = agent.walkPhase, animTime = 0) {
 // ---------------------------------------------------------------------------
 // ไอคอนเหนือหัว (docs/ENGINE.md §19): หนีมอนสเตอร์ = "!" แดง | ถือของ = ไอคอนของชิ้นเล็กบนวงกลมขาว
 // อ่าน agent.activity ('flee' / 'carry:<food|wood|stone|gold|herbs|crystal>') และ agent.carrying (ชนิดเดิม: berry/fish/oak/...)
+// §21 สงคราม: 'shelter' / 'muster' / 'battle' / 'repair:<อาคาร>' (ก่อนของที่ถือ)
 // ---------------------------------------------------------------------------
 const ITEM_ICONS = {
   wood: '🪵', oak: '🪵', pine: '🪵', jungle_tree: '🪵', tree: '🪵',
@@ -84,11 +85,21 @@ function itemIcon(res) {
   return ITEM_ICONS[k] || (k.includes('tree') ? ITEM_ICONS.tree : k.startsWith('crystal') ? ITEM_ICONS.crystal : null);
 }
 
-/** ไอคอนที่ต้องแสดงเหนือหัว: null | { key, alert?: true, emoji? } (object เดิมต่อ key — ใช้เป็น cache ได้) */
+// ตอนสงคราม (§21 ผู้ช่วย3): หลบเข้าเมือง / รวมพลที่ชายแดน / กำลังรบ / ซ่อมอาคาร — ป้ายพิกเซลจาก atlas (icon.act.*) ไม่มี = emoji บนวงกลม
+const WAR_ACTS = {
+  shelter: { emoji: '🛡️', frame: 'icon.act.shelter' },
+  muster: { emoji: '🚩', frame: 'icon.act.muster' },
+  battle: { emoji: '⚔️', frame: 'icon.act.battle' },
+  repair: { emoji: '🔨', frame: 'icon.act.repair' },
+};
+
+/** ไอคอนที่ต้องแสดงเหนือหัว: null | { key, alert?: true, emoji?, frame? } (object เดิมต่อ key — ใช้เป็น cache ได้) */
 export function agentIcon(agent) {
   const act = typeof agent.activity === 'string' ? agent.activity : '';
-  let key = null, alert = false, emoji = null;
-  if (act === 'flee') { key = 'flee'; alert = true; }
+  let key = null, alert = false, emoji = null, frame = null;
+  const war = WAR_ACTS[act] || (act.startsWith('repair:') ? WAR_ACTS.repair : null);
+  if (act === 'flee') { key = 'flee'; alert = true; frame = 'icon.act.flee'; }
+  else if (war) { key = `war:${war.frame}`; emoji = war.emoji; frame = war.frame; }
   else {
     // ชนิดของที่ถือจริง (carrying) ละเอียดกว่า carry:<ทรัพยากร>
     emoji = itemIcon(agent.carrying) || (act.startsWith('carry:') ? itemIcon(act.slice(6)) : null);
@@ -96,12 +107,37 @@ export function agentIcon(agent) {
   }
   if (!key) return null;
   let icon = iconCache.get(key);
-  if (!icon) { icon = { key, alert, emoji }; iconCache.set(key, icon); }
+  if (!icon) { icon = { key, alert, emoji, frame }; iconCache.set(key, icon); }
   return icon;
 }
 
-/** วาดไอคอนให้กึ่งกลางอยู่ที่ (x, y) (รัศมี ~6.5 หน่วยโลก) */
+/** ชิ้นป้ายพิกเซลของไอคอน (atlas ชุดปัจจุบัน) หรือ null = วาดวงกลม + emoji */
+const iconArt = (icon) => (icon.frame ? spriteFrame(icon.frame) : null);
+
+// ป้ายพิกเซลวาด 1 หน่วยโลกต่อพิกเซลศิลป์ (ครึ่งหนึ่งของภาพในโลก — แบบไอคอน UI) ป้าย 13 พิกเซลจึงเท่าวงกลมเดิม (รัศมี 6.2)
+// ขนาดเต็มของโลก (26 หน่วย) ใหญ่เกินตัวชาวเมือง (สูง 40) และบังกันเมื่อยืนรวมพล
+const ICON_ART_UNIT = 1;
+
+/** ครึ่งความกว้าง/สูงของไอคอน (หน่วยโลก) */
+export function agentIconHalf(icon) {
+  const f = iconArt(icon);
+  return f ? Math.ceil((Math.max(f.sw, f.sh) * ICON_ART_UNIT) / 2) + 1 : 7.5;
+}
+
+/** y ของกึ่งกลางไอคอน เทียบจุดยึดชาวเมือง — ป้ายพิกเซลยกขึ้นตามขนาด ไม่ทับหัว */
+export const agentIconY = (icon) => AGENT_ICON_Y - Math.max(0, agentIconHalf(icon) - 1 - 6.5);
+
+/** วาดไอคอนให้กึ่งกลางอยู่ที่ (x, y) (วงกลมรัศมี ~6.5 หน่วยโลก | ป้ายพิกเซลตามขนาดภาพ) */
 export function drawAgentIcon(ctx, x, y, icon) {
+  const f = iconArt(icon);
+  if (f) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const w = f.sw * ICON_ART_UNIT, h = f.sh * ICON_ART_UNIT;
+    ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.beginPath();
   ctx.arc(x, y, 6.2, 0, Math.PI * 2);

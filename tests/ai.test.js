@@ -11,12 +11,15 @@ import { registerAllSystems } from '@/game/sim/systems';
 import { generateWorld } from '@/game/sim/world/generate';
 import { CHAT_INTENTS } from '@/game/ai/dialogue';
 import { PLAYER_STATUS, chatRound, cleanTopic, explainOptions, thinkNow } from '@/game/ai/aiSystem';
-import { perceive } from '@/game/ai/perception';
-import { computeNeeds } from '@/game/ai/needs';
+import { aiDifficultyOf, perceive } from '@/game/ai/perception';
+import { computeNeeds, needReason } from '@/game/ai/needs';
+import { manageWars } from '@/game/ai/war';
+import { commonEnemy, evaluateProposal } from '@/game/ai/negotiation';
+import { findWar } from '@/game/sim/systems/territory';
 import { generateOptions } from '@/game/ai/options';
 import { PERSONALITY_IDS } from '@/game/ai/personalities';
 import { targetFocus, targetTax } from '@/game/ai/policy';
-import { relationTarget } from '@/game/sim/systems/diplomacy';
+import { addPact, relationTarget } from '@/game/sim/systems/diplomacy';
 import { BALANCE } from '@/game/config/balance';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import { aiCommands, adviceList } from '@/game/ai/aiSystem';
@@ -276,17 +279,34 @@ describe('บุคลิก', () => {
     return { ctx, s, options: generateOptions(ctx, s, computeNeeds(ctx, s)) };
   }
 
-  it('จักรวรรดิพิจารณาบุก ส่วนสหพันธรัฐไม่บุกก่อน (บุกเฉพาะตอบโต้)', () => {
+  it('จักรวรรดิพิจารณาประกาศสงคราม (พร้อมคำขาดถ้าอีกฝ่ายมีทอง) ส่วนสหพันธรัฐไม่บุกก่อน (บุกเฉพาะตอบโต้/ยังแค้นอยู่)', () => {
     const empire = hostileNeighbors('empire');
     expect(empire.s.neighbors[0].touching).toBe(true);
-    expect(empire.options.some((o) => o.type === 'conquer')).toBe(true);
+    expect(empire.options.some((o) => o.type === 'declareWar')).toBe(true);
+    gameState.kingdoms.K2.resources.gold = 300;
+    gameState.kingdoms.K2.pop = 60;
+    const ctx1 = simulation.context();
+    const s1 = perceive(ctx1, 'K1');
+    const war = generateOptions(ctx1, s1, computeNeeds(ctx1, s1)).find((o) => o.type === 'declareWar');
+    expect(war.params.demand.gold).toBeGreaterThanOrEqual(BALANCE.diplomacy.war.demand.min);
+    expect(war.variants.at(-1)).toEqual({ target: 'K2' }); // คำขาดใช้ไม่ได้ → ประกาศแบบไม่มีคำขาด
+    // มีสัญญากันอยู่ → ไม่คิดบุก
+    gameState.pacts = [{ id: 'pact_t', a: 'K1', b: 'K2', type: 'nonaggression', since: 0, until: gameState.minutes + 1440 }];
+    const sp = perceive(ctx1, 'K1');
+    expect(generateOptions(ctx1, sp, computeNeeds(ctx1, sp)).some((o) => o.type === 'declareWar')).toBe(false);
     const fed = hostileNeighbors('federation');
-    expect(fed.options.some((o) => o.type === 'conquer')).toBe(false);
+    expect(fed.options.some((o) => o.type === 'declareWar')).toBe(false);
     // ถูกบุกมาก่อน → สหพันธรัฐตอบโต้ได้
     gameState.kingdoms.K1.diplo.recent.unshift({ with: 'K2', actor: 'K2', delta: -35, reason: 'war', minutes: gameState.minutes });
     const ctx = simulation.context();
     const s = perceive(ctx, 'K1');
-    expect(generateOptions(ctx, s, computeNeeds(ctx, s)).some((o) => o.type === 'conquer')).toBe(true);
+    expect(generateOptions(ctx, s, computeNeeds(ctx, s)).some((o) => o.type === 'declareWar')).toBe(true);
+    // ลืมไปนานแล้วแต่ยังแค้นอยู่ (บัญชีแค้น §21) → ยังตอบโต้ได้
+    gameState.kingdoms.K1.diplo.recent = [];
+    gameState.kingdoms.K1.diplo.ledger = { K2: { grudge: BALANCE.diplomacy.ledger.revengeGrudge, gratitude: 0, wars: 1, tilesLost: 12, lastHostileAt: 0, lastKindAt: null } };
+    const s2 = perceive(ctx, 'K1');
+    expect(s2.neighbors[0].attackedUs).toBe(true);
+    expect(generateOptions(ctx, s2, computeNeeds(ctx, s2)).some((o) => o.type === 'declareWar')).toBe(true);
   });
 
   it('เปลี่ยนบุคลิกกลางเกมมีผลทันที (ไม่ cache): ค่ากลางความสัมพันธ์, ความต้องการกองทัพ, ภาษีเป้าหมาย', () => {
@@ -1195,6 +1215,7 @@ describe.runIf(process.env.AI_BATCH)('batch balance dump', () => {
     if (process.env.AI_OPP_WIN) BALANCE.ai.contrib.opportunistWinChance = Number(process.env.AI_OPP_WIN);
     for (const seed of seeds) {
       start({ seed, mapSize: Number(process.env.AI_SIZE) || 28, kingdomIds });
+      if (process.env.AI_DIFF) gameState.aiDifficulty = process.env.AI_DIFF; // ระดับความยาก (§21): easy | normal | hard
       const counts = {};
       const warLines = [];
       on(EVENTS.LOG, (e) => {
@@ -1204,9 +1225,37 @@ describe.runIf(process.env.AI_BATCH)('batch balance dump', () => {
         if (key) counts[key] = (counts[key] || 0) + 1;
       });
       let unrestPeak = 0;
+      // §21: เก็บสงคราม/สัญญาทุกวัน (สงครามที่จบถูกลบหลัง keepEndedDays) → สรุปที่วัน AI_WAR_DAYS (ค่าตั้งต้น 60,90)
+      const warSeen = new Map();
+      const pactSeen = new Set();
+      const checks = (process.env.AI_WAR_DAYS || '60,90').split(',').map(Number).filter((d) => d > 0 && d <= days);
+      const warSummary = (d) => {
+        const ws = [...warSeen.values()];
+        const by = (st) => ws.filter((w) => w.status === st).length;
+        const ended = ws.filter((w) => w.status !== 'declared');
+        const fought = ended.filter((w) => w.status === 'won' || w.status === 'lost');
+        const prepared = fought.filter((w) => w.stance === 'fight' || w.allies?.defender?.length);
+        const demanded = ended.filter((w) => w.demand);
+        const victory = gameState.victory ? `${gameState.victory.kingdomId}:${gameState.victory.kind}@${gameState.victory.day}` : '-';
+        return { d, wars: ws.length, demanded: demanded.length, paid: by('paid'), cancelled: by('cancelled'), won: by('won'), lost: by('lost'), fought: fought.length,
+          prepared: prepared.length, preparedHeld: prepared.filter((w) => w.status === 'lost').length, allied: ws.filter((w) => w.allies?.defender?.length || w.allies?.attacker?.length).length,
+          pacts: pactSeen.size, victory };
+      };
+      const warText = (x) => `day ${x.d}: wars ${x.wars} (คำขาด ${x.demanded}) paid ${x.paid} cancelled ${x.cancelled} won ${x.won} lost ${x.lost} | รบจริง ${x.fought} ฝ่ายรับเตรียม ${x.prepared} ต้านได้ ${x.preparedHeld} | มีพันธมิตรร่วม ${x.allied} | สัญญา ${x.pacts} | ผู้ชนะ ${x.victory}`;
+      const warRows = [];
       for (let d = 1; d <= days; d++) {
         simulation.runMinutes(DAY);
         for (const k of Object.values(gameState.kingdoms)) unrestPeak = Math.max(unrestPeak, k.unrest);
+        for (const w of gameState.wars || []) warSeen.set(w.id, structuredClone(w));
+        for (const p of gameState.pacts || []) pactSeen.add(`${p.id}:${p.type}`);
+        if (checks.includes(d)) {
+          const x = warSummary(d);
+          warRows.push(`  seed ${seed} ${warText(x)}`);
+          (totals.warAt ??= {})[d] ??= { wars: 0, demanded: 0, paid: 0, cancelled: 0, won: 0, lost: 0, fought: 0, prepared: 0, preparedHeld: 0, allied: 0, pacts: 0, victories: [] };
+          const T = totals.warAt[d];
+          for (const key of Object.keys(T)) if (key !== 'victories') T[key] += x[key];
+          T.victories.push(x.victory);
+        }
       }
       const ctx = simulation.context();
       for (const [id, k] of Object.entries(gameState.kingdoms)) {
@@ -1219,11 +1268,15 @@ describe.runIf(process.env.AI_BATCH)('batch balance dump', () => {
         rows.push(`seed ${seed} ${id} ${k.personality.padEnd(10)} pop ${String(k.pop).padStart(3)}/${String(k.beds).padStart(3)} hap ${Math.round(k.happiness)} unrest ${Math.round(k.unrest)} gold ${Math.round(k.resources.gold)}/${cap}${capped ? ' CAP' : ''} W${Math.round(k.resources.wood)} S${Math.round(k.resources.stone)} tax ${k.tax} | ${srcText}`);
         totals.kingdoms++; totals.pop += k.pop; totals.hap += k.happiness; totals.unrest += k.unrest; if (capped) totals.capped++;
       }
-      rows.push(`  seed ${seed}: ${JSON.stringify(counts)} unrestPeak ${Math.round(unrestPeak)}`, ...warLines);
+      rows.push(`  seed ${seed}: ${JSON.stringify(counts)} unrestPeak ${Math.round(unrestPeak)}`, ...warRows, ...warLines);
       for (const key of ['riots', 'deaths', 'wars', 'warWins', 'upgrades', 'marketBuy', 'marketBuild', 'goldFocus']) totals[key] += counts[key] || 0;
     }
     const n = totals.kingdoms;
     rows.unshift(`SUMMARY day ${days}: kingdoms ${n} avgPop ${(totals.pop / n).toFixed(1)} avgHap ${(totals.hap / n).toFixed(1)} avgUnrest ${(totals.unrest / n).toFixed(1)} goldCapped ${totals.capped}/${n} riots ${totals.riots} deaths ${totals.deaths} wars ${totals.wars} (won ${totals.warWins}) marketFood ${totals.marketBuy} marketBuild ${totals.marketBuild} upgrades ${totals.upgrades} noGoldOre ${totals.noGold || 0} goldFocusWithoutOre ${totals.badGoldFocus || 0} goldFocusSet ${totals.goldFocus}`);
+    for (const [d, T] of Object.entries(totals.warAt || {})) {
+      const pctOf = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '-');
+      rows.splice(1, 0, `WARS day ${d}: ${T.wars} สงคราม (${(T.wars / seeds.length).toFixed(1)}/โลก) คำขาด ${T.demanded} ยอมจ่าย ${T.paid} (${pctOf(T.paid, T.demanded)} ของคำขาด) ยกเลิก ${T.cancelled} บุกชนะ ${T.won} แพ้ ${T.lost} | ฝ่ายรับเตรียมแล้วต้านได้ ${pctOf(T.preparedHeld, T.prepared)} (${T.preparedHeld}/${T.prepared}) | มีพันธมิตรร่วม ${T.allied} | สัญญา ${T.pacts} | ผู้ชนะ ${T.victories.join(' ')}`);
+    }
     empire.militarism = militarismBefore;
     BALANCE.ai.contrib.opportunistWinChance = oppBefore;
     fs.writeFileSync(process.env.AI_BATCH, rows.join('\n'));
@@ -1293,4 +1346,177 @@ describe.runIf(DUMP)('longplay dump (AI_DUMP=path)', () => {
     }
     fs.writeFileSync(`${DUMP}.long.txt`, lines.join('\n'));
   }, 600000);
+});
+
+describe('สมอง AI รอบ C: สงคราม ข้อเสนอเหตุการณ์ ทางชนะ ระดับความยาก (ENGINE §21)', () => {
+  /** K1 ติดชายแดน K2 (ผนวกช่องว่างรอบชายแดน K2 ให้ K1) + กองกำลังเพิ่ม */
+  function warWorld({ k1 = 25, k2 = 0, k3 = 0 } = {}) {
+    const world = start({ kingdomIds: ['K1', 'K2', 'K3'], mapSize: 32 });
+    const edge = world.grid.flat().find((t) => t.owner === 'K2' && !t.building && !t.reserved);
+    for (const t of world.grid.flat()) {
+      if (!t.owner && Math.abs(t.gx - edge.gx) + Math.abs(t.gy - edge.gy) <= 40 && t.terrain === 'grass') t.owner = 'K1';
+    }
+    const add = (id, n) => {
+      const proto = world.agents.find((a) => a.kingdom === id);
+      for (let i = 0; i < n; i++) world.agents.push({ ...proto, id: `agent_w${id}_${i}`, inGuild: true, age: 30, isSick: false, health: 100 });
+    };
+    add('K1', k1);
+    add('K2', k2);
+    add('K3', k3);
+    gameState.kingdoms.K1.resources.food = 400;
+    gameState.relations['K1-K2'] = -60;
+    return world;
+  }
+  const K = (id) => gameState.kingdoms[id];
+  const ctxNow = () => simulation.context();
+
+  it('AI ฝ่ายรับ: แพ้แน่และคำขาดถูกกว่าความเสียหาย → จ่าย | สู้ได้ → ตอบสู้ครั้งเดียว | ฝ่ายบุกที่ถูกสั่งประกาศตอนเสียเปรียบไม่ถอนทันที', () => {
+    warWorld({ k1: 30 });
+    K('K2').resources.gold = 100;
+    K('K2').pop = 50;
+    const res = executeCommand('K1', 'declareWar', { target: 'K2', demand: { gold: 20 } }, { source: 'ai' });
+    expect(res.ok).toBe(true);
+    expect(manageWars(ctxNow(), 'K2')).toContain('pay');
+    expect(findWar(gameState, res.data.warId).status).toBe('paid');
+    expect(logsOf('K2').some((l) => l.thought.includes('คำขาด'))).toBe(true);
+
+    warWorld({ k1: 6, k2: 25 });
+    K('K2').resources.gold = 100;
+    K('K2').pop = 50;
+    const r2 = executeCommand('K1', 'declareWar', { target: 'K2', demand: { gold: 20 } }, { source: 'ai' });
+    expect(r2.ok).toBe(true);
+    expect(manageWars(ctxNow(), 'K2')).toContain('fight');
+    expect(findWar(gameState, r2.data.warId).stance).toBe('fight');
+    expect(manageWars(ctxNow(), 'K2')).not.toContain('fight');
+    // ประกาศทั้งที่เสียเปรียบตั้งแต่แรก (เช่น ถูกสั่ง) → ไม่ยกเลิกทันที (เทียบกับโอกาสตอนเริ่ม — ผู้ช่วย3 พบประกาศแล้วยกเลิกใน 30 นาที)
+    gameState.minutes += 12 * 60;
+    expect(manageWars(ctxNow(), 'K1')).not.toContain('cancel');
+    expect(findWar(gameState, r2.data.warId).status).toBe('declared');
+  });
+
+  it('AI ฝ่ายบุก: ฝ่ายรับได้พันธมิตรแข็งจนโอกาสชนะตก → ยกเลิกสงคราม', () => {
+    warWorld({ k1: 14, k3: 60 });
+    const res = executeCommand('K1', 'declareWar', { target: 'K2' }, { source: 'ai' });
+    expect(res.ok).toBe(true);
+    expect(manageWars(ctxNow(), 'K1')).toEqual([]);
+    addPact(ctxNow(), 'K2', 'K3', 'alliance', 20); // พันธมิตรเข้าร่วมเอง
+    expect(findWar(gameState, res.data.warId).allies.defender).toEqual(['K3']);
+    expect(manageWars(ctxNow(), 'K1')).not.toContain('cancel'); // เพิ่งประกาศ (< cancelMinHours)
+    gameState.minutes += BALANCE.ai.war.cancelMinHours * 60;
+    expect(manageWars(ctxNow(), 'K1')).toContain('cancel');
+  });
+
+  it('AI ไม่ถอนสงครามก่อน cancelMinHours | สงครามที่ผู้เล่นประกาศเองในเมือง auto → AI ไม่ถอน/ไม่รับสงบศึกแทนผู้เล่น', () => {
+    warWorld({ k1: 14, k3: 60 });
+    const byAi = executeCommand('K1', 'declareWar', { target: 'K2' }, { source: 'ai' });
+    expect(K('K1').ai.memory.playerWars?.[byAi.data.warId]).toBeUndefined();
+    manageWars(ctxNow(), 'K1'); // จำโอกาสตอนเริ่ม
+    addPact(ctxNow(), 'K2', 'K3', 'alliance', 20);
+    for (let h = 1; h < BALANCE.ai.war.cancelMinHours; h++) {
+      gameState.minutes += 60;
+      expect(manageWars(ctxNow(), 'K1')).not.toContain('cancel');
+    }
+    gameState.minutes += 60;
+    expect(manageWars(ctxNow(), 'K1')).toContain('cancel');
+
+    warWorld({ k1: 14, k3: 60 });
+    const res = executeCommand('K1', 'declareWar', { target: 'K2' }, { source: 'player' });
+    expect(res.ok).toBe(true);
+    const warId = res.data.warId;
+    expect(K('K1').ai.memory.playerWars[warId]).toBe(true);
+    manageWars(ctxNow(), 'K1');
+    addPact(ctxNow(), 'K2', 'K3', 'alliance', 20);
+    gameState.minutes += 12 * 60;
+    expect(manageWars(ctxNow(), 'K1')).not.toContain('cancel');
+    // ทั้งระบบ (onHour ของ AI ทุกเมือง): ฝ่ายรับอาจยื่นสงบศึก แต่ AI ที่ดูแลเมืองผู้บุกไม่รับแทนผู้เล่น
+    K('K2').resources.gold = 300;
+    expect(evaluateProposal(ctxNow(), 'K1', { type: 'peace', from: 'K2', gold: 200, warId }).accept).toBe(false);
+    simulation.runMinutes(6 * 60);
+    expect(findWar(gameState, warId).status).toBe('declared');
+    expect(executeCommand('K1', 'cancelWar', { warId }, { source: 'player' }).ok).toBe(true);
+    expect(K('K1').ai.memory.playerWars?.[warId]).toBeUndefined();
+  });
+
+  it('ช่วงนับถอยหลัง ฝ่ายรับที่เสียเปรียบต้องการกองทัพ/ความปลอดภัยสูง และเหตุผลบอกเวลารบ', () => {
+    warWorld({ k1: 30 });
+    executeCommand('K1', 'declareWar', { target: 'K2' }, { source: 'ai' });
+    const ctx = ctxNow();
+    const s = perceive(ctx, 'K2');
+    const needs = computeNeeds(ctx, s);
+    expect(s.wars[0]).toMatchObject({ side: 'defender', main: true, enemy: 'K1' });
+    expect(needs.military).toBeGreaterThanOrEqual(0.8);
+    expect(needs.safety).toBeGreaterThanOrEqual(0.8);
+    expect(needReason('military', s, ctx)).toMatch(/ชั่วโมงจะรบกับ/);
+  });
+
+  it('AI ขออาหารตอนอด: เมืองผู้เล่นได้รับข้อเสนอเหตุการณ์ไม่ถี่กว่า eventGapDays (รวมทุกผู้เสนอ)', () => {
+    start({ kingdomIds: ['K1', 'K2', 'K3'] });
+    K('K2').ai.mode = 'advisor';
+    K('K2').resources.food = 2000;
+    gameState.relations['K1-K2'] = 30;
+    K('K1').resources.food = 0;
+    const ctx = ctxNow();
+    const s = perceive(ctx, 'K1');
+    const ask = generateOptions(ctx, s, computeNeeds(ctx, s)).find((o) => o.type === 'propose' && o.params.type === 'help' && o.target === 'K2');
+    expect(ask).toBeTruthy();
+    const res = executeCommand('K1', 'propose', ask.params, { source: 'ai' });
+    expect(res.ok).toBe(true);
+    expect(res.data.queued).toBe(true);
+    expect(K('K2').diplo.inbox.some((o) => o.type === 'help' && o.from === 'K1')).toBe(true);
+    gameState.relations['K2-K3'] = 70;
+    const again = executeCommand('K3', 'propose', { to: 'K2', type: 'alliance' }, { source: 'ai' });
+    expect(again.ok).toBe(false);
+    expect(again.reason).toContain('เพิ่งได้รับข้อเสนอ');
+    const s2 = perceive(ctxNow(), 'K3');
+    expect(generateOptions(ctxNow(), s2, computeNeeds(ctxNow(), s2)).some((o) => o.type === 'propose' && o.target === 'K2')).toBe(false);
+    // ผู้เล่นยื่นถึงผู้เล่นได้ไม่จำกัด (ไม่ใช่เมือง AI)
+    K('K3').ai.mode = 'advisor';
+    expect(executeCommand('K3', 'propose', { to: 'K2', type: 'alliance' }).ok).toBe(true);
+  });
+
+  it('รวมหัวสกัดผู้นำ: เมืองที่ใกล้ชนะถูกปฏิเสธการค้า เป็นศัตรูร่วม และเป็นเป้าบุกแม้ไม่ใช่ศัตรู', () => {
+    warWorld({ k1: 30 });
+    K('K1').personality = 'monarchy';
+    gameState.relations['K1-K2'] = 30;
+    const ctx = ctxNow();
+    let s = perceive(ctx, 'K1');
+    expect(generateOptions(ctx, s, computeNeeds(ctx, s)).some((o) => o.type === 'declareWar')).toBe(false);
+    K('K2').victoryProgress = { economy: { value: 100, streak: 6 } };
+    s = perceive(ctx, 'K1');
+    expect(s.victory.leader.kingdomId).toBe('K2');
+    expect(generateOptions(ctx, s, computeNeeds(ctx, s)).some((o) => o.type === 'declareWar' && o.target === 'K2')).toBe(true);
+    const verdict = evaluateProposal(ctx, 'K1', { type: 'trade', from: 'K2', give: { resource: 'gold', amount: 50 }, get: { resource: 'wood', amount: 1 } });
+    expect(verdict.reasonKey).toBe('leader');
+    expect(commonEnemy(ctx, 'K1', 'K3')).toBe('K2');
+  });
+
+  it('ระดับความยาก: hard คิดถี่กว่า easy เฉพาะเมือง AI | เมืองผู้เล่นใช้ normal เสมอ', () => {
+    start({ kingdomIds: ['K1', 'K2'] });
+    K('K1').ai.mode = 'advisor';
+    const gap = (level) => {
+      gameState.aiDifficulty = level;
+      thinkNow('K2');
+      return K('K2').ai.nextThinkAt - gameState.minutes;
+    };
+    expect(gap('hard')).toBeLessThan(gap('easy'));
+    gameState.aiDifficulty = 'hard';
+    expect(aiDifficultyOf(ctxNow(), K('K1'))).toBe('normal');
+    expect(aiDifficultyOf(ctxNow(), K('K2'))).toBe('hard');
+    gameState.aiDifficulty = 'nope';
+    expect(aiDifficultyOf(ctxNow(), K('K2'))).toBe('normal');
+  });
+
+  it('สงครามของ AI ล้วนเล่นซ้ำได้ผลเดิม (seed เดิม) และ wars/pacts/ledger ไม่มีค่าเพี้ยน', () => {
+    const run = () => {
+      warWorld({ k1: 20 });
+      K('K1').personality = 'empire';
+      K('K2').resources.gold = 150;
+      simulation.runMinutes(2 * DAY); // สงครามที่จบแล้วถูกลบหลัง keepEndedDays — 2 วันยังเห็นอยู่
+      return JSON.stringify({ wars: gameState.wars, pacts: gameState.pacts, ledgers: Object.values(gameState.kingdoms).map((k) => k.diplo.ledger), rel: gameState.relations });
+    };
+    const a = run();
+    expect(run()).toBe(a);
+    expect(a).not.toMatch(/NaN|undefined/);
+    expect(JSON.parse(a).wars.length).toBeGreaterThan(0);
+  });
 });

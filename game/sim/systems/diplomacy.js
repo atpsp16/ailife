@@ -1,9 +1,13 @@
-// ผู้ดูแล: ผู้ช้วย6 — ความสัมพันธ์ ของขวัญ การค้า + command gift/trade
+// ผู้ดูแล: ผู้ช้วย6 — ความสัมพันธ์ ของขวัญ การค้า แค้น/บุญคุณ สัญญา + command gift/trade/respondOffer/cancelPact
 // - ความสัมพันธ์ -100..100 เก็บใน gameState.relations (key เรียงตัวอักษร) ค่อยๆ กลับหาค่ากลางทุกเที่ยงคืน
+//   ค่ากลาง = baseline + บุคลิก − แค้น + บุญคุณ + สัญญา (ENGINE §21)
 // - ของขวัญ/การค้าโอนผ่าน transferResource ของเศรษฐกิจ จึงไม่เกินคลังผู้รับ (QA giftOverCap)
 // - การค้า: อีกฝ่ายตัดสินด้วย utility ของตัวเอง (game/ai/negotiation.js) ไม่ใช่สำเร็จเสมอ
-// กล่องข้อมูล kingdom.diplo = { cooldowns: { 'buyLand:K2': นาที, war: นาที, 'truce:K3': นาที }, weariness, recent[], gifts[], inbox[] }
+// กล่องข้อมูล kingdom.diplo = { cooldowns: { 'buyLand:K2': นาที, war: นาที, 'truce:K3': นาที }, weariness, recent[], gifts[], inbox[],
+//   ledger: { [otherId]: { grudge, gratitude, wars, tilesLost, lastHostileAt, lastKindAt } }, eventOfferAt }
+// gameState.pacts[] = { id, a, b, type: 'alliance'|'nonaggression', since, until } (นาทีเกม, until null = ไม่มีกำหนด)
 import { BALANCE } from '@/game/config/balance';
+import * as dialogue from '@/game/ai/dialogue';
 import { RESOURCE_KEYS, RESOURCE_LABELS } from '@/game/config/buildings';
 import { MINUTES_PER_DAY } from '@/game/core/clock';
 import { resourceNeed } from '@/game/ai/economyView';
@@ -43,7 +47,183 @@ export function ensureDiplo(kingdom) {
   if (!Array.isArray(d.recent)) d.recent = [];
   if (!Array.isArray(d.gifts)) d.gifts = [];
   if (!Array.isArray(d.inbox)) d.inbox = []; // คิวข้อเสนอที่รอผู้เล่นตอบ (ดูหัวข้อคิวข้อเสนอ)
+  if (!d.ledger || typeof d.ledger !== 'object' || Array.isArray(d.ledger)) d.ledger = {}; // แค้น/บุญคุณต่อเมืองอื่น (§21)
   return d;
+}
+
+// ============================================================================
+// บัญชีแค้น/บุญคุณ (ENGINE §21): ledger[otherId] = มุมของเจ้าของบัญชีที่มีต่อ otherId
+// แค้น/บุญคุณ 0–100 ลดลงแบบครึ่งชีวิตทุกเที่ยงคืน (balance.diplomacy.ledger) | wars/tilesLost = นับสะสม
+// ============================================================================
+
+const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** บัญชีของ kId ที่มีต่อ otherId (อ่านอย่างเดียว ไม่มี = ศูนย์ทั้งหมด) */
+export function ledgerOf(state, kId, otherId) {
+  const e = state?.kingdoms?.[kId]?.diplo?.ledger?.[otherId];
+  const ok = e && typeof e === 'object';
+  return {
+    grudge: ok ? num(e.grudge) : 0,
+    gratitude: ok ? num(e.gratitude) : 0,
+    wars: ok ? num(e.wars) : 0,
+    tilesLost: ok ? num(e.tilesLost) : 0,
+    lastHostileAt: ok ? finiteOrNull(e.lastHostileAt) : null,
+    lastKindAt: ok ? finiteOrNull(e.lastKindAt) : null,
+  };
+}
+
+function ledgerEntry(ctx, kId, otherId) {
+  const k = ctx.state.kingdoms[kId];
+  if (!k || kId === otherId || !ctx.state.kingdoms[otherId]) return null;
+  const d = ensureDiplo(k);
+  if (!d.ledger[otherId] || typeof d.ledger[otherId] !== 'object') d.ledger[otherId] = ledgerOf(ctx.state, kId, otherId);
+  return d.ledger[otherId];
+}
+
+/**
+ * kId แค้น otherId เพิ่ม amount (ติดลบ = แค้นลดลง) | count.wars / count.tilesLost นับสะสมเพิ่ม (dryRun ไม่แก้)
+ * @returns {number} แค้นใหม่
+ */
+export function addGrudge(ctx, kId, otherId, amount, count = {}) {
+  if (ctx.dryRun) return 0;
+  const e = ledgerEntry(ctx, kId, otherId);
+  if (!e) return 0;
+  e.grudge = round1(clamp(num(e.grudge) + num(amount), 0, ctx.balance.diplomacy.ledger.max));
+  if (count.wars) e.wars = num(e.wars) + count.wars;
+  if (count.tilesLost) e.tilesLost = num(e.tilesLost) + count.tilesLost;
+  if (amount > 0) e.lastHostileAt = ctx.minutes;
+  return e.grudge;
+}
+
+/** kId มีบุญคุณกับ otherId เพิ่ม amount (dryRun ไม่แก้) */
+export function addGratitude(ctx, kId, otherId, amount) {
+  if (ctx.dryRun) return 0;
+  const e = ledgerEntry(ctx, kId, otherId);
+  if (!e) return 0;
+  e.gratitude = round1(clamp(num(e.gratitude) + num(amount), 0, ctx.balance.diplomacy.ledger.max));
+  if (amount > 0) e.lastKindAt = ctx.minutes;
+  return e.gratitude;
+}
+
+/** แค้น/บุญคุณจางลงแบบครึ่งชีวิต (เรียกทุกเที่ยงคืน) — รายการที่เหลือแต่ศูนย์ถูกลบ */
+function decayLedgers(ctx) {
+  const L = ctx.balance.diplomacy.ledger;
+  const fg = 0.5 ** (1 / Math.max(1, L.grudgeHalfLifeDays));
+  const ft = 0.5 ** (1 / Math.max(1, L.gratitudeHalfLifeDays));
+  for (const [kId, k] of Object.entries(ctx.state.kingdoms)) {
+    const ledger = ensureDiplo(k).ledger;
+    for (const [otherId, e] of Object.entries(ledger)) {
+      if (!e || typeof e !== 'object' || !ctx.state.kingdoms[otherId] || otherId === kId) { delete ledger[otherId]; continue; }
+      e.grudge = num(e.grudge) * fg < 0.5 ? 0 : round1(num(e.grudge) * fg);
+      e.gratitude = num(e.gratitude) * ft < 0.5 ? 0 : round1(num(e.gratitude) * ft);
+      if (!e.grudge && !e.gratitude && !num(e.wars) && !num(e.tilesLost)) delete ledger[otherId];
+    }
+  }
+}
+
+// ============================================================================
+// สัญญา (ENGINE §21): gameState.pacts[] = { id, a, b, type: 'alliance'|'nonaggression', since, until }
+// พันธมิตร = บุกกันไม่ได้ ช่วยกันรบ ค้าขายเกณฑ์ลด | ไม่รุกราน = บุกกันไม่ได้ (ได้จากการสงบศึก)
+// ============================================================================
+
+export const PACT_LABELS = Object.freeze({ alliance: 'พันธมิตร', nonaggression: 'ไม่รุกราน' });
+
+const pactLive = (p, minutes) => p && typeof p === 'object' && (p.until === null || p.until === undefined || p.until > minutes);
+
+/** สัญญาที่ยังมีผลทั้งหมด (อ่านอย่างเดียว) */
+export function activePacts(state) {
+  const list = Array.isArray(state?.pacts) ? state.pacts : [];
+  return list.filter((p) => pactLive(p, num(state.minutes)));
+}
+
+/** สัญญาระหว่าง a กับ b ที่ยังมีผล (type ไม่ใส่ = พันธมิตรก่อน แล้วไม่รุกราน) | null */
+export function pactBetween(state, a, b, type = null) {
+  if (!a || !b || a === b) return null;
+  const pacts = activePacts(state).filter((p) => (p.a === a && p.b === b) || (p.a === b && p.b === a));
+  if (type) return pacts.find((p) => p.type === type) ?? null;
+  return pacts.find((p) => p.type === 'alliance') ?? pacts.find((p) => p.type === 'nonaggression') ?? null;
+}
+
+/** พันธมิตรทั้งหมดของ kId (เรียงตามรหัส) */
+export function alliesOf(state, kId) {
+  const out = new Set();
+  for (const p of activePacts(state)) {
+    if (p.type !== 'alliance') continue;
+    if (p.a === kId) out.add(p.b);
+    else if (p.b === kId) out.add(p.a);
+  }
+  return [...out].filter((id) => state.kingdoms?.[id]).sort();
+}
+
+// หลังทำสัญญาพันธมิตร: ระบบสงครามให้พันธมิตรเข้าร่วมสงครามที่ค้างอยู่ (ลงทะเบียนจาก territory.js กัน import วน)
+const PACT_HOOKS = [];
+export function onPactFormed(fn) {
+  if (typeof fn === 'function' && !PACT_HOOKS.includes(fn)) PACT_HOOKS.push(fn);
+}
+
+/**
+ * ทำสัญญา (คู่+ชนิดเดิมมีอยู่แล้ว = ต่ออายุ) | dryRun ไม่แก้
+ * @returns {object|null} สัญญา
+ */
+export function addPact(ctx, a, b, type, days) {
+  if (ctx.dryRun || a === b || !ctx.state.kingdoms[a] || !ctx.state.kingdoms[b] || !PACT_LABELS[type]) return null;
+  if (!Array.isArray(ctx.state.pacts)) ctx.state.pacts = [];
+  const until = days > 0 ? ctx.minutes + Math.round(days * MINUTES_PER_DAY) : null;
+  const old = pactBetween(ctx.state, a, b, type);
+  if (old) {
+    old.until = old.until === null || until === null ? null : Math.max(old.until, until);
+    return old;
+  }
+  const [x, y] = [a, b].sort();
+  const pact = { id: nextId('pact'), a: x, b: y, type, since: ctx.minutes, until };
+  ctx.state.pacts.push(pact);
+  const max = ctx.balance.diplomacy.pact.maxPacts;
+  if (ctx.state.pacts.length > max) ctx.state.pacts.splice(0, ctx.state.pacts.length - max);
+  for (const fn of PACT_HOOKS) fn(ctx, pact);
+  return pact;
+}
+
+/** ยกเลิกสัญญา (dryRun ไม่แก้) */
+export function removePact(ctx, pactId) {
+  if (ctx.dryRun || !Array.isArray(ctx.state.pacts)) return;
+  ctx.state.pacts = ctx.state.pacts.filter((p) => p?.id !== pactId);
+}
+
+const pactName = (type) => PACT_LABELS[type] ?? type;
+
+/** สัญญาหมดอายุ → ลบ + แจ้งทั้งสองเมือง */
+function expirePacts(ctx) {
+  if (!Array.isArray(ctx.state.pacts)) { ctx.state.pacts = []; return; }
+  const ended = ctx.state.pacts.filter((p) => !pactLive(p, ctx.minutes) || !ctx.state.kingdoms[p?.a] || !ctx.state.kingdoms[p?.b]);
+  if (!ended.length) return;
+  ctx.state.pacts = ctx.state.pacts.filter((p) => !ended.includes(p));
+  for (const p of ended) {
+    const A = ctx.state.kingdoms[p?.a];
+    const B = ctx.state.kingdoms[p?.b];
+    if (!A || !B) continue;
+    const text = diploText(ctx, 'pact_ended', { a: p.a, b: p.b, type: p.type }) ?? `📜 สัญญา${pactName(p.type)}ระหว่าง [${A.name}] กับ [${B.name}] สิ้นสุดแล้ว`;
+    logForKingdom(ctx, p.a, text);
+    logForKingdom(ctx, p.b, text);
+  }
+}
+
+/** สงครามที่ยังไม่รบระหว่าง a กับ b (ฝั่งไหนบุกก็ได้) อ่านอย่างเดียว */
+export function warBetween(state, a, b) {
+  const wars = Array.isArray(state?.wars) ? state.wars : [];
+  return wars.find((w) => w?.status === 'declared' && ((w.attacker === a && w.defender === b) || (w.attacker === b && w.defender === a))) ?? null;
+}
+
+/** ข้อความไทยแบบไม่สุ่มของรอบ C จากบทพูดของผู้ช่วย2 (dialogue.diploText) | ยังไม่มี/คืนว่าง → null ให้ผู้เรียกใช้ข้อความสำรอง */
+export function diploText(ctx, key, slots = {}) {
+  const fn = dialogue.diploText;
+  if (typeof fn !== 'function') return null;
+  try {
+    const text = fn(ctx.state, key, slots);
+    return typeof text === 'string' && text.trim() ? text : null;
+  } catch (err) {
+    console.error(`diploText ${key} error`, err);
+    return null;
+  }
 }
 
 function remember(ctx, kId, otherId, actorId, delta, reason) {
@@ -74,11 +254,76 @@ export function adjustRelation(ctx, a, b, delta, reason = 'other') {
   return after;
 }
 
-/** ค่ากลางที่ความสัมพันธ์ของคู่นี้ค่อยๆ กลับไปหา = baseline + relationBias ของบุคลิกทั้งสองฝ่าย */
+/**
+ * ค่ากลางที่ความสัมพันธ์ของคู่นี้ค่อยๆ กลับไปหา (ENGINE §21)
+ * = baseline + relationBias ของบุคลิกทั้งสองฝ่าย − grudgeWeight × แค้น (ทั้งสองทาง) + gratitudeWeight × บุญคุณ (ทั้งสองทาง) + โบนัสสัญญา
+ */
 export function relationTarget(ctx, a, b) {
   const R = ctx.balance.diplomacy.relation;
   const bias = getPersonality(ctx, ctx.state.kingdoms[a]).relationBias + getPersonality(ctx, ctx.state.kingdoms[b]).relationBias;
-  return clamp(R.baseline + bias, R.min, R.max);
+  const ab = ledgerOf(ctx.state, a, b);
+  const ba = ledgerOf(ctx.state, b, a);
+  const pact = pactBetween(ctx.state, a, b);
+  const pactBonus = pact ? num(R.pactBonus?.[pact.type]) : 0;
+  return clamp(R.baseline + bias - num(R.grudgeWeight) * (ab.grudge + ba.grudge) + num(R.gratitudeWeight) * (ab.gratitude + ba.gratitude) + pactBonus, R.min, R.max);
+}
+
+/** เหตุผลภาษาไทยของความสัมพันธ์ (สำรอง — ใช้ dialogue.relationReasons ของผู้ช่วย2 ถ้ามี) มุมของ a ("เรา") */
+function fallbackReasons(state, a, b, { relation, target, mine, theirs, pact, war }) {
+  const minutes = num(state.minutes);
+  const nameB = `[${state.kingdoms[b]?.name ?? b}]`;
+  const out = [];
+  if (war) {
+    const attacking = war.attacker === a;
+    out.push(`${attacking ? `เราประกาศสงครามกับ ${nameB}` : `${nameB} ประกาศสงครามกับเรา`} — จะรบกัน${formatWait(num(war.battleAt) - minutes)}`);
+  }
+  if (pact) out.push(`เป็นสัญญา${pactName(pact.type)}กัน${pact.until === null || pact.until === undefined ? '' : ` (เหลือ${formatWait(pact.until - minutes)})`}`);
+  if (mine.grudge >= 5) {
+    out.push(mine.tilesLost > 0 ? `เรายังแค้นที่ ${nameB} เคยยึดดินแดนเราไป ${Math.round(mine.tilesLost)} ช่อง` : mine.wars > 0 ? `เรายังแค้นที่ ${nameB} เคยประกาศสงครามใส่เรา` : `เรายังขุ่นเคือง ${nameB} เรื่องที่ผ่านมา`);
+  }
+  if (theirs.grudge >= 5) {
+    out.push(theirs.tilesLost > 0 ? `${nameB} ยังแค้นที่เราเคยยึดดินแดนไป ${Math.round(theirs.tilesLost)} ช่อง` : theirs.wars > 0 ? `${nameB} ยังแค้นที่เราเคยประกาศสงครามใส่` : `${nameB} ยังขุ่นเคืองเราเรื่องที่ผ่านมา`);
+  }
+  if (mine.gratitude >= 5) out.push(`เราซึ้งใจที่ ${nameB} เคยช่วยเหลือ`);
+  if (theirs.gratitude >= 5) out.push(`${nameB} ซึ้งใจที่เราเคยช่วยเหลือ`);
+  const bias = getPersonality(null, state.kingdoms[b]).relationBias;
+  if (bias < 0) out.push(`${nameB} (${getPersonality(null, state.kingdoms[b]).label}) ไม่ค่อยไว้ใจเพื่อนบ้าน`);
+  else if (bias >= 10) out.push(`${nameB} (${getPersonality(null, state.kingdoms[b]).label}) ชอบร่วมมือกับเพื่อนบ้าน`);
+  if (relation < target - 1) out.push(`ความสัมพันธ์จะค่อยๆ ดีขึ้นจนถึงราว ${Math.round(target)}`);
+  else if (relation > target + 1) out.push(`ความสัมพันธ์จะค่อยๆ ลดลงเหลือราว ${Math.round(target)} ถ้าไม่ดูแล`);
+  return out;
+}
+
+/**
+ * ความสัมพันธ์ของ a ที่มีต่อ b สำหรับ UI (อ่านอย่างเดียว ไม่สุ่ม) — ENGINE §21
+ * @returns {{ relation, target, grudge, gratitude, theirGrudge, theirGratitude, ledger, pact, war, reasons: string[] }|null}
+ *   grudge/gratitude = a ที่มีต่อ b | theirGrudge/theirGratitude = b ที่มีต่อ a | pact = สัญญาที่มีผล | war = สงครามที่ยังไม่รบ
+ */
+export function relationView(state, a, b) {
+  if (!state?.kingdoms?.[a] || !state.kingdoms[b] || a === b) return null;
+  const ctx = { state, balance: BALANCE, minutes: num(state.minutes) };
+  const relation = getRelation(state, a, b);
+  const target = round1(relationTarget(ctx, a, b));
+  const mine = ledgerOf(state, a, b);
+  const theirs = ledgerOf(state, b, a);
+  const pactRaw = pactBetween(state, a, b);
+  const warRaw = warBetween(state, a, b);
+  const pact = pactRaw ? { ...pactRaw } : null;
+  const war = warRaw ? structuredClone(warRaw) : null;
+  let reasons = null;
+  if (typeof dialogue.relationReasons === 'function') {
+    try {
+      const r = dialogue.relationReasons({ self: a, other: b, relation, target, ledger: mine, theirLedger: theirs, pact, war, minutes: num(state.minutes), state });
+      if (Array.isArray(r)) reasons = r.filter((x) => typeof x === 'string' && x);
+    } catch (err) {
+      console.error('relationReasons error', err);
+    }
+  }
+  if (!reasons) reasons = fallbackReasons(state, a, b, { relation, target, mine, theirs, pact, war });
+  return {
+    relation, target, grudge: mine.grudge, gratitude: mine.gratitude, theirGrudge: theirs.grudge, theirGratitude: theirs.gratitude,
+    ledger: mine, pact, war, reasons,
+  };
 }
 
 /**
@@ -119,8 +364,9 @@ export function setCooldown(ctx, kingdomId, type, otherId, days) {
 /** "อีก 1 วัน 3 ชม." */
 export function formatWait(minutes) {
   const m = Math.max(0, Math.ceil(minutes));
-  const days = Math.floor(m / MINUTES_PER_DAY);
-  const hours = Math.ceil((m % MINUTES_PER_DAY) / 60);
+  let days = Math.floor(m / MINUTES_PER_DAY);
+  let hours = Math.ceil((m % MINUTES_PER_DAY) / 60);
+  if (hours >= 24) { days += 1; hours = 0; } // เศษ 23 ชม.กว่า ปัดขึ้นเป็นวันถัดไป (ไม่ใช่ "8 วัน 24 ชม.")
   if (days > 0) return hours > 0 ? `อีก ${days} วัน ${hours} ชม.` : `อีก ${days} วัน`;
   return `อีก ${Math.max(1, hours)} ชม.`;
 }
@@ -187,6 +433,10 @@ function giftCommand(ctx, params) {
   const d = ensureDiplo(from);
   d.gifts.push({ to: toId, minutes: ctx.minutes });
   const relation = adjustRelation(ctx, fromId, toId, gain, 'gift');
+  // ผู้รับจำบุญคุณ และแค้นที่มีต่อผู้ให้ลดลง (ของขวัญคือทางคืนดีหลังสงคราม)
+  const LG = ctx.balance.diplomacy.ledger.gratitude;
+  addGratitude(ctx, toId, fromId, gain * LG.giftPerRelation);
+  if (ledgerOf(ctx.state, toId, fromId).grudge > 0) addGrudge(ctx, toId, fromId, -gain * LG.giftGrudgeRelief);
   speak(ctx, toId, 'thank', { target: fromId, resource, amount: moved });
   const receivedText = `🎁 [${from.name}] ส่ง${resName(resource)} ${moved} หน่วยให้เมืองคุณ — ความสัมพันธ์ ${gain > 0 ? `+${gain}` : 'เท่าเดิม'}`;
   logForKingdom(ctx, toId, receivedText);
@@ -233,17 +483,20 @@ function notifyOwner(ctx, kingdomId, message, tone = 'info') {
 
 /**
  * ยื่นข้อเสนอเข้าคิวของ toId (ผู้เสนอ+ชนิดเดิมซ้ำ = แทนที่ของเก่า) | dryRun ตรวจอย่างเดียว
+ * @param {{ expiresAt?: number }} [opts] expiresAt = หมดเวลาเอง (เช่น คำขาดหมดเวลาตอนรบ) แทน offers.expireHours
  * @returns {{ ok: boolean, reason?: string, offer?: object }}
  */
-export function queueOffer(ctx, toId, type, fromId, terms) {
+export function queueOffer(ctx, toId, type, fromId, terms, opts = {}) {
   const O = ctx.balance.diplomacy.offers;
   const to = ctx.state.kingdoms[toId];
   const inbox = Array.isArray(to?.diplo?.inbox) ? to.diplo.inbox : [];
-  const replacing = inbox.find((o) => o.from === fromId && o.type === type);
+  // ชนิดเดียวกันแต่คนละสงคราม (เช่น ขอให้ช่วยรบ 2 สงคราม) ไม่แทนที่กัน
+  const replacing = inbox.find((o) => o.from === fromId && o.type === type && (o.terms?.warId ?? null) === (terms?.warId ?? null));
   if (!replacing && inbox.length >= O.maxInbox) return { ok: false, reason: `${to.name} มีข้อเสนอค้างตอบเต็มคิวแล้ว (${O.maxInbox} รายการ) ลองใหม่ภายหลัง` };
   if (ctx.dryRun) return { ok: true };
   const d = ensureDiplo(to);
-  const offer = { id: nextId('offer'), type, from: fromId, terms, createdAt: ctx.minutes, expiresAt: ctx.minutes + Math.round(O.expireHours * 60) };
+  const expiresAt = typeof opts.expiresAt === 'number' && opts.expiresAt > ctx.minutes ? opts.expiresAt : ctx.minutes + Math.round(O.expireHours * 60);
+  const offer = { id: nextId('offer'), type, from: fromId, terms, createdAt: ctx.minutes, expiresAt };
   d.inbox = d.inbox.filter((o) => o !== replacing);
   d.inbox.push(offer);
   const text = OFFER_HANDLERS[type]?.describe(ctx, offer, toId) ?? 'ข้อเสนอใหม่';
@@ -255,6 +508,31 @@ function removeOffer(kingdom, offerId) {
   const d = ensureDiplo(kingdom);
   d.inbox = d.inbox.filter((o) => o.id !== offerId);
 }
+
+/** ลบข้อเสนอที่ตรงเงื่อนไขออกจากคิวทุกเมือง (เช่น คำขาด/ขอช่วยรบของสงครามที่จบแล้ว) ไม่แจ้งใคร */
+export function dropOffers(ctx, pred) {
+  if (ctx.dryRun) return;
+  for (const k of Object.values(ctx.state.kingdoms)) {
+    const inbox = k.diplo?.inbox;
+    if (Array.isArray(inbox) && inbox.some(pred)) k.diplo.inbox = inbox.filter((o) => !pred(o));
+  }
+}
+
+/** นาทีที่เมือง toId ยังรับข้อเสนอเหตุการณ์จากเมือง AI ไม่ได้ (offers.eventGapDays, รวมทุกผู้เสนอ) 0 = รับได้ */
+export function eventOfferWait(ctx, toId) {
+  const at = ctx.state.kingdoms[toId]?.diplo?.eventOfferAt;
+  if (typeof at !== 'number' || !Number.isFinite(at)) return 0;
+  return Math.max(0, at + Math.round(ctx.balance.diplomacy.offers.eventGapDays * MINUTES_PER_DAY) - ctx.minutes);
+}
+
+/** จดว่าเมือง toId เพิ่งได้รับข้อเสนอเหตุการณ์จากเมือง AI */
+export function markEventOffer(ctx, toId) {
+  if (ctx.dryRun || !ctx.state.kingdoms[toId]) return;
+  ensureDiplo(ctx.state.kingdoms[toId]).eventOfferAt = ctx.minutes;
+}
+
+/** ส่งต่อให้ territory.js ใช้แจ้งเจ้าของเมืองแบบเดียวกับคิวข้อเสนอ */
+export { notifyOwner };
 
 /**
  * ตัดสินข้อเสนอที่ค้าง (ใช้ทั้งผู้เล่นกดเอง สภาเมืองตอนหมดเวลา และ AI ที่กลับมาดูแลเมือง)
@@ -334,6 +612,9 @@ function doTrade(ctx, meId, partnerId, give, get) {
   const res = exchangeResources(ctx, meId, partnerId, give, get, 'trade');
   if (!res.ok) return { ok: false, reason: res.reason };
   adjustRelation(ctx, meId, partnerId, T.relationOnAccept, 'trade');
+  const thanks = ctx.balance.diplomacy.ledger.gratitude.trade;
+  addGratitude(ctx, meId, partnerId, thanks);
+  addGratitude(ctx, partnerId, meId, thanks);
   return { ok: true, sent: give.amount, received: get.amount };
 }
 
@@ -427,6 +708,122 @@ function tradeCommand(ctx, params) {
 }
 
 // ============================================================================
+// พันธมิตร (ENGINE §21): ข้อเสนอ 'alliance' { days } ผ่านคิวข้อเสนอ/ตัดสินทันทีด้วย evaluateProposal
+// ============================================================================
+
+/** ทำสัญญาพันธมิตรระหว่างสองเมืองได้ไหมตอนนี้ (อ่านอย่างเดียว) */
+export function allianceStatus(ctx, a, b) {
+  const A = ctx.state.kingdoms[a];
+  const B = ctx.state.kingdoms[b];
+  if (!A || !B || a === b) return { ok: false, reason: 'ไม่พบเมืองที่จะทำสัญญาด้วย' };
+  if (pactBetween(ctx.state, a, b, 'alliance')) return { ok: false, reason: `เป็นพันธมิตรกับ ${B.name} อยู่แล้ว` };
+  if (warBetween(ctx.state, a, b)) return { ok: false, reason: `กำลังมีสงครามกับ ${B.name} อยู่` };
+  return { ok: true };
+}
+
+/** ทำสัญญาพันธมิตร + ความสัมพันธ์ดีขึ้น (ใช้ทั้งข้อเสนอในคิวและการตอบรับทันทีของเมือง AI) */
+export function formAlliance(ctx, a, b, days) {
+  const P = ctx.balance.diplomacy;
+  const pact = addPact(ctx, a, b, 'alliance', days > 0 ? days : P.pact.alliance.days);
+  adjustRelation(ctx, a, b, num(P.alliance.relationOnForm), 'pact');
+  return pact;
+}
+
+const kName = (ctx, id) => ctx.state.kingdoms[id]?.name ?? id;
+
+/** ข้อความผลการเป็นพันธมิตร (มุมผู้รับ/ผู้เสนอ) */
+function allianceTexts(ctx, fromId, toId, pact) {
+  const left = pact?.until ? formatWait(pact.until - ctx.minutes) : '';
+  const text = diploText(ctx, 'alliance_accepted', { from: fromId, to: toId })
+    ?? `🤝 [${kName(ctx, toId)}] กับ [${kName(ctx, fromId)}] เป็นพันธมิตรกัน${left ? ` (${left})` : ''} — บุกกันไม่ได้ ช่วยกันรบ ค้าขายง่ายขึ้น`;
+  return { receiverText: text, proposerText: `เป็นพันธมิตรกับ [${kName(ctx, toId)}]${left ? ` (${left})` : ''}` };
+}
+
+registerOfferHandler('alliance', {
+  proposal: (offer) => ({ type: 'alliance', from: offer.from, days: offer.terms?.days }),
+  describe: (ctx, offer, toId) => diploText(ctx, 'alliance_offer', { from: offer.from, to: toId, days: num(offer.terms?.days) || ctx.balance.diplomacy.pact.alliance.days })
+    ?? `[${kName(ctx, offer.from)}] ชวนเป็นพันธมิตร ${Math.round(num(offer.terms?.days) || ctx.balance.diplomacy.pact.alliance.days)} วัน (บุกกันไม่ได้ ช่วยกันรบ ค้าขายง่ายขึ้น)`,
+  check: (ctx, offer, toId) => allianceStatus(ctx, offer.from, toId),
+  execute(ctx, offer, toId) {
+    const st = allianceStatus(ctx, offer.from, toId);
+    if (!st.ok) return st;
+    const pact = formAlliance(ctx, offer.from, toId, num(offer.terms?.days));
+    return { ok: true, ...allianceTexts(ctx, offer.from, toId, pact) };
+  },
+  speak(ctx, offer, toId, accepted) {
+    speak(ctx, toId, accepted ? 'ally_accept' : 'ally_decline', { target: offer.from });
+  },
+});
+
+/** ผู้เสนอเป็นพันธมิตรกับเมือง AI: ตัดสินทันที (เมืองผู้เล่น → เข้าคิว) — เรียกจากคำสั่ง propose ใน territory.js */
+export function proposeAlliance(ctx, fromId, toId, days) {
+  const st = allianceStatus(ctx, fromId, toId);
+  if (!st.ok) return st;
+  const terms = { days: days > 0 ? days : ctx.balance.diplomacy.pact.alliance.days };
+  return proposeEvent(ctx, fromId, toId, 'alliance', terms, () => {
+    const pact = formAlliance(ctx, fromId, toId, terms.days);
+    speak(ctx, toId, 'ally_accept', { target: fromId });
+    const texts = allianceTexts(ctx, fromId, toId, pact);
+    logForKingdom(ctx, toId, texts.receiverText);
+    return { ok: true, message: texts.receiverText, data: { pactId: pact?.id ?? null } };
+  });
+}
+
+/**
+ * ข้อเสนอเหตุการณ์ (help/alliance/peace) จาก fromId ถึง toId:
+ * เมืองที่ผู้เล่นคุม → เข้าคิว (เมือง AI ยื่นถึงเมืองผู้เล่นได้ไม่ถี่กว่า offers.eventGapDays รวมทุกผู้เสนอ)
+ * | เมือง AI → ตัดสินทันทีด้วย evaluateProposal แล้วเรียก onAccept (ทำจริง — dryRun ไม่เรียก)
+ * @returns {{ ok, reason?, message?, data? }}
+ */
+export function proposeEvent(ctx, fromId, toId, type, terms, onAccept, opts = {}) {
+  const from = ctx.state.kingdoms[fromId];
+  const to = ctx.state.kingdoms[toId];
+  const proposal = { type, from: fromId, ...terms };
+  if (isPlayerControlled(to)) {
+    const gapped = isAutoAi(from) && !opts.noGap;
+    const wait = gapped ? eventOfferWait(ctx, toId) : 0;
+    if (wait > 0) return { ok: false, reason: `${to.name} เพิ่งได้รับข้อเสนอจากเมืองอื่นไป รอ${formatWait(wait)}` };
+    const queued = queueOffer(ctx, toId, type, fromId, terms, opts);
+    if (!queued.ok) return queued;
+    if (ctx.dryRun) {
+      const advice = evaluateProposal(ctx, toId, proposal);
+      return { ok: true, data: { queued: true, advice: { accept: advice.accept, reason: advice.reason } } };
+    }
+    if (gapped) markEventOffer(ctx, toId);
+    const text = OFFER_HANDLERS[type]?.describe(ctx, queued.offer, toId) ?? 'ข้อเสนอใหม่';
+    return { ok: true, message: `📨 ${text} — รอคำตอบจาก [${to.name}] (${formatWait(queued.offer.expiresAt - ctx.minutes)})`, data: { queued: true, offerId: queued.offer.id } };
+  }
+  const verdict = evaluateProposal(ctx, toId, proposal);
+  if (!verdict.accept) {
+    if (!ctx.dryRun) {
+      OFFER_HANDLERS[type]?.onReject?.(ctx, { type, from: fromId, terms }, toId, 'ai');
+      OFFER_HANDLERS[type]?.speak?.(ctx, { type, from: fromId, terms }, toId, false, verdict.reasonKey);
+    }
+    return { ok: false, reason: `${to.name} ไม่รับ: ${verdict.reason}`, data: { rejected: true, reasonKey: verdict.reasonKey } };
+  }
+  if (ctx.dryRun) return { ok: true, data: { accept: true } };
+  return onAccept();
+}
+
+/** คำสั่ง cancelPact { pactId } — ยกเลิกสัญญาของเมืองตัวเองก่อนกำหนด (อีกฝ่ายไม่พอใจ) */
+function cancelPactCommand(ctx, params) {
+  const kId = ctx.kingdomId;
+  const pact = activePacts(ctx.state).find((p) => p.id === params?.pactId);
+  if (!pact) return { ok: false, reason: 'ไม่พบสัญญานี้ (อาจหมดอายุไปแล้ว)' };
+  if (pact.a !== kId && pact.b !== kId) return { ok: false, reason: 'ยกเลิกได้เฉพาะสัญญาของเมืองตัวเอง' };
+  const otherId = pact.a === kId ? pact.b : pact.a;
+  if (ctx.dryRun) return { ok: true };
+  removePact(ctx, pact.id);
+  const P = ctx.balance.diplomacy.pact;
+  adjustRelation(ctx, kId, otherId, num(P.breakRelation), 'pact');
+  addGrudge(ctx, otherId, kId, num(P.breakGrudge));
+  const text = diploText(ctx, 'pact_broken', { a: kId, b: otherId, type: pact.type })
+    ?? `💔 [${ctx.kingdom.name}] ยกเลิกสัญญา${pactName(pact.type)}กับ [${kName(ctx, otherId)}] — ความสัมพันธ์ ${Math.round(num(P.breakRelation))}`;
+  notifyOwner(ctx, otherId, text, 'warn');
+  return { ok: true, message: text, data: { pactId: pact.id } };
+}
+
+// ============================================================================
 // ระบบ
 // ============================================================================
 
@@ -434,6 +831,7 @@ export const diplomacySystem = {
   id: 'diplomacy',
 
   onReset(ctx) {
+    if (!Array.isArray(ctx.state.pacts)) ctx.state.pacts = [];
     if (!ctx.state.relations || typeof ctx.state.relations !== 'object') ctx.state.relations = {};
     for (const k of Object.values(ctx.state.kingdoms)) ensureDiplo(k);
     const baseline = ctx.balance.diplomacy.relation.baseline;
@@ -459,6 +857,8 @@ export const diplomacySystem = {
 
   onDay(ctx) {
     const R = ctx.balance.diplomacy.relation;
+    expirePacts(ctx);
+    decayLedgers(ctx);
     for (const [a, b] of kingdomPairs(ctx.state)) {
       const v = getRelation(ctx.state, a, b);
       const target = relationTarget(ctx, a, b);
@@ -479,4 +879,5 @@ export const diplomacyCommands = {
   gift: giftCommand,
   trade: tradeCommand,
   respondOffer: respondOfferCommand,
+  cancelPact: cancelPactCommand,
 };

@@ -6,7 +6,7 @@ import { MAP_SIZE } from '@/game/core/map';
 import { pushAiLog, pushChat, pushEventLog } from '@/game/core/logs';
 import { Simulation } from '@/game/sim/Simulation';
 import { createKingdomObject, SAVE_VERSION } from '@/game/core/defaults';
-import { LEGACY_HOUSE_LEVEL, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
+import { LEGACY_HOUSE_LEVEL, migrateV5toV6, migrateV6toV7, migrateV7toV8 } from '@/game/persistence/migrate';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import { THEME_BIOMES_LIVE } from '@/game/schemas/save';
 import { BALANCE } from '@/game/config/balance';
@@ -788,6 +788,159 @@ describe('เซฟ v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือ�
     expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'warehouse', done: early });
     expect(gameState.kingdoms.K2.quest.timed).toEqual({ first_winter: { cur: 6, max: 28 } });
     expect(gameState.kingdoms.K3.quest.timed).toEqual({}); // สำเร็จแล้วไม่ต้องเก็บความคืบหน้า
+  });
+});
+
+describe('เซฟ v8 (ENGINE.md §21): การทูตมีเรื่องราว + ทางชนะ', () => {
+  /** ไฟล์ v7 แบบที่เกมรุ่นก่อนเขียน: ไม่มี wars/pacts/aiDifficulty/ledger/victoryProgress */
+  function v7File() {
+    setGameState(baseState());
+    const file = JSON.parse(serializeGame({ world: makeWorld() }));
+    file.version = 7;
+    file.gameState.version = 7;
+    for (const key of ['wars', 'pacts', 'aiDifficulty']) delete file.gameState[key];
+    file.gameState.victory = null;
+    for (const k of Object.values(file.gameState.kingdoms)) {
+      k.diplo = { cooldowns: { war: 900 }, weariness: 2, recent: [], gifts: [], inbox: [] };
+      delete k.victoryProgress;
+    }
+    return file;
+  }
+
+  const war = (extra = {}) => ({
+    id: 'war_50', attacker: 'K2', defender: 'K1', demand: { gold: 80 }, declaredAt: 1000, battleAt: 3160, status: 'declared',
+    allies: { attacker: [], defender: ['K3'] }, ...extra,
+  });
+
+  it('migrateV7toV8: wars/pacts = [], aiDifficulty = normal, victory คงเดิม, diplo.ledger = {} (diplo เดิมอยู่ครบ), victoryProgress = {} | ไม่แก้ object เดิม', () => {
+    const v7 = v7File();
+    v7.gameState.victory = { kingdomId: 'K2', kind: 'economy', day: 70 };
+    const before = JSON.stringify(v7);
+    const raw = migrateV7toV8(v7);
+    expect(JSON.stringify(v7)).toBe(before);
+    expect(raw.version).toBe(8);
+    expect(raw.gameState).toMatchObject({ wars: [], pacts: [], aiDifficulty: 'normal', victory: { kingdomId: 'K2', kind: 'economy', day: 70 } });
+    for (const k of Object.values(raw.gameState.kingdoms)) {
+      expect(k.diplo).toEqual({ cooldowns: { war: 900 }, weariness: 2, recent: [], gifts: [], inbox: [], ledger: {} });
+      expect(k.victoryProgress).toEqual({});
+    }
+  });
+
+  it('โหลดเซฟ v7 ได้ v8 ครบ พร้อมบอกในข้อความ | v6 ต่อเป็น v8 ได้', () => {
+    const res = loadGameFromText(JSON.stringify(v7File()), { sim: simWith(emptyWorld()) });
+    expect(res).toMatchObject({ ok: true, fromVersion: 7 });
+    expect(res.message).toContain('ทางชนะ 4 แบบ');
+    expect(gameState).toMatchObject({ version: SAVE_VERSION, wars: [], pacts: [], aiDifficulty: 'normal', victory: null });
+    expect(gameState.kingdoms.K1.diplo.ledger).toEqual({});
+    expect(gameState.kingdoms.K1.victoryProgress).toEqual({});
+    const v6 = v7File();
+    v6.version = 6;
+    v6.gameState.version = 6;
+    expect(loadGameFromText(JSON.stringify(v6), { sim: simWith(emptyWorld()) })).toMatchObject({ ok: true, fromVersion: 6 });
+    expect(gameState.aiDifficulty).toBe('normal');
+  });
+
+  it('เซฟ → โหลด → เซฟ: สงคราม สัญญา แค้น/บุญคุณ ความคืบหน้าทางชนะ ความยาก อาคารเสียหาย กิจกรรมตอนสงคราม อยู่ครบเหมือนเดิม', () => {
+    const w = makeWorld();
+    w.agents[0].activity = 'muster';
+    w.agents[1].activity = 'repair:townhall';
+    w.grid[3][3].building.damage = { left: 30, total: 90 };
+    gameState.aiDifficulty = 'hard';
+    gameState.nextId = 100; // เกมจริง nextId มากกว่าทุก id ที่ออกไปแล้วเสมอ
+    gameState.victory = { kingdomId: 'K2', kind: 'empire', day: 95 };
+    gameState.wars = [
+      war({ stance: 'fight', front: { gx: 6, gy: 7 }, forecast: { attack: 30, defense: 22, attackerWin: 0.6, updatedAt: 1200 }, endedAt: null, result: null }),
+      war({ id: 'war_51', status: 'won', demand: null, endedAt: 3160, result: { won: true, gained: 6, loot: { gold: 12, food: 8 }, attack: 31, defense: 20 } }),
+      war({ id: 'war_52', status: 'paid', endedAt: 1500, result: { won: false, gained: 0, loot: {}, paid: true } }),
+    ];
+    gameState.pacts = [{ id: 'pact_53', a: 'K1', b: 'K3', type: 'alliance', since: 900, until: 9000 }, { a: 'K2', b: 'K3', type: 'nonaggression', since: 0, until: null }];
+    gameState.kingdoms.K1.diplo = { cooldowns: {}, inbox: [{ id: 'offer_54', type: 'tribute', from: 'K2', terms: { warId: 'war_50', gold: 80 }, createdAt: 1000, expiresAt: 3160 }], eventOfferAt: 1000,
+      ledger: { K2: { grudge: 42.5, gratitude: 0, wars: 2, tilesLost: 6, lastHostileAt: 1000, lastKindAt: null }, K3: { grudge: 0, gratitude: 30, wars: 0, tilesLost: 0, lastHostileAt: null, lastKindAt: 800 } } };
+    gameState.kingdoms.K1.victoryProgress = { economy: { streak: 2, value: 100, noticeDay: 3 }, culture: { streak: 0, value: 41 }, peace: { streak: 0, value: 12 }, empire: { streak: 0, value: 30 } };
+    const text = serializeGame({ world: w });
+    const res = loadGameFromText(text, { sim: simWith(emptyWorld()) });
+    expect(res).toMatchObject({ ok: true, fromVersion: SAVE_VERSION });
+    expect(gameState.wars).toEqual(JSON.parse(text).gameState.wars);
+    expect(gameState.kingdoms.K1.diplo.inbox[0].type).toBe('tribute');
+    expect(loadedWorld.grid[3][3].building.damage).toEqual({ left: 30, total: 90 });
+    expect(loadedWorld.agents[0].activity).toBe('muster');
+    expect(JSON.parse(serializeGame({ world: loadedWorld }))).toEqual(JSON.parse(text));
+  });
+
+  it('สงคราม: ตัดรายการเสีย (สถานะไม่รู้จัก/คู่กรณีซ้ำหรือไม่มีอยู่/ไม่มี id/id ซ้ำ) | พันธมิตร ทรัพยากร จุดรบ ฟิลด์เพิ่มเติม ถูกทำความสะอาด', () => {
+    const file = validFile();
+    file.gameState.wars = [
+      war({
+        allies: { attacker: ['K3', 'K9', 'K2'], defender: ['K3', 'K1'] }, demand: { gold: 0, food: -5 }, battleAt: 10,
+        front: { gx: 99, gy: 1 }, forecast: { attack: 'x', attackerWin: 7 }, result: { won: 'yes' }, note: 'ทัพใหญ่', nested: { a: 1 }, __bad: 1,
+      }),
+      war({ id: 'war_50' }), // id ซ้ำ
+      war({ id: 'war_60', status: 'exploded' }),
+      war({ id: 'war_61', attacker: 'K1', defender: 'K1' }),
+      war({ id: 'war_62', defender: 'K5' }),
+      war({ id: undefined }),
+      war({ id: 'war_63', declaredAt: -1 }),
+      'nope',
+    ];
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.wars).toEqual([{
+      id: 'war_50', attacker: 'K2', defender: 'K1', demand: null, declaredAt: 1000, battleAt: 1000, status: 'declared',
+      allies: { attacker: ['K3'], defender: [] }, front: null, forecast: { attackerWin: 1 }, result: null, note: 'ทัพใหญ่',
+    }]);
+    // id สงครามที่อ้างอยู่ห้ามชนกับ id ใหม่
+    expect(gameState.nextId).toBeGreaterThan(50);
+  });
+
+  it(`สงครามเกินเพดาน ${40} รายการ: เก็บที่ยังไม่จบทั้งหมดก่อน แล้วที่จบล่าสุด (ลำดับเดิม)`, () => {
+    const file = validFile();
+    const list = [];
+    for (let i = 0; i < 45; i++) list.push(war({ id: `war_${100 + i}`, status: i % 3 === 0 ? 'declared' : 'won', endedAt: i % 3 === 0 ? null : 2000 + i }));
+    file.gameState.wars = list;
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.wars).toHaveLength(40);
+    expect(gameState.wars.filter((w) => w.status === 'declared')).toHaveLength(15);
+    const ids = gameState.wars.map((w) => Number(w.id.slice(4)));
+    expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    for (const old of [101, 102, 104, 105, 107]) expect(ids).not.toContain(old); // ที่จบเก่าสุด 5 รายการถูกตัด
+    expect(gameState.nextId).toBeGreaterThan(144);
+  });
+
+  it('สัญญา: ชนิด/คู่ผิดถูกตัด คู่+ชนิดซ้ำเก็บอันแรก (สลับ a/b ก็นับว่าซ้ำ) until ไม่มี = null, until < since = ตัด', () => {
+    const file = validFile();
+    file.gameState.pacts = [
+      { id: 'pact_1', a: 'K1', b: 'K2', type: 'alliance', since: 100, until: 500 },
+      { id: 'pact_2', a: 'K2', b: 'K1', type: 'alliance', since: 200, until: 900 },
+      { a: 'K2', b: 'K1', type: 'nonaggression', since: 'x' },
+      { a: 'K1', b: 'K1', type: 'alliance', since: 0, until: 9 },
+      { a: 'K1', b: 'K3', type: 'vassal', since: 0, until: 9 },
+      { a: 'K1', b: 'K3', type: 'alliance', since: 50, until: 10 },
+      { id: 'bad id!', a: 'K1', b: 'K3', type: 'nonaggression', since: 0, until: 9 },
+    ];
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.pacts).toEqual([
+      { id: 'pact_1', a: 'K1', b: 'K2', type: 'alliance', since: 100, until: 500 },
+      { a: 'K2', b: 'K1', type: 'nonaggression', since: 0, until: null },
+    ]);
+  });
+
+  it('แค้น/บุญคุณ ความคืบหน้าทางชนะ ผู้ชนะ ความยาก อาคารเสียหาย: ค่าผิดถูกบีบ/ตัด', () => {
+    const file = validFile();
+    const ks = file.gameState.kingdoms;
+    ks.K1.diplo = { ledger: { K1: { grudge: 5 }, K9: { grudge: 5 }, K2: { grudge: 250, gratitude: -3, wars: 2.6, tilesLost: 'x', lastHostileAt: -5, extra: { deep: 1 } }, K3: 'nope' } };
+    ks.K2.victoryProgress = { economy: { streak: -2, value: 140, noticeDay: 4.4 }, culture: 'x', bogus: { streak: 3, value: 50 } };
+    ks.K3.victoryProgress = 'oops';
+    file.gameState.victory = { kingdomId: 'K2', kind: 'charisma', day: 50 };
+    file.gameState.aiDifficulty = 'nightmare';
+    file.world.grid[0][0].building = { id: 'bld_90', type: 'farm', kingdom: 'K1', door: { gx: 0, gy: 1 }, damage: { left: 50, total: 20 } };
+    file.world.grid[0][1].building = { id: 'bld_91', type: 'farm', kingdom: 'K1', door: { gx: 1, gy: 1 }, damage: 'x' };
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.kingdoms.K1.diplo.ledger).toEqual({ K2: { grudge: 100, gratitude: 0, wars: 3, tilesLost: 0, lastHostileAt: null } });
+    expect(gameState.kingdoms.K2.victoryProgress).toEqual({ economy: { streak: 0, value: 100, noticeDay: 4 } });
+    expect(gameState.kingdoms.K3.victoryProgress).toEqual({});
+    expect(gameState.victory).toBeNull();
+    expect(gameState.aiDifficulty).toBe('normal');
+    expect(loadedWorld.grid[0][0].building.damage).toBeUndefined();
+    expect(loadedWorld.grid[0][1].building.damage).toBeUndefined();
   });
 });
 

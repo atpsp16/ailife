@@ -18,6 +18,18 @@ import { sendPlayerChat } from '@/game/ui/chat';
 import { setButtonLabel } from '@/game/utils/dom';
 import { isoWorld } from '@/game/world/IsometricWorld';
 import * as modals from '@/game/ui/modals';
+import { DIPLO_MODALS, setVictorySource } from '@/game/ui/diplomacy';
+import * as victorySys from '@/game/sim/systems/victory';
+import { initSeasonUi } from '@/game/ui/season';
+
+/** หมวดการทูต (game/ui/diplomacy.js) ลงหน้าต่างกลางของผู้ช่วย3 — data-reopen / refreshOpenModal ใช้ได้ตามเดิม */
+function registerDiplomacyModals() {
+  // ทางชนะ (ผู้ช่วย2): victoryView / victoryWinner
+  setVictorySource(victorySys);
+  const register = modals['registerModal'];
+  if (typeof register !== 'function') return;
+  for (const [id, render, title] of DIPLO_MODALS) register(id, render, title);
+}
 
 const $ = (id) => document.getElementById(id);
 const bind = (id, handler) => {
@@ -123,6 +135,8 @@ export function initEvents() {
   if (!subscribed) {
     subscribed = true;
     initModalKeyboard();
+    registerDiplomacyModals();
+    initSeasonUi();
     initDrawers();
     initInspectCard();
     initAutoPause();
@@ -140,10 +154,25 @@ export function initEvents() {
     subscribeSession((s) => {
       renderSession(s);
       syncControls();
+      focusOwnedKingdom(s);
     });
   }
   renderSession();
   syncControls();
+}
+
+/**
+ * ออนไลน์: จองเมืองสำเร็จ / ต่อเข้ามาแล้วมีเมืองอยู่แล้ว → เลื่อนกล้องไปเมืองของเรา (เดิมค้างที่เมืองแรก)
+ * เลื่อนเฉพาะตอนเมืองของเราเปลี่ยนเป็นค่าใหม่ — สถานะหลุด/ต่อใหม่ (you ว่างชั่วคราว) ไม่ดึงกล้องกลับระหว่างเล่น
+ * โลกใหม่ตอนขึ้นซีซั่นใหม่ = game/ui/season.js
+ */
+let focusedOwner = null;
+function focusOwnedKingdom(s) {
+  const kId = s?.mode === 'online' ? s.you?.kingdomId ?? null : null;
+  if (!kId || kId === focusedOwner || !gameState.kingdoms?.[kId]) return;
+  focusedOwner = kId;
+  isoWorld.focusKingdom(kId);
+  updateZoomBadge();
 }
 
 // เปิดหน้าต่างตั้งค่า/โลกใหม่ได้แม้ modals.js ยังไม่ส่งต่อมาที่ settings.js

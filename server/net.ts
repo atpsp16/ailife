@@ -6,10 +6,11 @@ import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { executeCommand } from "@/game/commands";
 import { applyAiMode } from "@/game/commands/kingdom";
 import { on, EVENTS } from "@/game/core/events";
-import { PROTOCOL_VERSION, CLOSE_OUTDATED } from "@/game/core/protocol";
+import { PROTOCOL_VERSION, CLOSE_OUTDATED, CLOSE_SEASON } from "@/game/core/protocol";
 import { verifyGameTicket } from "@/lib/game-ticket";
 import { ENV } from "./env";
 import * as repo from "./repo";
+import { toSeasonResult, type SeasonResult } from "./season";
 import type { WorldRuntime } from "./world-runtime";
 
 type Member = { userId: string; name: string; kingdomId: string; role: "player" | "admin"; aiWhenOffline: boolean };
@@ -50,6 +51,10 @@ export class GameNet {
   /** JSON ของแต่ละส่วนที่ส่งใน tick ล่าสุด (ส่งเฉพาะส่วนที่ต่างจากนี้) */
   private lastSections: Record<string, string> = {};
   private lastMeta = "";
+  /** ประกาศจบซีซั่นล่าสุด (phase 'ending') — ส่งไปกับ welcome ให้คนที่เพิ่งต่อเห็นนับถอยหลังทันที */
+  private seasonEnding: any = null;
+  /** ผลของซีซั่นก่อนหน้า (null = ยังไม่เคยจบซีซั่น) — ส่งไปกับ welcome ให้ UI แสดงหน้าผลซีซั่น */
+  private lastSeason: SeasonResult | null = null;
   private timers: NodeJS.Timeout[] = [];
   private unsubscribe: (() => void)[] = [];
 
@@ -59,7 +64,10 @@ export class GameNet {
     for (const m of await repo.listMembers(this.runtime.row.id)) {
       this.members.set(m.userId, { userId: m.userId, name: m.name, kingdomId: m.kingdomId, role: m.role, aiWhenOffline: m.aiWhenOffline });
     }
+    const [prev] = await repo.listSeasons(this.runtime.row.id, 1);
+    this.lastSeason = prev ? toSeasonResult(prev) : null;
     this.syncOwnership();
+    this.refreshAiModes();
     this.resetTileSigs();
 
     // เก็บบันทึกใหม่ไว้ส่งไปกับ tick ถัดไป | toast/sfx ที่มี kingdomId ส่งเฉพาะเจ้าของเมืองนั้น
@@ -93,6 +101,34 @@ export class GameNet {
     for (const u of this.unsubscribe) u();
     for (const c of this.conns) c.ws.close(1001, "server shutting down");
     await new Promise<void>((resolve) => (this.wss ? this.wss.close(() => resolve()) : resolve()));
+  }
+
+  /** ประกาศถึงทุกคนที่ต่ออยู่ (ไม่มี kingdomId = ทุกคนเห็น) เช่น จบซีซั่น */
+  announce(type: string, payload: any): void {
+    if (type === EVENTS.SEASON) this.seasonEnding = payload?.phase === "ending" ? payload : null;
+    this.sendEvent(type, payload);
+  }
+
+  /**
+   * จบซีซั่น (§21): runtime สร้างโลกใหม่แล้ว → ผูกเจ้าของ/โหมด AI ใหม่ แล้วตัดทุกการเชื่อมต่อด้วย CLOSE_SEASON
+   * client ต่อใหม่ทันทีและได้ welcome ของโลกใหม่ (สมาชิก/เมืองที่จองไว้คงเดิม)
+   */
+  resetForNewSeason(lastSeason: SeasonResult | null = null): void {
+    this.seasonEnding = null;
+    if (lastSeason) this.lastSeason = lastSeason;
+    this.lastSections = {};
+    this.lastMeta = "";
+    this.pendingLogs = { eventLogs: [], aiLogs: [], aiChatLogs: [], kingdomLogs: [] };
+    this.resetTileSigs();
+    this.syncOwnership();
+    this.refreshAiModes();
+    for (const c of [...this.conns]) {
+      try {
+        c.ws.close(CLOSE_SEASON, "season");
+      } catch {
+        /* ปิดไปแล้ว */
+      }
+    }
   }
 
   get onlineCount(): number {
@@ -171,9 +207,11 @@ export class GameNet {
     this.send(conn, {
       t: "welcome",
       you: { userId: ticket.userId, name: ticket.name, kingdomId: conn.member?.kingdomId ?? null, role: conn.member?.role ?? null, aiWhenOffline: conn.member?.aiWhenOffline ?? true },
-      world: { id: this.runtime.row.id, name: this.runtime.row.name, timeScale: this.runtime.row.timeScale },
+      world: { id: this.runtime.row.id, name: this.runtime.row.name, timeScale: this.runtime.row.timeScale, season: this.runtime.row.season },
       freeKingdoms: this.freeKingdoms(),
       snapshot: this.runtime.snapshotData(),
+      seasonEnding: this.seasonEnding,
+      lastSeason: this.lastSeason,
     });
   }
 
@@ -270,6 +308,19 @@ export class GameNet {
     applyAiMode(k, !online && member.aiWhenOffline ? "auto" : chosen);
   }
 
+  /**
+   * ตั้งโหมด AI ของทุกเมืองให้ตรงกับสมาชิกตอนนี้ — เรียกตอนเปิด server และตอนขึ้นซีซั่นใหม่
+   * snapshot อาจค้างโหมด advisor ไว้ (เจ้าของออนไลน์อยู่ตอนเซฟล่าสุด / บัญชีเจ้าของถูกลบ) → เมืองไม่มีใครเล่น
+   * เมืองที่ไม่มีเจ้าของ = AI เล่นเองเสมอ | มีเจ้าของ = ตาม updateAiSteward (ตอนเปิด server ยังไม่มีใครต่อ = ออฟไลน์)
+   */
+  private refreshAiModes(): void {
+    const owned = new Set([...this.members.values()].map((m) => m.kingdomId));
+    for (const [id, k] of Object.entries<any>(this.runtime.state.kingdoms)) {
+      if (!owned.has(id) && k?.ai && k.ai.mode !== "auto") applyAiMode(k, "auto");
+    }
+    for (const m of this.members.values()) this.updateAiSteward(m.userId);
+  }
+
   private resetTileSigs(): void {
     this.tileSigs = [];
     const grid = this.runtime.world.grid;
@@ -312,6 +363,10 @@ export class GameNet {
     const sections: Record<string, unknown> = {
       kingdoms: state.kingdoms,
       relations: state.relations,
+      // §21 สงคราม / สัญญา / ผู้ชนะ (ผู้ช้วย6, ผู้ช่วย2)
+      wars: state.wars ?? [],
+      pacts: state.pacts ?? [],
+      victory: state.victory ?? null,
       agents: world.agents.map((a) => pick(a, AGENT_FIELDS)),
       monsters: world.monsters,
       drops: world.drops,

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "image": "atlas.png?v=15273a41f5",
+  "image": "atlas.png?v=67e01afd1e",
   "scale": 0.5,
   "pixel": true,
   "edgeOrder": [
@@ -18,7 +18,7 @@
   ],
   "frames": {
     "tile.desert.v1": {
-      "x": 570,
+      "x": 854,
       "y": 50,
       "w": 32,
       "h": 20,
@@ -27,7 +27,7 @@
       "door": null
     },
     "tile.desert.v2": {
-      "x": 606,
+      "x": 890,
       "y": 50,
       "w": 32,
       "h": 20,
@@ -36,7 +36,7 @@
       "door": null
     },
     "tile.desert.v3": {
-      "x": 642,
+      "x": 926,
       "y": 50,
       "w": 32,
       "h": 20,
@@ -45,7 +45,7 @@
       "door": null
     },
     "tile.oasis.v1": {
-      "x": 678,
+      "x": 962,
       "y": 50,
       "w": 32,
       "h": 20,
@@ -54,8 +54,8 @@
       "door": null
     },
     "tile.oasis.v2": {
-      "x": 714,
-      "y": 50,
+      "x": 2,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -63,8 +63,8 @@
       "door": null
     },
     "tile.oasis.v3": {
-      "x": 750,
-      "y": 50,
+      "x": 38,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -72,8 +72,8 @@
       "door": null
     },
     "tile.savanna.v1": {
-      "x": 786,
-      "y": 50,
+      "x": 74,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -81,8 +81,8 @@
       "door": null
     },
     "tile.savanna.v2": {
-      "x": 822,
-      "y": 50,
+      "x": 110,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -90,8 +90,8 @@
       "door": null
     },
     "tile.savanna.v3": {
-      "x": 858,
-      "y": 50,
+      "x": 146,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -99,8 +99,8 @@
       "door": null
     },
     "tile.jungle.v1": {
-      "x": 894,
-      "y": 50,
+      "x": 182,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -108,8 +108,8 @@
       "door": null
     },
     "tile.jungle.v2": {
-      "x": 930,
-      "y": 50,
+      "x": 218,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -117,8 +117,8 @@
       "door": null
     },
     "tile.jungle.v3": {
-      "x": 966,
-      "y": 50,
+      "x": 254,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -126,8 +126,8 @@
       "door": null
     },
     "tile.canyon.v1": {
-      "x": 2,
-      "y": 81,
+      "x": 290,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -135,8 +135,8 @@
       "door": null
     },
     "tile.canyon.v2": {
-      "x": 38,
-      "y": 81,
+      "x": 326,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -144,8 +144,8 @@
       "door": null
     },
     "tile.canyon.v3": {
-      "x": 74,
-      "y": 81,
+      "x": 362,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -153,8 +153,8 @@
       "door": null
     },
     "tile.highland.v1": {
-      "x": 110,
-      "y": 81,
+      "x": 398,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -162,8 +162,8 @@
       "door": null
     },
     "tile.highland.v2": {
-      "x": 146,
-      "y": 81,
+      "x": 434,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -171,8 +171,8 @@
       "door": null
     },
     "tile.highland.v3": {
-      "x": 182,
-      "y": 81,
+      "x": 470,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -180,8 +180,8 @@
       "door": null
     },
     "tile.saltflat.v1": {
-      "x": 218,
-      "y": 81,
+      "x": 506,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -189,8 +189,8 @@
       "door": null
     },
     "tile.saltflat.v2": {
-      "x": 254,
-      "y": 81,
+      "x": 542,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -198,8 +198,8 @@
       "door": null
     },
     "tile.saltflat.v3": {
-      "x": 290,
-      "y": 81,
+      "x": 578,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -207,8 +207,8 @@
       "door": null
     },
     "tile.plaza.v1": {
-      "x": 326,
-      "y": 81,
+      "x": 614,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -216,8 +216,8 @@
       "door": null
     },
     "tile.plaza.v2": {
-      "x": 362,
-      "y": 81,
+      "x": 650,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -225,8 +225,8 @@
       "door": null
     },
     "tile.plaza.v3": {
-      "x": 398,
-      "y": 81,
+      "x": 686,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -234,8 +234,8 @@
       "door": null
     },
     "tile.water.f1": {
-      "x": 434,
-      "y": 81,
+      "x": 722,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -243,8 +243,8 @@
       "door": null
     },
     "tile.water.f2": {
-      "x": 470,
-      "y": 81,
+      "x": 758,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -252,8 +252,8 @@
       "door": null
     },
     "tile.water.f3": {
-      "x": 506,
-      "y": 81,
+      "x": 794,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -261,8 +261,8 @@
       "door": null
     },
     "tile.desert.v1.winter": {
-      "x": 542,
-      "y": 81,
+      "x": 830,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -270,8 +270,8 @@
       "door": null
     },
     "tile.desert.v2.winter": {
-      "x": 578,
-      "y": 81,
+      "x": 866,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -279,8 +279,8 @@
       "door": null
     },
     "tile.oasis.v1.winter": {
-      "x": 614,
-      "y": 81,
+      "x": 902,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -288,8 +288,8 @@
       "door": null
     },
     "tile.oasis.v2.winter": {
-      "x": 650,
-      "y": 81,
+      "x": 938,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -297,8 +297,8 @@
       "door": null
     },
     "tile.savanna.v1.winter": {
-      "x": 686,
-      "y": 81,
+      "x": 974,
+      "y": 82,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -306,8 +306,8 @@
       "door": null
     },
     "tile.savanna.v2.winter": {
-      "x": 722,
-      "y": 81,
+      "x": 2,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -315,8 +315,8 @@
       "door": null
     },
     "tile.jungle.v1.winter": {
-      "x": 758,
-      "y": 81,
+      "x": 38,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -324,8 +324,8 @@
       "door": null
     },
     "tile.jungle.v2.winter": {
-      "x": 794,
-      "y": 81,
+      "x": 74,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -333,8 +333,8 @@
       "door": null
     },
     "tile.canyon.v1.winter": {
-      "x": 830,
-      "y": 81,
+      "x": 110,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -342,8 +342,8 @@
       "door": null
     },
     "tile.canyon.v2.winter": {
-      "x": 866,
-      "y": 81,
+      "x": 146,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -351,8 +351,8 @@
       "door": null
     },
     "tile.saltflat.v1.winter": {
-      "x": 902,
-      "y": 81,
+      "x": 182,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -360,8 +360,8 @@
       "door": null
     },
     "tile.saltflat.v2.winter": {
-      "x": 938,
-      "y": 81,
+      "x": 218,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -369,8 +369,8 @@
       "door": null
     },
     "tile.highland.v1.winter": {
-      "x": 974,
-      "y": 81,
+      "x": 254,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -378,8 +378,8 @@
       "door": null
     },
     "tile.highland.v2.winter": {
-      "x": 2,
-      "y": 105,
+      "x": 290,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -387,8 +387,8 @@
       "door": null
     },
     "tile.plaza.v1.winter": {
-      "x": 38,
-      "y": 105,
+      "x": 326,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -396,8 +396,8 @@
       "door": null
     },
     "tile.plaza.v2.winter": {
-      "x": 74,
-      "y": 105,
+      "x": 362,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -405,8 +405,8 @@
       "door": null
     },
     "tile.water.f1.winter": {
-      "x": 110,
-      "y": 105,
+      "x": 398,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -454,7 +454,7 @@
       "ay": 30
     },
     "building.house.L1": {
-      "x": 2,
+      "x": 21,
       "y": 50,
       "w": 32,
       "h": 27,
@@ -462,7 +462,7 @@
       "ay": 16
     },
     "building.house.L2": {
-      "x": 785,
+      "x": 820,
       "y": 2,
       "w": 32,
       "h": 29,
@@ -486,7 +486,7 @@
       "ay": 33
     },
     "building.farm": {
-      "x": 207,
+      "x": 429,
       "y": 50,
       "w": 32,
       "h": 22,
@@ -494,7 +494,7 @@
       "ay": 12
     },
     "building.fishing_dock": {
-      "x": 890,
+      "x": 925,
       "y": 2,
       "w": 32,
       "h": 28,
@@ -590,7 +590,7 @@
       "ay": 28
     },
     "resource.date_palm": {
-      "x": 758,
+      "x": 793,
       "y": 2,
       "w": 23,
       "h": 30,
@@ -598,7 +598,7 @@
       "ay": 29
     },
     "resource.jungle_tree": {
-      "x": 958,
+      "x": 993,
       "y": 2,
       "w": 23,
       "h": 28,
@@ -606,7 +606,7 @@
       "ay": 27
     },
     "resource.acacia": {
-      "x": 243,
+      "x": 465,
       "y": 50,
       "w": 30,
       "h": 22,
@@ -614,7 +614,7 @@
       "ay": 22
     },
     "resource.olive": {
-      "x": 337,
+      "x": 559,
       "y": 50,
       "w": 21,
       "h": 22,
@@ -622,15 +622,15 @@
       "ay": 21
     },
     "resource.pine": {
-      "x": 985,
-      "y": 2,
+      "x": 2,
+      "y": 50,
       "w": 15,
       "h": 28,
       "ax": 8,
       "ay": 27
     },
     "resource.cactus": {
-      "x": 400,
+      "x": 622,
       "y": 50,
       "w": 14,
       "h": 22,
@@ -638,112 +638,112 @@
       "ay": 21
     },
     "resource.berry": {
-      "x": 547,
-      "y": 273,
+      "x": 65,
+      "y": 298,
       "w": 14,
       "h": 11,
       "ax": 6,
       "ay": 11
     },
     "resource.herb": {
-      "x": 439,
-      "y": 273,
+      "x": 854,
+      "y": 274,
       "w": 14,
       "h": 13,
       "ax": 7,
       "ay": 13
     },
     "resource.stone": {
-      "x": 565,
-      "y": 273,
+      "x": 83,
+      "y": 298,
       "w": 14,
       "h": 11,
       "ax": 8,
       "ay": 11
     },
     "resource.gold_ore": {
-      "x": 493,
-      "y": 273,
+      "x": 2,
+      "y": 298,
       "w": 14,
       "h": 12,
       "ax": 8,
       "ay": 12
     },
     "resource.salt_crystal": {
-      "x": 457,
-      "y": 273,
+      "x": 872,
+      "y": 274,
       "w": 14,
       "h": 13,
       "ax": 7,
       "ay": 13
     },
     "deco.reeds": {
-      "x": 219,
-      "y": 273,
+      "x": 606,
+      "y": 274,
       "w": 14,
       "h": 15,
       "ax": 6,
       "ay": 15
     },
     "deco.bones": {
-      "x": 511,
-      "y": 273,
+      "x": 20,
+      "y": 298,
       "w": 14,
       "h": 12,
       "ax": 4,
       "ay": 12
     },
     "drop.small": {
-      "x": 165,
-      "y": 273,
+      "x": 552,
+      "y": 274,
       "w": 14,
       "h": 16,
       "ax": 6,
       "ay": 15
     },
     "drop.medium": {
-      "x": 475,
-      "y": 273,
+      "x": 890,
+      "y": 274,
       "w": 14,
       "h": 13,
       "ax": 7,
       "ay": 13
     },
     "drop.rare": {
-      "x": 529,
-      "y": 273,
+      "x": 38,
+      "y": 298,
       "w": 14,
       "h": 12,
       "ax": 7,
       "ay": 12
     },
     "resource.fish_spot.f0": {
-      "x": 661,
-      "y": 273,
+      "x": 239,
+      "y": 298,
       "w": 20,
       "h": 7,
       "ax": 10,
       "ay": 4
     },
     "resource.fish_spot.f1": {
-      "x": 59,
-      "y": 273,
+      "x": 409,
+      "y": 274,
       "w": 20,
       "h": 18,
       "ax": 10,
       "ay": 14
     },
     "resource.fish_spot.f2": {
-      "x": 583,
-      "y": 273,
+      "x": 101,
+      "y": 298,
       "w": 14,
       "h": 10,
       "ax": 7,
       "ay": 8
     },
     "resource.fish_spot.f3": {
-      "x": 685,
-      "y": 273,
+      "x": 263,
+      "y": 298,
       "w": 20,
       "h": 7,
       "ax": 9,
@@ -759,7 +759,7 @@
       "door": null
     },
     "terrain.mountain.canyon.low": {
-      "x": 74,
+      "x": 134,
       "y": 50,
       "w": 32,
       "h": 25,
@@ -768,7 +768,7 @@
       "door": null
     },
     "terrain.mountain.canyon.fall": {
-      "x": 821,
+      "x": 856,
       "y": 2,
       "w": 32,
       "h": 29,
@@ -786,7 +786,7 @@
       "door": null
     },
     "terrain.mountain.highland.low": {
-      "x": 38,
+      "x": 87,
       "y": 50,
       "w": 32,
       "h": 26,
@@ -795,8 +795,8 @@
       "door": null
     },
     "terrain.mountain.highland.ridge": {
-      "x": 146,
-      "y": 105,
+      "x": 434,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -804,79 +804,79 @@
       "door": null
     },
     "monster.slime_blue.f1": {
-      "x": 601,
-      "y": 273,
+      "x": 119,
+      "y": 298,
       "w": 14,
       "h": 10,
       "ax": 7,
       "ay": 9
     },
     "monster.slime_blue.f2": {
-      "x": 642,
-      "y": 273,
+      "x": 220,
+      "y": 298,
       "w": 15,
       "h": 8,
       "ax": 8,
       "ay": 8
     },
     "monster.slime_blue.attack": {
-      "x": 619,
-      "y": 273,
+      "x": 137,
+      "y": 298,
       "w": 19,
       "h": 9,
       "ax": 7,
       "ay": 9
     },
     "monster.mushroom.f1": {
-      "x": 183,
-      "y": 273,
+      "x": 570,
+      "y": 274,
       "w": 14,
       "h": 16,
       "ax": 7,
       "ay": 15
     },
     "monster.mushroom.f2": {
-      "x": 201,
-      "y": 273,
+      "x": 588,
+      "y": 274,
       "w": 14,
       "h": 16,
       "ax": 7,
       "ay": 15
     },
     "monster.mushroom.attack": {
-      "x": 141,
-      "y": 273,
+      "x": 528,
+      "y": 274,
       "w": 20,
       "h": 16,
       "ax": 7,
       "ay": 15
     },
     "monster.cloud_puff.f1": {
-      "x": 83,
-      "y": 273,
+      "x": 433,
+      "y": 274,
       "w": 16,
       "h": 18,
       "ax": 7,
       "ay": 18
     },
     "monster.cloud_puff.f2": {
-      "x": 830,
-      "y": 249,
+      "x": 165,
+      "y": 274,
       "w": 18,
       "h": 19,
       "ax": 7,
       "ay": 18
     },
     "monster.cloud_puff.attack": {
-      "x": 31,
-      "y": 273,
+      "x": 381,
+      "y": 274,
       "w": 24,
       "h": 18,
       "ax": 12,
       "ay": 17
     },
     "monster.baby_drake.f1": {
-      "x": 146,
+      "x": 368,
       "y": 50,
       "w": 24,
       "h": 23,
@@ -884,7 +884,7 @@
       "ay": 22
     },
     "monster.baby_drake.f2": {
-      "x": 310,
+      "x": 532,
       "y": 50,
       "w": 23,
       "h": 22,
@@ -892,7 +892,7 @@
       "ay": 21
     },
     "monster.baby_drake.attack": {
-      "x": 277,
+      "x": 499,
       "y": 50,
       "w": 29,
       "h": 22,
@@ -900,7 +900,7 @@
       "ay": 22
     },
     "monster.slime_fire.f1": {
-      "x": 926,
+      "x": 961,
       "y": 2,
       "w": 28,
       "h": 28,
@@ -908,7 +908,7 @@
       "ay": 27
     },
     "monster.slime_fire.f2": {
-      "x": 857,
+      "x": 892,
       "y": 2,
       "w": 29,
       "h": 29,
@@ -924,31 +924,31 @@
       "ay": 30
     },
     "char.villager.m1.front.idle": {
-      "x": 512,
-      "y": 249,
+      "x": 813,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.m1.front.walkA": {
-      "x": 971,
-      "y": 225,
+      "x": 258,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.villager.m1.front.walkB": {
-      "x": 526,
-      "y": 249,
+      "x": 827,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 4,
       "ay": 20
     },
     "char.villager.m1.front.workA": {
-      "x": 110,
+      "x": 320,
       "y": 50,
       "w": 14,
       "h": 24,
@@ -956,31 +956,31 @@
       "ay": 23
     },
     "char.villager.m1.back.idle": {
-      "x": 778,
-      "y": 249,
+      "x": 58,
+      "y": 274,
       "w": 9,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.m1.back.walkA": {
-      "x": 986,
-      "y": 225,
+      "x": 273,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.m1.back.walkB": {
-      "x": 1001,
-      "y": 225,
+      "x": 288,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.m1.back.workA": {
-      "x": 128,
+      "x": 338,
       "y": 50,
       "w": 14,
       "h": 24,
@@ -988,31 +988,31 @@
       "ay": 23
     },
     "char.villager.m2.front.idle": {
-      "x": 927,
-      "y": 201,
+      "x": 200,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.villager.m2.front.walkA": {
-      "x": 944,
-      "y": 201,
+      "x": 217,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.m2.front.walkB": {
-      "x": 961,
-      "y": 201,
+      "x": 234,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.m2.front.workA": {
-      "x": 484,
+      "x": 720,
       "y": 50,
       "w": 19,
       "h": 21,
@@ -1020,31 +1020,31 @@
       "ay": 21
     },
     "char.villager.m2.back.idle": {
-      "x": 978,
-      "y": 201,
+      "x": 251,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.villager.m2.back.walkA": {
-      "x": 995,
-      "y": 201,
+      "x": 268,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.m2.back.walkB": {
-      "x": 2,
-      "y": 225,
+      "x": 285,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.villager.m2.back.workA": {
-      "x": 507,
+      "x": 743,
       "y": 50,
       "w": 19,
       "h": 21,
@@ -1052,63 +1052,63 @@
       "ay": 20
     },
     "char.villager.f1.front.idle": {
-      "x": 2,
-      "y": 249,
+      "x": 303,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f1.front.walkA": {
-      "x": 427,
-      "y": 225,
+      "x": 710,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.f1.front.walkB": {
-      "x": 17,
-      "y": 249,
+      "x": 318,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f1.front.workA": {
-      "x": 580,
-      "y": 201,
+      "x": 868,
+      "y": 202,
       "w": 16,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.villager.f1.back.idle": {
-      "x": 540,
-      "y": 249,
+      "x": 841,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f1.back.walkA": {
-      "x": 554,
-      "y": 249,
+      "x": 855,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f1.back.walkB": {
-      "x": 32,
-      "y": 249,
+      "x": 333,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.f1.back.workA": {
-      "x": 530,
+      "x": 766,
       "y": 50,
       "w": 16,
       "h": 21,
@@ -1116,95 +1116,95 @@
       "ay": 20
     },
     "char.villager.f2.front.idle": {
-      "x": 568,
-      "y": 249,
+      "x": 869,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f2.front.walkA": {
-      "x": 47,
-      "y": 249,
+      "x": 348,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f2.front.walkB": {
-      "x": 582,
-      "y": 249,
+      "x": 883,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.f2.front.workA": {
-      "x": 852,
-      "y": 249,
+      "x": 187,
+      "y": 274,
       "w": 15,
       "h": 19,
       "ax": 7,
       "ay": 18
     },
     "char.villager.f2.back.idle": {
-      "x": 791,
-      "y": 249,
+      "x": 71,
+      "y": 274,
       "w": 9,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.villager.f2.back.walkA": {
-      "x": 62,
-      "y": 249,
+      "x": 363,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.villager.f2.back.walkB": {
-      "x": 596,
-      "y": 249,
+      "x": 897,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.villager.f2.back.workA": {
-      "x": 871,
-      "y": 249,
+      "x": 206,
+      "y": 274,
       "w": 14,
       "h": 19,
       "ax": 6,
       "ay": 18
     },
     "char.fisherman.m.front.idle": {
-      "x": 77,
-      "y": 249,
+      "x": 378,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.fisherman.m.front.walkA": {
-      "x": 443,
-      "y": 225,
+      "x": 726,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.fisherman.m.front.walkB": {
-      "x": 92,
-      "y": 249,
+      "x": 393,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.fisherman.m.front.workA": {
-      "x": 550,
+      "x": 786,
       "y": 50,
       "w": 16,
       "h": 21,
@@ -1212,127 +1212,127 @@
       "ay": 20
     },
     "char.fisherman.m.back.idle": {
-      "x": 107,
-      "y": 249,
+      "x": 408,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.fisherman.m.back.walkA": {
-      "x": 459,
-      "y": 225,
+      "x": 742,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.fisherman.m.back.walkB": {
-      "x": 475,
-      "y": 225,
+      "x": 758,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.fisherman.m.back.workA": {
-      "x": 600,
-      "y": 201,
+      "x": 888,
+      "y": 202,
       "w": 15,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.fisherman.f.front.idle": {
-      "x": 19,
-      "y": 225,
+      "x": 302,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.fisherman.f.front.walkA": {
-      "x": 36,
-      "y": 225,
+      "x": 319,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.fisherman.f.front.walkB": {
-      "x": 53,
-      "y": 225,
+      "x": 336,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.fisherman.f.front.workA": {
-      "x": 470,
-      "y": 201,
+      "x": 758,
+      "y": 202,
       "w": 19,
       "h": 20,
       "ax": 10,
       "ay": 20
     },
     "char.fisherman.f.back.idle": {
-      "x": 491,
-      "y": 225,
+      "x": 774,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.fisherman.f.back.walkA": {
-      "x": 507,
-      "y": 225,
+      "x": 790,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.fisherman.f.back.walkB": {
-      "x": 523,
-      "y": 225,
+      "x": 806,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.fisherman.f.back.workA": {
-      "x": 493,
-      "y": 201,
+      "x": 781,
+      "y": 202,
       "w": 19,
       "h": 20,
       "ax": 9,
       "ay": 19
     },
     "char.herbalist.m.front.idle": {
-      "x": 70,
-      "y": 225,
+      "x": 353,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.herbalist.m.front.walkA": {
-      "x": 657,
-      "y": 201,
+      "x": 945,
+      "y": 202,
       "w": 14,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.herbalist.m.front.walkB": {
-      "x": 87,
-      "y": 225,
+      "x": 370,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.herbalist.m.front.workA": {
-      "x": 362,
+      "x": 584,
       "y": 50,
       "w": 15,
       "h": 22,
@@ -1340,31 +1340,31 @@
       "ay": 21
     },
     "char.herbalist.m.back.idle": {
-      "x": 104,
-      "y": 225,
+      "x": 387,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.herbalist.m.back.walkA": {
-      "x": 675,
-      "y": 201,
+      "x": 963,
+      "y": 202,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.herbalist.m.back.walkB": {
-      "x": 693,
-      "y": 201,
+      "x": 981,
+      "y": 202,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.herbalist.m.back.workA": {
-      "x": 381,
+      "x": 603,
       "y": 50,
       "w": 15,
       "h": 22,
@@ -1372,159 +1372,159 @@
       "ay": 21
     },
     "char.herbalist.f.front.idle": {
-      "x": 122,
-      "y": 249,
+      "x": 423,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.herbalist.f.front.walkA": {
-      "x": 539,
-      "y": 225,
+      "x": 822,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.herbalist.f.front.walkB": {
-      "x": 555,
-      "y": 225,
+      "x": 838,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.herbalist.f.front.workA": {
-      "x": 619,
-      "y": 201,
+      "x": 907,
+      "y": 202,
       "w": 15,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.herbalist.f.back.idle": {
-      "x": 137,
-      "y": 249,
+      "x": 438,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.herbalist.f.back.walkA": {
-      "x": 571,
-      "y": 225,
+      "x": 854,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.herbalist.f.back.walkB": {
-      "x": 587,
-      "y": 225,
+      "x": 870,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.herbalist.f.back.workA": {
-      "x": 711,
-      "y": 201,
+      "x": 999,
+      "y": 202,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.chef.m.front.idle": {
-      "x": 610,
-      "y": 249,
+      "x": 911,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.chef.m.front.walkA": {
-      "x": 957,
-      "y": 249,
+      "x": 292,
+      "y": 274,
       "w": 11,
       "h": 19,
       "ax": 5,
       "ay": 18
     },
     "char.chef.m.front.walkB": {
-      "x": 972,
-      "y": 249,
+      "x": 307,
+      "y": 274,
       "w": 11,
       "h": 19,
       "ax": 6,
       "ay": 18
     },
     "char.chef.m.front.workA": {
-      "x": 729,
-      "y": 201,
+      "x": 2,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.chef.m.back.idle": {
-      "x": 624,
-      "y": 249,
+      "x": 925,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.chef.m.back.walkA": {
-      "x": 152,
-      "y": 249,
+      "x": 453,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.chef.m.back.walkB": {
-      "x": 167,
-      "y": 249,
+      "x": 468,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.chef.m.back.workA": {
-      "x": 538,
-      "y": 201,
+      "x": 826,
+      "y": 202,
       "w": 17,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.chef.f.front.idle": {
-      "x": 121,
-      "y": 225,
+      "x": 404,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.chef.f.front.walkA": {
-      "x": 138,
-      "y": 225,
+      "x": 421,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.chef.f.front.walkB": {
-      "x": 155,
-      "y": 225,
+      "x": 438,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.chef.f.front.workA": {
-      "x": 191,
+      "x": 413,
       "y": 50,
       "w": 12,
       "h": 23,
@@ -1532,31 +1532,31 @@
       "ay": 22
     },
     "char.chef.f.back.idle": {
-      "x": 172,
-      "y": 225,
+      "x": 455,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.chef.f.back.walkA": {
-      "x": 17,
-      "y": 273,
+      "x": 367,
+      "y": 274,
       "w": 10,
       "h": 19,
       "ax": 5,
       "ay": 18
     },
     "char.chef.f.back.walkB": {
-      "x": 907,
-      "y": 249,
+      "x": 242,
+      "y": 274,
       "w": 13,
       "h": 19,
       "ax": 5,
       "ay": 19
     },
     "char.chef.f.back.workA": {
-      "x": 174,
+      "x": 396,
       "y": 50,
       "w": 13,
       "h": 23,
@@ -1564,351 +1564,351 @@
       "ay": 22
     },
     "char.builder_eng.m.front.idle": {
-      "x": 603,
-      "y": 225,
+      "x": 886,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.builder_eng.m.front.walkA": {
-      "x": 189,
-      "y": 225,
+      "x": 472,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.builder_eng.m.front.walkB": {
-      "x": 206,
-      "y": 225,
+      "x": 489,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.m.front.workA": {
-      "x": 103,
-      "y": 273,
+      "x": 453,
+      "y": 274,
       "w": 15,
       "h": 18,
       "ax": 7,
       "ay": 17
     },
     "char.builder_eng.m.back.idle": {
-      "x": 619,
-      "y": 225,
+      "x": 902,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.m.back.walkA": {
-      "x": 635,
-      "y": 225,
+      "x": 918,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.builder_eng.m.back.walkB": {
-      "x": 223,
-      "y": 225,
+      "x": 506,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.builder_eng.m.back.workA": {
-      "x": 122,
-      "y": 273,
+      "x": 472,
+      "y": 274,
       "w": 15,
       "h": 18,
       "ax": 8,
       "ay": 17
     },
     "char.builder_eng.f.front.idle": {
-      "x": 182,
-      "y": 249,
+      "x": 483,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.builder_eng.f.front.walkA": {
-      "x": 197,
-      "y": 249,
+      "x": 498,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.builder_eng.f.front.walkB": {
-      "x": 638,
-      "y": 249,
+      "x": 939,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.f.front.workA": {
-      "x": 747,
-      "y": 201,
+      "x": 20,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.builder_eng.f.back.idle": {
-      "x": 212,
-      "y": 249,
+      "x": 513,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.f.back.walkA": {
-      "x": 227,
-      "y": 249,
+      "x": 528,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.f.back.walkB": {
-      "x": 652,
-      "y": 249,
+      "x": 953,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.builder_eng.f.back.workA": {
-      "x": 240,
-      "y": 225,
+      "x": 523,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.doctor.m.front.idle": {
-      "x": 804,
-      "y": 249,
+      "x": 84,
+      "y": 274,
       "w": 9,
       "h": 20,
       "ax": 4,
       "ay": 19
     },
     "char.doctor.m.front.walkA": {
-      "x": 242,
-      "y": 249,
+      "x": 543,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.doctor.m.front.walkB": {
-      "x": 666,
-      "y": 249,
+      "x": 967,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.m.front.workA": {
-      "x": 257,
-      "y": 249,
+      "x": 558,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.doctor.m.back.idle": {
-      "x": 817,
-      "y": 249,
+      "x": 97,
+      "y": 274,
       "w": 9,
       "h": 20,
       "ax": 4,
       "ay": 19
     },
     "char.doctor.m.back.walkA": {
-      "x": 272,
-      "y": 249,
+      "x": 573,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.m.back.walkB": {
-      "x": 651,
-      "y": 225,
+      "x": 934,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.doctor.m.back.workA": {
-      "x": 287,
-      "y": 249,
+      "x": 588,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.f.front.idle": {
-      "x": 680,
-      "y": 249,
+      "x": 981,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.f.front.walkA": {
-      "x": 667,
-      "y": 225,
+      "x": 950,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.doctor.f.front.walkB": {
-      "x": 302,
-      "y": 249,
+      "x": 603,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.doctor.f.front.workA": {
-      "x": 317,
-      "y": 249,
+      "x": 618,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.doctor.f.back.idle": {
-      "x": 694,
-      "y": 249,
+      "x": 995,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.f.back.walkA": {
-      "x": 683,
-      "y": 225,
+      "x": 966,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.f.back.walkB": {
-      "x": 708,
-      "y": 249,
+      "x": 1009,
+      "y": 250,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.doctor.f.back.workA": {
-      "x": 699,
-      "y": 225,
+      "x": 982,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.police.m.front.idle": {
-      "x": 332,
-      "y": 249,
+      "x": 633,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.police.m.front.walkA": {
-      "x": 715,
-      "y": 225,
+      "x": 998,
+      "y": 226,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.police.m.front.walkB": {
-      "x": 731,
-      "y": 225,
+      "x": 2,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.police.m.front.workA": {
-      "x": 765,
-      "y": 201,
+      "x": 38,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.police.m.back.idle": {
-      "x": 347,
-      "y": 249,
+      "x": 648,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.police.m.back.walkA": {
-      "x": 362,
-      "y": 249,
+      "x": 663,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.police.m.back.walkB": {
-      "x": 747,
-      "y": 225,
+      "x": 18,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.police.m.back.workA": {
-      "x": 638,
-      "y": 201,
+      "x": 926,
+      "y": 202,
       "w": 15,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.police.f.front.idle": {
-      "x": 763,
-      "y": 225,
+      "x": 34,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.police.f.front.walkA": {
-      "x": 779,
-      "y": 225,
+      "x": 50,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.police.f.front.walkB": {
-      "x": 257,
-      "y": 225,
+      "x": 540,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.police.f.front.workA": {
-      "x": 418,
+      "x": 640,
       "y": 50,
       "w": 13,
       "h": 22,
@@ -1916,31 +1916,31 @@
       "ay": 21
     },
     "char.police.f.back.idle": {
-      "x": 377,
-      "y": 249,
+      "x": 678,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.police.f.back.walkA": {
-      "x": 392,
-      "y": 249,
+      "x": 693,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.police.f.back.walkB": {
-      "x": 795,
-      "y": 225,
+      "x": 66,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.police.f.back.workA": {
-      "x": 435,
+      "x": 657,
       "y": 50,
       "w": 13,
       "h": 22,
@@ -1948,287 +1948,287 @@
       "ay": 21
     },
     "char.barista.m.front.idle": {
-      "x": 274,
-      "y": 225,
+      "x": 557,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 20
     },
     "char.barista.m.front.walkA": {
-      "x": 924,
-      "y": 249,
+      "x": 259,
+      "y": 274,
       "w": 13,
       "h": 19,
       "ax": 7,
       "ay": 18
     },
     "char.barista.m.front.walkB": {
-      "x": 941,
-      "y": 249,
+      "x": 276,
+      "y": 274,
       "w": 12,
       "h": 19,
       "ax": 7,
       "ay": 18
     },
     "char.barista.m.front.workA": {
-      "x": 783,
-      "y": 201,
+      "x": 56,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 8,
       "ay": 20
     },
     "char.barista.m.back.idle": {
-      "x": 291,
-      "y": 225,
+      "x": 574,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.barista.m.back.walkA": {
-      "x": 889,
-      "y": 249,
+      "x": 224,
+      "y": 274,
       "w": 14,
       "h": 19,
       "ax": 6,
       "ay": 18
     },
     "char.barista.m.back.walkB": {
-      "x": 308,
-      "y": 225,
+      "x": 591,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.barista.m.back.workA": {
-      "x": 801,
-      "y": 201,
+      "x": 74,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 7,
       "ay": 20
     },
     "char.barista.f.front.idle": {
-      "x": 325,
-      "y": 225,
+      "x": 608,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.barista.f.front.walkA": {
-      "x": 342,
-      "y": 225,
+      "x": 625,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.barista.f.front.walkB": {
-      "x": 359,
-      "y": 225,
+      "x": 642,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 8,
       "ay": 20
     },
     "char.barista.f.front.workA": {
-      "x": 819,
-      "y": 201,
+      "x": 92,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 8,
       "ay": 19
     },
     "char.barista.f.back.idle": {
-      "x": 837,
-      "y": 201,
+      "x": 110,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.barista.f.back.walkA": {
-      "x": 855,
-      "y": 201,
+      "x": 128,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.barista.f.back.walkB": {
-      "x": 873,
-      "y": 201,
+      "x": 146,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.barista.f.back.workA": {
-      "x": 891,
-      "y": 201,
+      "x": 164,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.office.m.front.idle": {
-      "x": 722,
-      "y": 249,
+      "x": 2,
+      "y": 274,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.office.m.front.walkA": {
-      "x": 987,
-      "y": 249,
+      "x": 322,
+      "y": 274,
       "w": 11,
       "h": 19,
       "ax": 5,
       "ay": 19
     },
     "char.office.m.front.walkB": {
-      "x": 407,
-      "y": 249,
+      "x": 708,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.office.m.front.workA": {
-      "x": 811,
-      "y": 225,
+      "x": 82,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.office.m.back.idle": {
-      "x": 736,
-      "y": 249,
+      "x": 16,
+      "y": 274,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.office.m.back.walkA": {
-      "x": 1002,
-      "y": 249,
+      "x": 337,
+      "y": 274,
       "w": 11,
       "h": 19,
       "ax": 6,
       "ay": 18
     },
     "char.office.m.back.walkB": {
-      "x": 2,
-      "y": 273,
+      "x": 352,
+      "y": 274,
       "w": 11,
       "h": 19,
       "ax": 5,
       "ay": 19
     },
     "char.office.m.back.workA": {
-      "x": 909,
-      "y": 201,
+      "x": 182,
+      "y": 226,
       "w": 14,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.office.f.front.idle": {
-      "x": 422,
-      "y": 249,
+      "x": 723,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.office.f.front.walkA": {
-      "x": 437,
-      "y": 249,
+      "x": 738,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.office.f.front.walkB": {
-      "x": 452,
-      "y": 249,
+      "x": 753,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.office.f.front.workA": {
-      "x": 827,
-      "y": 225,
+      "x": 98,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.office.f.back.idle": {
-      "x": 750,
-      "y": 249,
+      "x": 30,
+      "y": 274,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.office.f.back.walkA": {
-      "x": 843,
-      "y": 225,
+      "x": 114,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.office.f.back.walkB": {
-      "x": 859,
-      "y": 225,
+      "x": 130,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.office.f.back.workA": {
-      "x": 376,
-      "y": 225,
+      "x": 659,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.front.idle": {
-      "x": 764,
-      "y": 249,
+      "x": 44,
+      "y": 274,
       "w": 10,
       "h": 20,
       "ax": 5,
       "ay": 20
     },
     "char.adventurer.m.front.walkA": {
-      "x": 875,
-      "y": 225,
+      "x": 146,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.front.walkB": {
-      "x": 891,
-      "y": 225,
+      "x": 162,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.front.workA": {
-      "x": 452,
+      "x": 674,
       "y": 50,
       "w": 12,
       "h": 22,
@@ -2236,31 +2236,31 @@
       "ay": 21
     },
     "char.adventurer.m.back.idle": {
-      "x": 467,
-      "y": 249,
+      "x": 768,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.back.walkA": {
-      "x": 907,
-      "y": 225,
+      "x": 178,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.back.walkB": {
-      "x": 923,
-      "y": 225,
+      "x": 194,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.m.back.workA": {
-      "x": 468,
+      "x": 690,
       "y": 50,
       "w": 12,
       "h": 22,
@@ -2268,200 +2268,424 @@
       "ay": 22
     },
     "char.adventurer.f.front.idle": {
-      "x": 939,
-      "y": 225,
+      "x": 210,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.f.front.walkA": {
-      "x": 393,
-      "y": 225,
+      "x": 676,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.adventurer.f.front.walkB": {
-      "x": 955,
-      "y": 225,
+      "x": 226,
+      "y": 250,
       "w": 12,
       "h": 20,
       "ax": 6,
       "ay": 20
     },
     "char.adventurer.f.front.workA": {
-      "x": 559,
-      "y": 201,
+      "x": 847,
+      "y": 202,
       "w": 17,
       "h": 20,
       "ax": 9,
       "ay": 19
     },
     "char.adventurer.f.back.idle": {
-      "x": 482,
-      "y": 249,
+      "x": 783,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 6,
       "ay": 19
     },
     "char.adventurer.f.back.walkA": {
-      "x": 410,
-      "y": 225,
+      "x": 693,
+      "y": 226,
       "w": 13,
       "h": 20,
       "ax": 7,
       "ay": 19
     },
     "char.adventurer.f.back.walkB": {
-      "x": 497,
-      "y": 249,
+      "x": 798,
+      "y": 250,
       "w": 11,
       "h": 20,
       "ax": 5,
       "ay": 19
     },
     "char.adventurer.f.back.workA": {
-      "x": 516,
-      "y": 201,
+      "x": 804,
+      "y": 202,
       "w": 18,
       "h": 20,
       "ax": 9,
       "ay": 19
     },
     "char.child.boy.front.idle": {
-      "x": 395,
-      "y": 273,
+      "x": 810,
+      "y": 274,
       "w": 7,
       "h": 14,
       "ax": 3,
       "ay": 13
     },
     "char.child.boy.front.walkA": {
-      "x": 296,
-      "y": 273,
+      "x": 711,
+      "y": 274,
       "w": 9,
       "h": 14,
       "ax": 5,
       "ay": 14
     },
     "char.child.boy.front.walkB": {
-      "x": 335,
-      "y": 273,
+      "x": 750,
+      "y": 274,
       "w": 8,
       "h": 14,
       "ax": 4,
       "ay": 14
     },
     "char.child.boy.front.workA": {
-      "x": 252,
-      "y": 273,
+      "x": 667,
+      "y": 274,
       "w": 12,
       "h": 14,
       "ax": 6,
       "ay": 13
     },
     "char.child.boy.back.idle": {
-      "x": 406,
-      "y": 273,
+      "x": 821,
+      "y": 274,
       "w": 7,
       "h": 14,
       "ax": 4,
       "ay": 13
     },
     "char.child.boy.back.walkA": {
-      "x": 309,
-      "y": 273,
+      "x": 724,
+      "y": 274,
       "w": 9,
       "h": 14,
       "ax": 4,
       "ay": 14
     },
     "char.child.boy.back.walkB": {
-      "x": 322,
-      "y": 273,
+      "x": 737,
+      "y": 274,
       "w": 9,
       "h": 14,
       "ax": 5,
       "ay": 14
     },
     "char.child.boy.back.workA": {
-      "x": 237,
-      "y": 273,
+      "x": 624,
+      "y": 274,
       "w": 11,
       "h": 15,
       "ax": 5,
       "ay": 14
     },
     "char.child.girl.front.idle": {
-      "x": 417,
-      "y": 273,
+      "x": 832,
+      "y": 274,
       "w": 7,
       "h": 14,
       "ax": 4,
       "ay": 13
     },
     "char.child.girl.front.walkA": {
-      "x": 347,
-      "y": 273,
+      "x": 762,
+      "y": 274,
       "w": 8,
       "h": 14,
       "ax": 4,
       "ay": 14
     },
     "char.child.girl.front.walkB": {
-      "x": 428,
-      "y": 273,
+      "x": 843,
+      "y": 274,
       "w": 7,
       "h": 14,
       "ax": 4,
       "ay": 13
     },
     "char.child.girl.front.workA": {
-      "x": 268,
-      "y": 273,
+      "x": 683,
+      "y": 274,
       "w": 10,
       "h": 14,
       "ax": 6,
       "ay": 13
     },
     "char.child.girl.back.idle": {
-      "x": 359,
-      "y": 273,
+      "x": 774,
+      "y": 274,
       "w": 8,
       "h": 14,
       "ax": 4,
       "ay": 13
     },
     "char.child.girl.back.walkA": {
-      "x": 371,
-      "y": 273,
+      "x": 786,
+      "y": 274,
       "w": 8,
       "h": 14,
       "ax": 4,
       "ay": 14
     },
     "char.child.girl.back.walkB": {
-      "x": 383,
-      "y": 273,
+      "x": 798,
+      "y": 274,
       "w": 8,
       "h": 14,
       "ax": 4,
       "ay": 14
     },
     "char.child.girl.back.workA": {
-      "x": 282,
-      "y": 273,
+      "x": 697,
+      "y": 274,
       "w": 10,
       "h": 14,
       "ax": 5,
       "ay": 13
     },
+    "fx.war.flag.f1": {
+      "x": 245,
+      "y": 50,
+      "w": 21,
+      "h": 24,
+      "ax": 3,
+      "ay": 23
+    },
+    "fx.war.flag.f2": {
+      "x": 270,
+      "y": 50,
+      "w": 21,
+      "h": 24,
+      "ax": 3,
+      "ay": 23
+    },
+    "fx.war.flag.f3": {
+      "x": 295,
+      "y": 50,
+      "w": 21,
+      "h": 24,
+      "ax": 3,
+      "ay": 23
+    },
+    "fx.battle.f1": {
+      "x": 806,
+      "y": 50,
+      "w": 44,
+      "h": 20,
+      "ax": 21,
+      "ay": 19
+    },
+    "fx.battle.f2": {
+      "x": 57,
+      "y": 50,
+      "w": 26,
+      "h": 27,
+      "ax": 11,
+      "ay": 26
+    },
+    "fx.battle.f3": {
+      "x": 217,
+      "y": 50,
+      "w": 24,
+      "h": 24,
+      "ax": 11,
+      "ay": 22
+    },
+    "fx.dust.f1": {
+      "x": 639,
+      "y": 274,
+      "w": 24,
+      "h": 14,
+      "ax": 11,
+      "ay": 14
+    },
+    "fx.dust.f2": {
+      "x": 170,
+      "y": 50,
+      "w": 43,
+      "h": 24,
+      "ax": 20,
+      "ay": 24
+    },
+    "fx.dust.f3": {
+      "x": 491,
+      "y": 274,
+      "w": 33,
+      "h": 16,
+      "ax": 16,
+      "ay": 16
+    },
+    "fx.dust.f4": {
+      "x": 287,
+      "y": 298,
+      "w": 33,
+      "h": 6,
+      "ax": 16,
+      "ay": 6
+    },
+    "fx.firework.f1": {
+      "x": 56,
+      "y": 298,
+      "w": 5,
+      "h": 12,
+      "ax": 2,
+      "ay": 3
+    },
+    "fx.firework.f2": {
+      "x": 141,
+      "y": 274,
+      "w": 20,
+      "h": 19,
+      "ax": 11,
+      "ay": 8
+    },
+    "fx.firework.f3": {
+      "x": 758,
+      "y": 2,
+      "w": 31,
+      "h": 30,
+      "ax": 16,
+      "ay": 14
+    },
+    "fx.firework.f4": {
+      "x": 110,
+      "y": 274,
+      "w": 27,
+      "h": 19,
+      "ax": 13,
+      "ay": 8
+    },
+    "fx.firework.f5": {
+      "x": 908,
+      "y": 274,
+      "w": 14,
+      "h": 13,
+      "ax": 6,
+      "ay": 6
+    },
+    "fx.smoke.f1": {
+      "x": 242,
+      "y": 250,
+      "w": 12,
+      "h": 20,
+      "ax": 5,
+      "ay": 19
+    },
+    "fx.smoke.f2": {
+      "x": 706,
+      "y": 50,
+      "w": 10,
+      "h": 22,
+      "ax": 5,
+      "ay": 22
+    },
+    "fx.smoke.f3": {
+      "x": 356,
+      "y": 50,
+      "w": 8,
+      "h": 24,
+      "ax": 4,
+      "ay": 24
+    },
+    "fx.smoke.f4": {
+      "x": 123,
+      "y": 50,
+      "w": 7,
+      "h": 26,
+      "ax": 3,
+      "ay": 26
+    },
+    "icon.war": {
+      "x": 192,
+      "y": 298,
+      "w": 10,
+      "h": 9,
+      "ax": 5,
+      "ay": 9
+    },
+    "icon.alliance": {
+      "x": 160,
+      "y": 298,
+      "w": 13,
+      "h": 9,
+      "ax": 7,
+      "ay": 9
+    },
+    "icon.victory": {
+      "x": 177,
+      "y": 298,
+      "w": 11,
+      "h": 9,
+      "ax": 5,
+      "ay": 9
+    },
+    "icon.pact": {
+      "x": 206,
+      "y": 298,
+      "w": 10,
+      "h": 9,
+      "ax": 5,
+      "ay": 9
+    },
+    "icon.act.shelter": {
+      "x": 926,
+      "y": 274,
+      "w": 13,
+      "h": 13,
+      "ax": 6,
+      "ay": 13
+    },
+    "icon.act.muster": {
+      "x": 943,
+      "y": 274,
+      "w": 13,
+      "h": 13,
+      "ax": 6,
+      "ay": 13
+    },
+    "icon.act.repair": {
+      "x": 960,
+      "y": 274,
+      "w": 13,
+      "h": 13,
+      "ax": 7,
+      "ay": 13
+    },
+    "icon.act.flee": {
+      "x": 977,
+      "y": 274,
+      "w": 13,
+      "h": 13,
+      "ax": 7,
+      "ay": 13
+    },
+    "icon.act.battle": {
+      "x": 994,
+      "y": 274,
+      "w": 13,
+      "h": 13,
+      "ax": 7,
+      "ay": 12
+    },
     "edge.saltflat.1.0": {
-      "x": 182,
-      "y": 105,
+      "x": 470,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2469,8 +2693,8 @@
       "door": null
     },
     "edge.saltflat.1.1": {
-      "x": 218,
-      "y": 105,
+      "x": 506,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2478,8 +2702,8 @@
       "door": null
     },
     "edge.saltflat.2.0": {
-      "x": 254,
-      "y": 105,
+      "x": 542,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2487,8 +2711,8 @@
       "door": null
     },
     "edge.saltflat.2.1": {
-      "x": 290,
-      "y": 105,
+      "x": 578,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2496,8 +2720,8 @@
       "door": null
     },
     "edge.saltflat.4.0": {
-      "x": 326,
-      "y": 105,
+      "x": 614,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2505,8 +2729,8 @@
       "door": null
     },
     "edge.saltflat.4.1": {
-      "x": 362,
-      "y": 105,
+      "x": 650,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2514,8 +2738,8 @@
       "door": null
     },
     "edge.saltflat.8.0": {
-      "x": 398,
-      "y": 105,
+      "x": 686,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2523,8 +2747,8 @@
       "door": null
     },
     "edge.saltflat.8.1": {
-      "x": 434,
-      "y": 105,
+      "x": 722,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2532,8 +2756,8 @@
       "door": null
     },
     "edge.saltflat.1.0.winter": {
-      "x": 470,
-      "y": 105,
+      "x": 758,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2541,8 +2765,8 @@
       "door": null
     },
     "edge.saltflat.1.1.winter": {
-      "x": 506,
-      "y": 105,
+      "x": 794,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2550,8 +2774,8 @@
       "door": null
     },
     "edge.saltflat.2.0.winter": {
-      "x": 542,
-      "y": 105,
+      "x": 830,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2559,8 +2783,8 @@
       "door": null
     },
     "edge.saltflat.2.1.winter": {
-      "x": 578,
-      "y": 105,
+      "x": 866,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2568,8 +2792,8 @@
       "door": null
     },
     "edge.saltflat.4.0.winter": {
-      "x": 614,
-      "y": 105,
+      "x": 902,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2577,8 +2801,8 @@
       "door": null
     },
     "edge.saltflat.4.1.winter": {
-      "x": 650,
-      "y": 105,
+      "x": 938,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2586,8 +2810,8 @@
       "door": null
     },
     "edge.saltflat.8.0.winter": {
-      "x": 686,
-      "y": 105,
+      "x": 974,
+      "y": 106,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2595,8 +2819,8 @@
       "door": null
     },
     "edge.saltflat.8.1.winter": {
-      "x": 722,
-      "y": 105,
+      "x": 2,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2604,8 +2828,8 @@
       "door": null
     },
     "edge.desert.1.0": {
-      "x": 758,
-      "y": 105,
+      "x": 38,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2613,8 +2837,8 @@
       "door": null
     },
     "edge.desert.1.1": {
-      "x": 794,
-      "y": 105,
+      "x": 74,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2622,8 +2846,8 @@
       "door": null
     },
     "edge.desert.2.0": {
-      "x": 830,
-      "y": 105,
+      "x": 110,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2631,8 +2855,8 @@
       "door": null
     },
     "edge.desert.2.1": {
-      "x": 866,
-      "y": 105,
+      "x": 146,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2640,8 +2864,8 @@
       "door": null
     },
     "edge.desert.4.0": {
-      "x": 902,
-      "y": 105,
+      "x": 182,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2649,8 +2873,8 @@
       "door": null
     },
     "edge.desert.4.1": {
-      "x": 938,
-      "y": 105,
+      "x": 218,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2658,8 +2882,8 @@
       "door": null
     },
     "edge.desert.8.0": {
-      "x": 974,
-      "y": 105,
+      "x": 254,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2667,8 +2891,8 @@
       "door": null
     },
     "edge.desert.8.1": {
-      "x": 2,
-      "y": 129,
+      "x": 290,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2676,8 +2900,8 @@
       "door": null
     },
     "edge.desert.1.0.winter": {
-      "x": 38,
-      "y": 129,
+      "x": 326,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2685,8 +2909,8 @@
       "door": null
     },
     "edge.desert.1.1.winter": {
-      "x": 74,
-      "y": 129,
+      "x": 362,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2694,8 +2918,8 @@
       "door": null
     },
     "edge.desert.2.0.winter": {
-      "x": 110,
-      "y": 129,
+      "x": 398,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2703,8 +2927,8 @@
       "door": null
     },
     "edge.desert.2.1.winter": {
-      "x": 146,
-      "y": 129,
+      "x": 434,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2712,8 +2936,8 @@
       "door": null
     },
     "edge.desert.4.0.winter": {
-      "x": 182,
-      "y": 129,
+      "x": 470,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2721,8 +2945,8 @@
       "door": null
     },
     "edge.desert.4.1.winter": {
-      "x": 218,
-      "y": 129,
+      "x": 506,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2730,8 +2954,8 @@
       "door": null
     },
     "edge.desert.8.0.winter": {
-      "x": 254,
-      "y": 129,
+      "x": 542,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2739,8 +2963,8 @@
       "door": null
     },
     "edge.desert.8.1.winter": {
-      "x": 290,
-      "y": 129,
+      "x": 578,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2748,8 +2972,8 @@
       "door": null
     },
     "edge.savanna.1.0": {
-      "x": 326,
-      "y": 129,
+      "x": 614,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2757,8 +2981,8 @@
       "door": null
     },
     "edge.savanna.1.1": {
-      "x": 362,
-      "y": 129,
+      "x": 650,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2766,8 +2990,8 @@
       "door": null
     },
     "edge.savanna.2.0": {
-      "x": 398,
-      "y": 129,
+      "x": 686,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2775,8 +2999,8 @@
       "door": null
     },
     "edge.savanna.2.1": {
-      "x": 434,
-      "y": 129,
+      "x": 722,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2784,8 +3008,8 @@
       "door": null
     },
     "edge.savanna.4.0": {
-      "x": 470,
-      "y": 129,
+      "x": 758,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2793,8 +3017,8 @@
       "door": null
     },
     "edge.savanna.4.1": {
-      "x": 506,
-      "y": 129,
+      "x": 794,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2802,8 +3026,8 @@
       "door": null
     },
     "edge.savanna.8.0": {
-      "x": 542,
-      "y": 129,
+      "x": 830,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2811,8 +3035,8 @@
       "door": null
     },
     "edge.savanna.8.1": {
-      "x": 578,
-      "y": 129,
+      "x": 866,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2820,8 +3044,8 @@
       "door": null
     },
     "edge.savanna.1.0.winter": {
-      "x": 614,
-      "y": 129,
+      "x": 902,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2829,8 +3053,8 @@
       "door": null
     },
     "edge.savanna.1.1.winter": {
-      "x": 650,
-      "y": 129,
+      "x": 938,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2838,8 +3062,8 @@
       "door": null
     },
     "edge.savanna.2.0.winter": {
-      "x": 686,
-      "y": 129,
+      "x": 974,
+      "y": 130,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2847,8 +3071,8 @@
       "door": null
     },
     "edge.savanna.2.1.winter": {
-      "x": 722,
-      "y": 129,
+      "x": 2,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2856,8 +3080,8 @@
       "door": null
     },
     "edge.savanna.4.0.winter": {
-      "x": 758,
-      "y": 129,
+      "x": 38,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2865,8 +3089,8 @@
       "door": null
     },
     "edge.savanna.4.1.winter": {
-      "x": 794,
-      "y": 129,
+      "x": 74,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2874,8 +3098,8 @@
       "door": null
     },
     "edge.savanna.8.0.winter": {
-      "x": 830,
-      "y": 129,
+      "x": 110,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2883,8 +3107,8 @@
       "door": null
     },
     "edge.savanna.8.1.winter": {
-      "x": 866,
-      "y": 129,
+      "x": 146,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2892,8 +3116,8 @@
       "door": null
     },
     "edge.oasis.1.0": {
-      "x": 902,
-      "y": 129,
+      "x": 182,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2901,8 +3125,8 @@
       "door": null
     },
     "edge.oasis.1.1": {
-      "x": 938,
-      "y": 129,
+      "x": 218,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2910,8 +3134,8 @@
       "door": null
     },
     "edge.oasis.2.0": {
-      "x": 974,
-      "y": 129,
+      "x": 254,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2919,8 +3143,8 @@
       "door": null
     },
     "edge.oasis.2.1": {
-      "x": 2,
-      "y": 153,
+      "x": 290,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2928,8 +3152,8 @@
       "door": null
     },
     "edge.oasis.4.0": {
-      "x": 38,
-      "y": 153,
+      "x": 326,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2937,8 +3161,8 @@
       "door": null
     },
     "edge.oasis.4.1": {
-      "x": 74,
-      "y": 153,
+      "x": 362,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2946,8 +3170,8 @@
       "door": null
     },
     "edge.oasis.8.0": {
-      "x": 110,
-      "y": 153,
+      "x": 398,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2955,8 +3179,8 @@
       "door": null
     },
     "edge.oasis.8.1": {
-      "x": 146,
-      "y": 153,
+      "x": 434,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2964,8 +3188,8 @@
       "door": null
     },
     "edge.oasis.1.0.winter": {
-      "x": 182,
-      "y": 153,
+      "x": 470,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2973,8 +3197,8 @@
       "door": null
     },
     "edge.oasis.1.1.winter": {
-      "x": 218,
-      "y": 153,
+      "x": 506,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2982,8 +3206,8 @@
       "door": null
     },
     "edge.oasis.2.0.winter": {
-      "x": 254,
-      "y": 153,
+      "x": 542,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -2991,8 +3215,8 @@
       "door": null
     },
     "edge.oasis.2.1.winter": {
-      "x": 290,
-      "y": 153,
+      "x": 578,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3000,8 +3224,8 @@
       "door": null
     },
     "edge.oasis.4.0.winter": {
-      "x": 326,
-      "y": 153,
+      "x": 614,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3009,8 +3233,8 @@
       "door": null
     },
     "edge.oasis.4.1.winter": {
-      "x": 362,
-      "y": 153,
+      "x": 650,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3018,8 +3242,8 @@
       "door": null
     },
     "edge.oasis.8.0.winter": {
-      "x": 398,
-      "y": 153,
+      "x": 686,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3027,8 +3251,8 @@
       "door": null
     },
     "edge.oasis.8.1.winter": {
-      "x": 434,
-      "y": 153,
+      "x": 722,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3036,8 +3260,8 @@
       "door": null
     },
     "edge.jungle.1.0": {
-      "x": 470,
-      "y": 153,
+      "x": 758,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3045,8 +3269,8 @@
       "door": null
     },
     "edge.jungle.1.1": {
-      "x": 506,
-      "y": 153,
+      "x": 794,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3054,8 +3278,8 @@
       "door": null
     },
     "edge.jungle.2.0": {
-      "x": 542,
-      "y": 153,
+      "x": 830,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3063,8 +3287,8 @@
       "door": null
     },
     "edge.jungle.2.1": {
-      "x": 578,
-      "y": 153,
+      "x": 866,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3072,8 +3296,8 @@
       "door": null
     },
     "edge.jungle.4.0": {
-      "x": 614,
-      "y": 153,
+      "x": 902,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3081,8 +3305,8 @@
       "door": null
     },
     "edge.jungle.4.1": {
-      "x": 650,
-      "y": 153,
+      "x": 938,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3090,8 +3314,8 @@
       "door": null
     },
     "edge.jungle.8.0": {
-      "x": 686,
-      "y": 153,
+      "x": 974,
+      "y": 154,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3099,8 +3323,8 @@
       "door": null
     },
     "edge.jungle.8.1": {
-      "x": 722,
-      "y": 153,
+      "x": 2,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3108,8 +3332,8 @@
       "door": null
     },
     "edge.jungle.1.0.winter": {
-      "x": 758,
-      "y": 153,
+      "x": 38,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3117,8 +3341,8 @@
       "door": null
     },
     "edge.jungle.1.1.winter": {
-      "x": 794,
-      "y": 153,
+      "x": 74,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3126,8 +3350,8 @@
       "door": null
     },
     "edge.jungle.2.0.winter": {
-      "x": 830,
-      "y": 153,
+      "x": 110,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3135,8 +3359,8 @@
       "door": null
     },
     "edge.jungle.2.1.winter": {
-      "x": 866,
-      "y": 153,
+      "x": 146,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3144,8 +3368,8 @@
       "door": null
     },
     "edge.jungle.4.0.winter": {
-      "x": 902,
-      "y": 153,
+      "x": 182,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3153,8 +3377,8 @@
       "door": null
     },
     "edge.jungle.4.1.winter": {
-      "x": 938,
-      "y": 153,
+      "x": 218,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3162,8 +3386,8 @@
       "door": null
     },
     "edge.jungle.8.0.winter": {
-      "x": 974,
-      "y": 153,
+      "x": 254,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3171,8 +3395,8 @@
       "door": null
     },
     "edge.jungle.8.1.winter": {
-      "x": 2,
-      "y": 177,
+      "x": 290,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3180,8 +3404,8 @@
       "door": null
     },
     "edge.canyon.1.0": {
-      "x": 38,
-      "y": 177,
+      "x": 326,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3189,8 +3413,8 @@
       "door": null
     },
     "edge.canyon.1.1": {
-      "x": 74,
-      "y": 177,
+      "x": 362,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3198,8 +3422,8 @@
       "door": null
     },
     "edge.canyon.2.0": {
-      "x": 110,
-      "y": 177,
+      "x": 398,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3207,8 +3431,8 @@
       "door": null
     },
     "edge.canyon.2.1": {
-      "x": 146,
-      "y": 177,
+      "x": 434,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3216,8 +3440,8 @@
       "door": null
     },
     "edge.canyon.4.0": {
-      "x": 182,
-      "y": 177,
+      "x": 470,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3225,8 +3449,8 @@
       "door": null
     },
     "edge.canyon.4.1": {
-      "x": 218,
-      "y": 177,
+      "x": 506,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3234,8 +3458,8 @@
       "door": null
     },
     "edge.canyon.8.0": {
-      "x": 254,
-      "y": 177,
+      "x": 542,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3243,8 +3467,8 @@
       "door": null
     },
     "edge.canyon.8.1": {
-      "x": 290,
-      "y": 177,
+      "x": 578,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3252,8 +3476,8 @@
       "door": null
     },
     "edge.canyon.1.0.winter": {
-      "x": 326,
-      "y": 177,
+      "x": 614,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3261,8 +3485,8 @@
       "door": null
     },
     "edge.canyon.1.1.winter": {
-      "x": 362,
-      "y": 177,
+      "x": 650,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3270,8 +3494,8 @@
       "door": null
     },
     "edge.canyon.2.0.winter": {
-      "x": 398,
-      "y": 177,
+      "x": 686,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3279,8 +3503,8 @@
       "door": null
     },
     "edge.canyon.2.1.winter": {
-      "x": 434,
-      "y": 177,
+      "x": 722,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3288,8 +3512,8 @@
       "door": null
     },
     "edge.canyon.4.0.winter": {
-      "x": 470,
-      "y": 177,
+      "x": 758,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3297,8 +3521,8 @@
       "door": null
     },
     "edge.canyon.4.1.winter": {
-      "x": 506,
-      "y": 177,
+      "x": 794,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3306,8 +3530,8 @@
       "door": null
     },
     "edge.canyon.8.0.winter": {
-      "x": 542,
-      "y": 177,
+      "x": 830,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3315,8 +3539,8 @@
       "door": null
     },
     "edge.canyon.8.1.winter": {
-      "x": 578,
-      "y": 177,
+      "x": 866,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3324,8 +3548,8 @@
       "door": null
     },
     "edge.highland.1.0": {
-      "x": 614,
-      "y": 177,
+      "x": 902,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3333,8 +3557,8 @@
       "door": null
     },
     "edge.highland.1.1": {
-      "x": 650,
-      "y": 177,
+      "x": 938,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3342,8 +3566,8 @@
       "door": null
     },
     "edge.highland.2.0": {
-      "x": 686,
-      "y": 177,
+      "x": 974,
+      "y": 178,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3351,8 +3575,8 @@
       "door": null
     },
     "edge.highland.2.1": {
-      "x": 722,
-      "y": 177,
+      "x": 2,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3360,8 +3584,8 @@
       "door": null
     },
     "edge.highland.4.0": {
-      "x": 758,
-      "y": 177,
+      "x": 38,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3369,8 +3593,8 @@
       "door": null
     },
     "edge.highland.4.1": {
-      "x": 794,
-      "y": 177,
+      "x": 74,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3378,8 +3602,8 @@
       "door": null
     },
     "edge.highland.8.0": {
-      "x": 830,
-      "y": 177,
+      "x": 110,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3387,8 +3611,8 @@
       "door": null
     },
     "edge.highland.8.1": {
-      "x": 866,
-      "y": 177,
+      "x": 146,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3396,8 +3620,8 @@
       "door": null
     },
     "edge.highland.1.0.winter": {
-      "x": 902,
-      "y": 177,
+      "x": 182,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3405,8 +3629,8 @@
       "door": null
     },
     "edge.highland.1.1.winter": {
-      "x": 938,
-      "y": 177,
+      "x": 218,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3414,8 +3638,8 @@
       "door": null
     },
     "edge.highland.2.0.winter": {
-      "x": 974,
-      "y": 177,
+      "x": 254,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3423,8 +3647,8 @@
       "door": null
     },
     "edge.highland.2.1.winter": {
-      "x": 2,
-      "y": 201,
+      "x": 290,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3432,8 +3656,8 @@
       "door": null
     },
     "edge.highland.4.0.winter": {
-      "x": 38,
-      "y": 201,
+      "x": 326,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3441,8 +3665,8 @@
       "door": null
     },
     "edge.highland.4.1.winter": {
-      "x": 74,
-      "y": 201,
+      "x": 362,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3450,8 +3674,8 @@
       "door": null
     },
     "edge.highland.8.0.winter": {
-      "x": 110,
-      "y": 201,
+      "x": 398,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3459,8 +3683,8 @@
       "door": null
     },
     "edge.highland.8.1.winter": {
-      "x": 146,
-      "y": 201,
+      "x": 434,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3468,8 +3692,8 @@
       "door": null
     },
     "foam.1.0": {
-      "x": 182,
-      "y": 201,
+      "x": 470,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3477,8 +3701,8 @@
       "door": null
     },
     "foam.1.1": {
-      "x": 218,
-      "y": 201,
+      "x": 506,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3486,8 +3710,8 @@
       "door": null
     },
     "foam.2.0": {
-      "x": 254,
-      "y": 201,
+      "x": 542,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3495,8 +3719,8 @@
       "door": null
     },
     "foam.2.1": {
-      "x": 290,
-      "y": 201,
+      "x": 578,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3504,8 +3728,8 @@
       "door": null
     },
     "foam.4.0": {
-      "x": 326,
-      "y": 201,
+      "x": 614,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3513,8 +3737,8 @@
       "door": null
     },
     "foam.4.1": {
-      "x": 362,
-      "y": 201,
+      "x": 650,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3522,8 +3746,8 @@
       "door": null
     },
     "foam.8.0": {
-      "x": 398,
-      "y": 201,
+      "x": 686,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,
@@ -3531,8 +3755,8 @@
       "door": null
     },
     "foam.8.1": {
-      "x": 434,
-      "y": 201,
+      "x": 722,
+      "y": 202,
       "w": 32,
       "h": 20,
       "ax": 16,

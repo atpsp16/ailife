@@ -41,6 +41,10 @@ export function getPersonality(ctx, kingdomOrId) {
     relationBias: p.relationBias ?? 0,
     // ลัทธิทหาร 0..1: สะสมกองทัพให้ได้เปรียบเพื่อนบ้าน (สร้างกิลด์/ตำรวจเพิ่ม) และขยายเขตเข้าหาเพื่อนบ้านเพื่อหาโอกาสบุก
     militarism: p.militarism ?? 0,
+    // รอบ C (§21): ความหยิ่งเมื่อถูกยื่นคำขาด 0..1 | สัดส่วนคำขาดตอนประกาศสงคราม (0 = ไม่ยื่นคำขาด)
+    tributePride: p.tributePride ?? 0.5,
+    demandShare: p.demandShare ?? 0,
+    victoryKind: p.victoryKind ?? 'economy', // ทางชนะที่ไล่ (§21)
   };
 }
 

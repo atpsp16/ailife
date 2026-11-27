@@ -10,6 +10,8 @@ import { followTick } from '@/game/render/camera';
 import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 import { ChatLayer } from '@/game/render/pixi/ChatLayer';
+import { WarLayer } from '@/game/render/pixi/WarLayer';
+import { beginWarFrame } from '@/game/render/warFx';
 import { css } from '@/game/render/pixi/colors';
 import { GroundLayer } from '@/game/render/pixi/GroundLayer';
 import { ObjectLayer } from '@/game/render/pixi/ObjectLayer';
@@ -191,8 +193,11 @@ class PixiWorldScene {
     this.glow = new GlowLayer();
     // ฟองคำพูดแชท: พิกัดจอ ชั้นบนสุด (ไม่ติดสีกลางคืน)
     this.chat = new ChatLayer();
-    this.stage.addChild(this.sky.sprite, this.sky.stars, this.ground.root, this.hoverLayer, this.objects.root, this.hoverTopLayer, this.tint, this.glow.root, this.chat.root);
-    this.worldLayers = [this.ground.root, this.hoverLayer, this.objects.root, this.hoverTopLayer, this.glow.root];
+    // สงคราม (§21): ภาพรบ/ควัน ใต้แสงกลางคืน | พลุ เหนือแสงกลางคืน | ธง+นับถอยหลัง พิกัดจอ ใต้ฟองแชท
+    this.war = new WarLayer();
+    this.stage.addChild(this.sky.sprite, this.sky.stars, this.ground.root, this.hoverLayer, this.objects.root, this.hoverTopLayer, this.war.fxRoot,
+      this.tint, this.glow.root, this.war.skyRoot, this.war.uiRoot, this.chat.root);
+    this.worldLayers = [this.ground.root, this.hoverLayer, this.objects.root, this.hoverTopLayer, this.war.fxRoot, this.glow.root, this.war.skyRoot];
     this.renderGroupRoots = [this.ground.root, this.objects.root, this.glow.root];
 
     this.width = 0;
@@ -214,6 +219,8 @@ class PixiWorldScene {
     }
 
     const now = performance.now();
+    // สงคราม/พันธมิตร/ผู้ชนะของเฟรมนี้ (ป้ายชื่อเมือง ธง ภาพรบ พลุ อ่านจากตรงนี้)
+    beginWarFrame(now);
     // ชุดพิกเซล: ซูมที่ยังไม่อยู่บนขั้น (เริ่มเกม / ดูทั้งแผนที่ / เพิ่งเปลี่ยนชุดภาพ) ปัดเข้าขั้นก่อน (pixelZoom.js)
     snapCameraZoom(world.camera, width, height);
     // กล้องตามชาวเมือง (camera.js) ก่อนคำนวณส่วนที่อยู่บนจอ
@@ -257,6 +264,8 @@ class PixiWorldScene {
       layer.scale.set(zoom, zoom);
     }
 
+    // ธงสงครามก่อนฟองแชท (ฟองยกขึ้นพ้นธง warMarkerLift)
+    this.war.update(world, width, height, overlays, now);
     this.chat.update(world, width, height, overlays);
 
     this.cache.processQueue(RASTER_BUDGET_MS);
@@ -337,6 +346,7 @@ class PixiWorldScene {
     this.ground.destroy();
     this.objects.destroy();
     this.chat.destroy();
+    this.war.destroy();
     this.stage.destroy({ children: true });
     this.sky.destroy();
     this.cache.destroy();

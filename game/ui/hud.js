@@ -18,6 +18,7 @@ import { actionAttr, escapeHtml, kColorStyle, setHtmlIfChanged, setTone } from '
 import { isoWorld } from '@/game/world/IsometricWorld';
 import * as modals from '@/game/ui/modals';
 import * as economyApi from '@/game/sim/systems/economy';
+import { inboxOf, liveWarsOf } from '@/game/ui/diplomacy';
 
 const RES_KEYS = ['food', 'wood', 'stone', 'gold', 'herbs'];
 const RES_CAP = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold', herbs: 'Herbs' };
@@ -395,13 +396,17 @@ function renderInboxBadge() {
   const badge = document.getElementById('inboxBadge');
   if (!badge) return;
   const kId = myKingdom();
-  const inbox = kId ? gameState.kingdoms[kId]?.diplo?.inbox : null;
-  // กรองแบบเดียวกับหน้าต่างเจรจา (modals.js ของผู้ช่วย3) ให้เลขบนป้ายตรงกับรายการที่เห็นเสมอ
-  const n = Array.isArray(inbox) ? inbox.filter((o) => o && o.id && o.from).length : 0;
+  // เรื่องที่รอเราตอบ (game/ui/diplomacy.js — กรองแบบเดียวกับที่หมวดการทูตแสดง): ข้อเสนอ (คำขาดนับที่สงคราม)
+  // + สงครามที่เราถูกประกาศและยังไม่ได้เลือกว่าจะจ่าย/สู้
+  const offers = kId ? inboxOf(gameState.kingdoms[kId]).filter((o) => o.type !== 'tribute').length : 0;
+  const wars = kId ? liveWarsOf(kId).filter((w) => w.defender === kId && w.stance !== 'fight').length : 0;
+  const n = offers + wars;
   if (badge.hidden !== (n === 0)) badge.hidden = n === 0;
   setText('inboxCount', n);
+  badge.classList.toggle('is-danger', wars > 0);
   const btn = badge.closest('button');
-  setTitle(btn, n ? `การทูต — มีข้อเสนอรอคุณตอบ ${n} รายการ (กดเพื่อดูและตอบ)` : btn?.dataset.title || 'การทูต');
+  const parts = [wars ? `ถูกประกาศสงคราม ${wars}` : '', offers ? `ข้อเสนอรอตอบ ${offers}` : ''].filter(Boolean).join(' • ');
+  setTitle(btn, n ? `การทูต — ${parts} (กดเพื่อดูและตอบ)` : btn?.dataset.title || 'การทูต');
 }
 
 /**

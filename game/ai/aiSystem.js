@@ -17,8 +17,11 @@ import { aiModeOf, isAutoAi, manualOf } from '@/game/ai/mode';
 import { simulation } from '@/game/sim/Simulation';
 import * as dialogue from '@/game/ai/dialogue';
 import { composeThought, replyToMessage, replyToTopic } from '@/game/ai/dialogue';
-import { adjustRelation, cooldownLeft, setCooldown } from '@/game/sim/systems/diplomacy';
-import { perceive, daysToWinter } from '@/game/ai/perception';
+import { addGrudge, adjustRelation, cooldownLeft, ledgerOf, setCooldown } from '@/game/sim/systems/diplomacy';
+import { difficultyKnobs, perceive, daysToWinter } from '@/game/ai/perception';
+import { manageWars } from '@/game/ai/war';
+import { victoryShare, worldLeader } from '@/game/ai/negotiation';
+import { VICTORY_KINDS } from '@/game/config/victory';
 import { computeNeeds, needReason } from '@/game/ai/needs';
 import { generateOptions, questBuildOption, questGiftOption } from '@/game/ai/options';
 import { questMarketOption } from '@/game/ai/market';
@@ -72,7 +75,9 @@ const intervalMinutes = () => Math.max(60, Math.round(num(aiConfig?.decisionInte
 function schedule(ctx, kId) {
   const J = ctx.balance.ai.think.jitterMinutes;
   const k = ctx.state.kingdoms[kId];
-  k.ai.nextThinkAt = ctx.minutes + Math.max(60, intervalMinutes() + ctx.rng.int(-J, J));
+  // ระดับความยาก (§21): เมือง AI คู่แข่งคิดถี่/ห่างขึ้นตาม intervalMult (ที่ปรึกษาของผู้เล่นใช้ normal)
+  const mult = num(difficultyKnobs(ctx, k).intervalMult) || 1;
+  k.ai.nextThinkAt = ctx.minutes + Math.max(60, Math.round(intervalMinutes() * mult) + ctx.rng.int(-J, J));
 }
 
 // ============================================================================
@@ -105,10 +110,14 @@ function scoreOption(ctx, s, needs, opt, mem, { noise = true } = {}) {
   u *= 1 - costPenalty(ctx, s, opt.cost);
   const topic = mem.topic;
   if (topic && topic.until > ctx.minutes && opt.tags?.includes(TOPIC_TAGS[topic.kind])) u *= 1 + T.topicInfluence * num(topic.sentiment);
+  // ไล่ทางชนะตามบุคลิก (§21): ทางของเราคืบหน้าแล้ว → ทางเลือกที่ตรงทางได้คะแนนเพิ่ม (เมือง AI เท่านั้น)
+  const V = ctx.balance.ai.victory;
+  const vk = s.victory;
+  if (V && vk && s.mode === 'auto' && vk.share >= V.pushFrom && opt.tags?.some((t) => V.tags[vk.kind]?.includes(t))) u *= 1 + V.pushBonus * vk.share;
   if (mem.plan && mem.plan.key === opt.key && mem.plan.until > ctx.minutes) u += T.commitmentBonus;
   const since = ctx.minutes - T.repeatWindowDays * MINUTES_PER_DAY;
   u -= T.repeatPenalty * mem.recent.filter((r) => r.key === opt.key && r.minutes >= since).length;
-  if (noise) u += ctx.rng.float(0, T.noise);
+  if (noise) u += ctx.rng.float(0, T.noise * (num(s.noiseMult) || 1)); // ระดับความยากง่าย = สุ่มมากขึ้น (ตัดสินใจพลาดบ้าง)
   drivers.sort((a, b) => b[1] - a[1]);
   return { utility: round3(u), drivers };
 }
@@ -217,6 +226,9 @@ export function thinkFor(baseCtx, kId) {
 
   let s = perceive(ctx, kId);
   let needs = computeNeeds(ctx, s);
+  const diff = difficultyKnobs(ctx, k);
+  s.noiseMult = diff.noiseMult;
+  const maxActions = Math.max(1, T.maxActionsPerThink + num(diff.extraActions)); // ระดับความยาก (§21)
 
   // 1) นโยบายประจำ (ภาษี/ปันส่วน/แรงงาน/ล่ามอน) | ที่ปรึกษา: ภาษี/ปันส่วนปกติ → คำแนะนำ
   const candidates = []; // คำแนะนำรอบนี้ (โหมดที่ปรึกษา) เรียงตาม utility
@@ -291,7 +303,7 @@ export function thinkFor(baseCtx, kId) {
         continue;
       }
     } else {
-      if (done.length >= T.maxActionsPerThink) break;
+      if (done.length >= maxActions) break;
       if (saving && item.utility * T.saveRatio < saving.utility) break; // ของที่รอสร้างคุ้มกว่ามาก → เก็บทรัพยากรไว้
     }
     const { opt } = item;
@@ -327,7 +339,7 @@ export function thinkFor(baseCtx, kId) {
       (mem.market[found.params.side] ??= {})[found.params.resource] = ctx.minutes;
     }
     done.push({ ...item, params: found.params, result: res, reasons });
-    if (opt.type === 'build' || opt.type === 'upgradeBuilding' || opt.type === 'claimLand' || opt.type === 'buyLand' || opt.type === 'conquer') {
+    if (opt.type === 'build' || opt.type === 'upgradeBuilding' || opt.type === 'claimLand' || opt.type === 'buyLand' || opt.type === 'conquer' || opt.type === 'declareWar' || opt.type === 'propose') {
       // สถานะเปลี่ยนมาก (ที่ดิน/ทรัพยากร) รับรู้ใหม่ก่อนตัดสินใจข้อต่อไป
       s = perceive(ctx, kId);
       needs = computeNeeds(ctx, s);
@@ -580,7 +592,8 @@ function adviceCost(ctx, type, params, opt, check) {
   if (type === 'trade') raw = { [params.give?.resource]: params.give?.amount };
   else if (type === 'gift') raw = { [params.resource]: params.amount };
   else if (type === 'market') raw = params.side === 'sell' ? { [params.resource]: params.amount } : opt?.cost;
-  else if (type === 'conquer') raw = { food: check?.data?.foodCost };
+  else if (type === 'conquer' || type === 'declareWar') raw = { food: check?.data?.foodCost };
+  else if (type === 'propose') raw = params.type === 'peace' ? { gold: params.gold } : null;
   else if (type === 'inviteImmigrant') raw = { food: ctx.balance.society?.invite?.foodCost };
   else if (type === 'holdFestival') raw = { food: ctx.balance.society?.festival?.foodCost, gold: ctx.balance.society?.festival?.goldCost };
   else if (type === 'recruitGuild') raw = ctx.balance.guild?.hunters?.recruitCost;
@@ -792,6 +805,18 @@ function ambientChat(ctx, kId) {
   if (worst && worst.rel <= -40) options.push([p.aggression >= 0.5 ? 'threaten' : 'warn', { target: worst.id }]);
   if (best && best.rel >= 50) options.push(['ally', { target: best.id }]);
   if (num(k.happiness) >= 80) options.push(['celebrate', {}]);
+  // รอบ C (§21): เตือนกันเรื่องเมืองที่ใกล้ชนะ | ทวงแค้น/ขอบคุณบุญคุณที่ยังจำได้
+  const V = ctx.balance.ai.victory;
+  const leader = worldLeader(ctx, kId);
+  if (leader && leader.share >= V.nearChatFrom) {
+    const kind = VICTORY_KINDS.find((x) => victoryShare(ctx, leader.kingdomId, x) >= leader.share - 1e-9) ?? 'economy';
+    options.unshift(['near_victory', { target: leader.kingdomId, kind }]);
+  }
+  for (const id of others) {
+    const led = ledgerOf(ctx.state, kId, id);
+    if (led.grudge >= ctx.balance.diplomacy.ledger.revengeGrudge) options.push(['grudge_remind', { target: id, wars: led.wars, grudgeTiles: Math.round(led.tilesLost) }]);
+    else if (led.gratitude >= ctx.balance.diplomacy.allyRequest.minGratitude) options.push(['gratitude_remind', { target: id }]);
+  }
 
   let pick;
   if (options.length) pick = ctx.rng.pick(options.slice(0, 2));
@@ -925,6 +950,8 @@ function sayCommand(ctx, params) {
     adjustRelation(ctx, kId, target, delta, 'talk');
     setCooldown(ctx, kId, 'talk', target, P.relationCooldownDays);
     relationDelta = delta;
+    // คำพูดที่ทำร้ายความสัมพันธ์ (ด่า/ขู่) → อีกฝ่ายแค้น (§21)
+    if (delta < 0) addGrudge(ctx, target, kId, -delta * ctx.balance.diplomacy.ledger.grudge.talkPerRelation);
   }
 
   // ผู้ตอบ: เมืองที่พูดด้วย/ถูกเอ่ยชื่อ (ถ้าเปิด AI) | ไม่ระบุใคร → เมือง AI ที่สนิทที่สุด | เมืองที่ผู้เล่นคุมไม่ตอบเอง
@@ -1005,6 +1032,7 @@ export const aiSystem = {
         ai.nextThinkAt = ctx.minutes;
       }
       answerPlayers(ctx, kId); // ตอบข้อความผู้เล่นภายในชั่วโมงถัดไป (ไม่รอรอบคิด)
+      manageWars(ctx, kId); // สงครามที่ค้าง (§21): ฝ่ายรับจ่าย/สู้/ขอพันธมิตร ฝ่ายบุกถอย — ทุกชั่วโมง ไม่รอรอบคิด
       if (ai.nextThinkAt > latest) ai.nextThinkAt = latest; // ผู้เล่นเปลี่ยนความถี่ให้ถี่ขึ้น
       if (ctx.minutes < ai.nextThinkAt) continue;
       thinkFor(ctx, kId);

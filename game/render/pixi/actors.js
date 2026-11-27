@@ -2,7 +2,7 @@ import { Container, Sprite, Texture } from 'pixi.js';
 import { TILE_H, TILE_W } from '@/game/config/constants';
 import { characterFlip, characterSprite, drawSprite, dropSprite, monsterFrame, monsterSprite, spritesVersion } from '@/game/render/assets';
 import { SICK_FILTER } from '@/game/world/render/characters';
-import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
+import { agentIcon, agentIconHalf, agentIconY, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 import { place, spec } from '@/game/render/pixi/TextureCache';
 
@@ -174,7 +174,10 @@ function tagSpec(a) {
 }
 
 // ไอคอนเหนือหัว (agentPose.js agentIcon): กึ่งกลางที่ (0, 0)
-const agentIconSpec = (icon) => spec(-7.5, -7.5, 15, 15, ctx => drawAgentIcon(ctx, 0, 0, icon));
+const agentIconSpec = (icon) => {
+  const h = agentIconHalf(icon);
+  return spec(-h, -h, h * 2, h * 2, ctx => drawAgentIcon(ctx, 0, 0, icon));
+};
 
 // ภาพวาดสำเร็จรูปของตัวละคร (assets.js characterSprite) จุดยึด = จุดเท้า | ป่วย = ย้อมเขียวซีด
 function charSpec(a) {
@@ -323,11 +326,12 @@ export class AgentView {
       if (icon) {
         if (L.carry !== icon || !L.eCarry || L.eCarry.destroyed) {
           L.carry = icon;
-          L.eCarry = cache.get(`A|icon|${icon.key}`, agentIconSpec, icon);
+          // ป้ายพิกเซล (atlas icon.act.*) ขึ้นกับชุดภาพ
+          L.eCarry = cache.get(`A|icon|${icon.key}|${spritesVersion()}`, agentIconSpec, icon);
         } else {
           cache.touch(L.eCarry);
         }
-        place(this.carry, L.eCarry, 0, AGENT_ICON_Y - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG));
+        place(this.carry, L.eCarry, 0, agentIconY(icon) - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG));
       }
     }
   }

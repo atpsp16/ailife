@@ -58,6 +58,20 @@ export const resourceName = (key) => (key ? RESOURCE_TH[key] ?? (cleanText(key, 
 /** ตัวเลขสำหรับแสดง (จำนวนเต็ม) — undefined ถ้าไม่ใช่ตัวเลข */
 export const amountText = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(Math.round(n)) : undefined);
 
+/** นาทีเกม → "อีก 1 วัน 3 ชม." / "อีก 5 ชม." (รูปแบบเดียวกับ formatWait ของระบบการทูต) — undefined ถ้าไม่ใช่ตัวเลข */
+export function waitText(minutes) {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes)) return undefined;
+  const m = Math.max(0, Math.ceil(minutes));
+  let days = Math.floor(m / 1440);
+  let hours = Math.ceil((m % 1440) / 60);
+  if (hours >= 24) {
+    days++;
+    hours = 0;
+  }
+  if (days > 0) return hours > 0 ? `อีก ${days} วัน ${hours} ชม.` : `อีก ${days} วัน`;
+  return `อีก ${Math.max(1, hours)} ชม.`;
+}
+
 /** "ทอง 12 และอาหาร 8" */
 export function lootText(loot) {
   if (!loot || typeof loot !== 'object') return undefined;

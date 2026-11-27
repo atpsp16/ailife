@@ -1,12 +1,13 @@
 // ผู้ดูแล: ผู้ช่วย2 — ป้ายภาษาไทยของกิจกรรมชาวเมือง (agent.activity, docs/ENGINE.md §19 และ §16)
-// sim (ผู้ช่วย3) ตั้งรหัสสั้นทุก step: gather:<objectType> work:<buildingType> carry:<resource> build:<buildingType>
-//   home sleep school guild flee idle play — ไฟล์นี้แปลงเป็นป้าย "🪓 ไปตัดต้นโอ๊ก" ให้ UI (ผู้ช่วย1) แสดงบนการ์ดชาวเมือง
+// sim (ผู้ช่วย3) ตั้งรหัสสั้นทุก step: gather:<objectType> work:<buildingType> carry:<resource> build:<buildingType> repair:<buildingType>
+//   home sleep school guild flee idle play shelter muster battle — ไฟล์นี้แปลงเป็นป้าย "🪓 ไปตัดต้นโอ๊ก" ให้ UI (ผู้ช่วย1) แสดงบนการ์ดชาวเมือง
 // ไม่มี state ไม่ใช้ rng | ผลเป็นข้อความล้วน (UI escapeHtml เอง) | รหัสที่ไม่รู้จักได้ป้าย "ว่างอยู่" เสมอ (ไม่โชว์รหัสอังกฤษ)
 import { BUILDING_INFO } from '@/game/config/buildingNames';
 import { MAP_OBJECTS } from '@/game/config/mapObjects';
 
-export const ACTIVITY_PLAIN = Object.freeze(['home', 'sleep', 'school', 'guild', 'flee', 'idle', 'play']);
-export const ACTIVITY_PREFIXES = Object.freeze(['gather', 'work', 'carry', 'build']);
+// shelter/muster/battle/repair = ชาวเมืองตอนสงคราม (§21 ผู้ช่วย3)
+export const ACTIVITY_PLAIN = Object.freeze(['home', 'sleep', 'school', 'guild', 'flee', 'idle', 'play', 'shelter', 'muster', 'battle']);
+export const ACTIVITY_PREFIXES = Object.freeze(['gather', 'work', 'carry', 'build', 'repair']);
 /** รูปแบบรหัสที่ถูกต้อง (schema ของเซฟใช้ตัวนี้ตรวจ agent.activity) */
 export const ACTIVITY_PATTERN = new RegExp(`^(?:(?:${ACTIVITY_PREFIXES.join('|')}):[a-z][a-z0-9_]{0,31}|${ACTIVITY_PLAIN.join('|')})$`);
 
@@ -18,6 +19,9 @@ export const ACTIVITY_LABELS = Object.freeze({
   flee: '😱 หนีมอนสเตอร์',
   idle: '💤 ว่างอยู่',
   play: '🪁 เล่นกับเพื่อน',
+  shelter: '🏠 หลบภัยในบ้าน',
+  muster: '🚩 ไปรวมพลที่ชายแดน',
+  battle: '⚔️ ประจันหน้าศัตรูที่ชายแดน',
 });
 
 // gather:<objectType> — ชื่อวัตถุจากตารางกลาง game/config/mapObjects.js (ผู้ช่วย3) + กริยาตามหมวด (kind)
@@ -78,5 +82,6 @@ export function activityLabel(code) {
   if (kind === 'carry') return CARRY_LABELS[arg] ?? '🧺 ขนของเข้าคลัง';
   if (kind === 'work') return WORK_LABELS[arg] ?? (nameOf(arg) ? `${iconOf(arg)} ทำงานที่${nameOf(arg)}` : '🛠️ ทำงานในเมือง');
   if (kind === 'build') return nameOf(arg) ? `🔨 สร้าง${nameOf(arg)}` : '🔨 ก่อสร้าง';
+  if (kind === 'repair') return nameOf(arg) ? `🔨 ซ่อม${nameOf(arg)}` : '🔨 ซ่อมอาคาร';
   return ACTIVITY_LABELS.idle;
 }

@@ -81,6 +81,38 @@ export function migrateV6toV7(v6) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// v7 → v8 (ENGINE.md §21): การทูตมีเรื่องราว + ทางชนะ — ย้ายโครงสร้างเท่านั้น ค่าละเอียดตรวจต่อใน buildFromSaveV5
+// ---------------------------------------------------------------------------
+//   - gameState.wars = [] / pacts = [] (ยังไม่เคยมีสงครามแบบประกาศล่วงหน้า/สัญญา) | aiDifficulty = 'normal'
+//   - gameState.victory คงค่าเดิม (v7 จองไว้เป็น null)
+//   - kingdom.diplo.ledger = {} (แค้น/บุญคุณเริ่มจากศูนย์ — ความสัมพันธ์เดิมยังอยู่ใน gameState.relations)
+//   - kingdom.victoryProgress = {} (ระบบทางชนะนับวันติดกันใหม่ตั้งแต่โหลด)
+export const DEFAULT_AI_DIFFICULTY = 'normal';
+
+/**
+ * @param {object} v7 object ไฟล์ v7 แบบดิบ — ไม่แตะของเดิม คืน object ใหม่
+ * @returns {object} ไฟล์ v8 แบบดิบ
+ */
+export function migrateV7toV8(v7) {
+  const gs = isPlainObject(v7?.gameState) ? v7.gameState : null;
+  if (!gs) return { ...v7, version: 8 };
+  const kingdoms = {};
+  for (const [id, k] of Object.entries(isPlainObject(gs.kingdoms) ? gs.kingdoms : {})) {
+    if (!isPlainObject(k)) {
+      kingdoms[id] = k;
+      continue;
+    }
+    const diplo = isPlainObject(k.diplo) ? { ...k.diplo, ledger: isPlainObject(k.diplo.ledger) ? k.diplo.ledger : {} } : { ledger: {} };
+    kingdoms[id] = { ...k, diplo, victoryProgress: {} };
+  }
+  return {
+    ...v7,
+    version: 8,
+    gameState: { ...gs, kingdoms, wars: [], pacts: [], aiDifficulty: DEFAULT_AI_DIFFICULTY, victory: gs.victory ?? null },
+  };
+}
+
 /** ไฟล์ v4: ไม่มี version แต่มี gameState และ grid อยู่ระดับบน */
 export function isV4Save(obj) {
   return isPlainObject(obj) && obj.version === undefined && isPlainObject(obj.gameState) && Array.isArray(obj.grid);

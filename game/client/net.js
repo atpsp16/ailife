@@ -6,7 +6,7 @@ import { LOG_LIMITS, appendKingdomLog } from '@/game/core/logs';
 import { simulation } from '@/game/sim/Simulation';
 import { loadGameFromText } from '@/game/persistence/save';
 import { rejectLocally, setTransport } from '@/game/client/dispatch';
-import { PROTOCOL_VERSION, CLOSE_OUTDATED } from '@/game/core/protocol';
+import { PROTOCOL_VERSION, CLOSE_OUTDATED, CLOSE_SEASON } from '@/game/core/protocol';
 
 const CMD_TIMEOUT_MS = 10_000;
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000, 20_000];
@@ -28,6 +28,7 @@ export function connectOnline({ world, onStatus = () => {} }) {
   let closedByUser = false;
   let attempt = 0;
   let nextCmdId = 1;
+  let seasonJustEnded = false; // ถูกตัดด้วย CLOSE_SEASON → welcome ถัดไปแจ้ง UI ให้แสดงผลซีซั่น
   const pending = new Map();
 
   // reason/message ล้างทุกครั้ง (setSession รวมค่าเดิมไว้ จึงต้องส่ง undefined ทับ ไม่งั้นค่าเก่าค้าง)
@@ -97,6 +98,15 @@ export function connectOnline({ world, onStatus = () => {} }) {
       if (ev.code === 4003) return report('signed-out', { message: 'ตั๋วหมดอายุ กรุณาเข้าสู่ระบบใหม่' });
       // เกมถูกอัปเดตระหว่างที่เปิดแท็บค้างไว้ → ต่อใหม่ก็ไม่หาย ต้องโหลดหน้าใหม่
       if (ev.code === CLOSE_OUTDATED) return report('error', { reason: 'outdated', message: 'เกมมีเวอร์ชันใหม่ กรุณาโหลดหน้าใหม่' });
+      // จบซีซั่น: server สร้างโลกใหม่แล้ว → ต่อใหม่ทันที (welcome จะส่งโลกใหม่ทั้งก้อน)
+      if (ev.code === CLOSE_SEASON) {
+        attempt = 0;
+        seasonJustEnded = true;
+        emit(EVENTS.TOAST, { message: '🌅 ซีซั่นใหม่เริ่มแล้ว — กำลังโหลดโลกใหม่', tone: 'info' });
+        report('reconnecting', { message: 'ซีซั่นใหม่เริ่มแล้ว กำลังโหลดโลกใหม่' });
+        setTimeout(() => void open(), 300);
+        return;
+      }
       scheduleReconnect('การเชื่อมต่อหลุด กำลังเชื่อมต่อใหม่');
     };
   }
@@ -121,7 +131,15 @@ export function connectOnline({ world, onStatus = () => {} }) {
         }
         if (you.kingdomId) gameState.activeKingdom = you.kingdomId;
         setTransport(transport);
-        report('online', { freeKingdoms: msg.freeKingdoms, worldInfo: msg.world });
+        // worldInfo = { id, name, timeScale, season, lastSeason } — lastSeason = ผลซีซั่นก่อน (null = ยังไม่เคยจบ)
+        report('online', { freeKingdoms: msg.freeKingdoms, worldInfo: { ...msg.world, lastSeason: msg.lastSeason ?? null } });
+        // ต่อเข้ามาระหว่างนับถอยหลังจบซีซั่น → แจ้ง UI ทันทีด้วยรูปแบบเดียวกับประกาศจาก server (ไม่ต้องรอรอบประกาศถัดไป)
+        if (msg.seasonEnding) emit(EVENTS.SEASON, msg.seasonEnding);
+        // เพิ่งขึ้นซีซั่นใหม่ระหว่างเล่นอยู่ → ให้ UI เปิดหน้าผลซีซั่นที่จบไป
+        if (seasonJustEnded) {
+          seasonJustEnded = false;
+          emit(EVENTS.SEASON, { phase: 'new', season: msg.world?.season ?? null, last: msg.lastSeason ?? null });
+        }
         return;
       }
       case 'claimed':
@@ -143,7 +161,7 @@ export function connectOnline({ world, onStatus = () => {} }) {
         return;
       }
       case 'event':
-        if (msg.type === EVENTS.TOAST || msg.type === EVENTS.SFX || msg.type === EVENTS.QUEST) emit(msg.type, msg.payload);
+        if (msg.type === EVENTS.TOAST || msg.type === EVENTS.SFX || msg.type === EVENTS.QUEST || msg.type === EVENTS.SEASON) emit(msg.type, msg.payload);
         return;
       case 'error':
         emit(EVENTS.TOAST, { message: `⚠️ ${msg.message}`, tone: 'warn' });
@@ -160,6 +178,10 @@ export function connectOnline({ world, onStatus = () => {} }) {
     // server ส่งเฉพาะส่วนที่เปลี่ยน: ส่วนที่ไม่มีใน tick นี้ = เหมือนเดิม
     if (msg.kingdoms) gameState.kingdoms = msg.kingdoms;
     if (msg.relations) gameState.relations = msg.relations;
+    // §21: สงคราม / สัญญา / ผู้ชนะ (victory เป็น null ได้ จึงเช็คว่ามีคีย์)
+    if (msg.wars) gameState.wars = msg.wars;
+    if (msg.pacts) gameState.pacts = msg.pacts;
+    if (Object.prototype.hasOwnProperty.call(msg, 'victory')) gameState.victory = msg.victory;
     if (msg.agents) world.agents = msg.agents;
     if (msg.monsters) world.monsters = msg.monsters;
     if (msg.drops) world.drops = msg.drops;

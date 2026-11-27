@@ -126,6 +126,15 @@ export function computeNeeds(ctx, s) {
     needs.military = Math.max(needs.military, militarism * ready * clamp01((S.armsWinTarget - bestWin) / S.armsWinRange));
   }
 
+  // สงครามที่ประกาศแล้ว (§21): ช่วงนับถอยหลังเร่งกองทัพ (ฝ่ายรับเร่งการป้องกันด้วย) จนโอกาสชนะของฝั่งเราถึง war.prepWin
+  const WP = ctx.balance.ai.war;
+  for (const w of s.wars || []) {
+    if (!w.main) continue;
+    const prep = WP.prepNeed * clamp01((WP.prepWin - w.myWin) / WP.prepRange);
+    needs.military = Math.max(needs.military, prep);
+    if (w.side === 'defender') needs.safety = Math.max(needs.safety, prep);
+  }
+
   needs.research = N.researchBase * (1 - needs.gold);
 
   // การศึกษา: ชาวบ้านทั่วไปมีสัดส่วนสูง (ยังไม่มีอาชีพ)
@@ -172,8 +181,17 @@ export function needReason(need, s, ctx = null) {
     case 'storage': return 'คลังใกล้เต็ม';
     case 'land': return s.freeSlots < comfortSlots ? `ที่ว่างสำหรับก่อสร้างเหลือ ${s.freeSlots} ช่อง` : 'พื้นที่ของเมืองยังแคบอยู่';
     case 'stability': return s.unrest >= 40 ? `ความไม่สงบสูงถึง ${fmt(s.unrest)}` : `ความสุขของชาวเมืองต่ำ (${fmt(s.happiness)})`;
-    case 'safety': return s.monstersNear > 0 ? `มีมอนสเตอร์ ${s.monstersNear} ตัวใกล้เมือง` : 'อาณาจักรเพื่อนบ้านบางแห่งเป็นภัย';
-    case 'military': return 'กองทัพยังอ่อนกว่าเพื่อนบ้าน';
+    case 'safety':
+    case 'military': {
+      // ศึกที่ประกาศแล้วมาก่อน: "อีกราว N ชั่วโมงจะรบกับ X"
+      const war = (s.wars || []).find((w) => w.main);
+      if (war) {
+        const enemy = s.neighbors?.find((nb) => nb.id === war.enemy)?.name ?? 'อาณาจักรศัตรู';
+        return `อีกราว ${Math.max(1, Math.round(war.hoursLeft))} ชั่วโมงจะรบกับ ${enemy}`;
+      }
+      if (need === 'safety') return s.monstersNear > 0 ? `มีมอนสเตอร์ ${s.monstersNear} ตัวใกล้เมือง` : 'อาณาจักรเพื่อนบ้านบางแห่งเป็นภัย';
+      return 'กองทัพยังอ่อนกว่าเพื่อนบ้าน';
+    }
     case 'research': return 'วิทยาการของเมืองยังพัฒนาได้อีก';
     case 'education': return `ชาวบ้าน ${s.villagers.length} คนยังไม่มีอาชีพ`;
     case 'diplomacy': return 'ความสัมพันธ์กับอาณาจักรเพื่อนบ้านบางแห่งไม่ค่อยดี';

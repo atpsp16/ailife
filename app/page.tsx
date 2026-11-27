@@ -25,6 +25,8 @@ export default function Page() {
         {/* ใต้แถบบน: แถบสถานะออนไลน์ + "กำลังดูเมืองคู่แข่ง" (ชิปผู้ใช้/เข้าสู่ระบบอยู่ในเมนู — HudDrawer.tsx) */}
         <div className="session-bar">
           <div className="notice-stack">
+            {/* ออนไลน์: มีผู้ชนะ → นับถอยหลังจบซีซั่น (game/ui/season.js, ENGINE.md §21) */}
+            <div id="seasonBanner" className="season-banner" role="status" aria-live="polite" hidden></div>
             <div id="netBanner" className="net-banner" role="status" aria-live="polite" hidden></div>
             {/* ดูเมืองคู่แข่ง = อ่านอย่างเดียว (game/ui/hud.js renderViewBanner, ENGINE.md §19) */}
             <div id="viewBanner" className="view-banner" role="status" aria-live="polite" hidden>

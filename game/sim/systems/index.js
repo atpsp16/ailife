@@ -16,6 +16,7 @@ import { worldEventsSystem, worldEventsCommands } from '@/game/sim/systems/world
 import { aiSystem, aiCommands } from '@/game/ai/aiSystem';
 import { historySystem, historyCommands } from '@/game/sim/systems/history';
 import { questsSystem, questsCommands } from '@/game/sim/systems/quests';
+import { victorySystem, victoryCommands } from '@/game/sim/systems/victory';
 import { kingdomCommands } from '@/game/commands/kingdom';
 
 const MODULES = [
@@ -32,6 +33,7 @@ const MODULES = [
   [worldEventsSystem, worldEventsCommands],
   [aiSystem, aiCommands],                     // onHour: แต่ละเมืองคิดเมื่อถึงเวลา
   [questsSystem, questsCommands],             // onTick ทุก 10 นาที: ภารกิจของเมืองผู้เล่น (§19, ผู้ช่วย2)
+  [victorySystem, victoryCommands],           // onDay: ทางชนะ 4 แบบทุกเมือง (§21, ผู้ช่วย2) — หลังทุกระบบที่ขยับทอง/ดินแดน/ความสัมพันธ์ของวันนั้น
   [historySystem, historyCommands],           // onDay: เก็บสถิติท้ายสุด
 ];
 

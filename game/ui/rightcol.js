@@ -6,6 +6,7 @@ import { gameState } from '@/game/core/state';
 import { canExecute } from '@/game/commands';
 import { questList, questView } from '@/game/sim/systems/quests';
 import { getAlerts } from '@/game/ui/alerts';
+import { victoryBanner } from '@/game/ui/diplomacy';
 import { aiModeOf, controlBlockReason, myKingdom } from '@/game/ui/control';
 import { CATEGORIES } from '@/game/ui/drawer';
 import { actionAttr, escapeHtml, setHtmlIfChanged } from '@/game/utils/dom';
@@ -212,6 +213,9 @@ function renderAlerts(kId) {
   const shown = all.filter((a) => a.key !== 'advice');
   if (panel && list) {
     setHidden(panel, shown.length === 0);
+    // มีเรื่องด่วน (เช่น ถูกประกาศสงคราม) → ยกการ์ดขึ้นเหนือเป้าหมาย/ที่ปรึกษา (styles/layout-a.css .has-danger)
+    const danger = shown.some((a) => a.level === 'danger');
+    if (panel.classList.contains('has-danger') !== danger) panel.classList.toggle('has-danger', danger);
     setHtmlIfChanged($('alertsCount'), String(shown.length));
     const blocked = controlBlockReason(kId);
     setHtmlIfChanged(list, shown.map((a) => `
@@ -233,7 +237,17 @@ function renderAlerts(kId) {
 export function renderRightColumn() {
   if (typeof document === 'undefined') return;
   const kId = myKingdom();
+  renderVictory();
   renderQuest(kId);
   renderAdvice(kId);
   renderAlerts(kId);
+}
+
+/** ประกาศผู้ชนะ (§21 ④: gameState.victory) ใต้การ์ดเมือง — กดแล้วไปแท็บทางชนะ */
+function renderVictory() {
+  const slot = $('victorySlot');
+  if (!slot) return;
+  const html = safe(() => victoryBanner(), '');
+  setHidden(slot, !html);
+  setHtmlIfChanged(slot, html ? `<button type="button" class="victory-link" ${actionAttr('openCategory', 'diplomacy', 'victory')} title="ดูทางชนะทั้งหมด">${html}</button>` : '');
 }

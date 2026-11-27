@@ -12,6 +12,7 @@ import { openClaimModal, resetManualPolicy } from '@/game/ui/settings';
 import { sendPlayerChat } from '@/game/ui/chat';
 import { closeDrawers, menuOpen, openCategory, openPanel, toggleRightColumn } from '@/game/ui/drawer';
 import { closeInspect, toggleFollow } from '@/game/ui/inspect';
+import { showLastSeason } from '@/game/ui/season';
 import { claimKingdom } from '@/game/client/session';
 
 // หน้าต่างและตัวส่งคำสั่งของผู้ช่วย3 เรียกผ่าน namespace (ถ้าฟังก์ชันยังไม่มีจะเตือนแทนที่จะทำให้ทั้งโมดูลโหลดไม่ขึ้น)
@@ -36,6 +37,8 @@ export const actionRegistry = {
   // การ์ดข้อมูลสิ่งที่คลิก (game/ui/inspect.js)
   closeInspect,
   toggleFollow,
+  // ผลซีซั่นก่อน (game/ui/season.js — ปุ่มในหน้าตั้งค่าออนไลน์)
+  showLastSeason,
   // คำสั่งเกม (game/ui/commands.js → dispatchCommand)
   runCommand: fromModule(commands, 'runCommand'),
   runCommandWithValue: fromModule(commands, 'runCommandWithValue'),

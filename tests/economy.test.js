@@ -249,6 +249,40 @@ describe('ตลาดกลาง (market / marketQuote)', () => {
     }
   });
 
+  it('มีพันธมิตร (gameState.pacts §21) → ค่าธรรมเนียมลด allianceFeeCut ไม่ซ้อน | หมดอายุ/สัญญาไม่รุกราน/เมืองหาย = ราคาเดิม | ซื้อแล้วขายคืนยังขาดทุน', () => {
+    const M = BALANCE.economy.market;
+    const plain = { buy: quote('buy', 'wood', 10), sell: quote('sell', 'wood', 10) };
+    expect(plain.buy.allianceDiscount).toBe(0);
+    const now = gameState.minutes;
+    gameState.pacts = [{ id: 'p1', a: 'K2', b: 'K1', type: 'alliance', since: now - 60, until: now + 1440 }];
+    const b = quote('buy', 'wood', 10);
+    const s = quote('sell', 'wood', 10);
+    expect(b.allianceDiscount).toBe(M.allianceFeeCut);
+    expect(b.unitPrice).toBeCloseTo(M.basePrice.wood * (1 + M.buyFee * (1 - M.allianceFeeCut)), 2);
+    expect(s.unitPrice).toBeCloseTo(M.basePrice.wood * (1 - M.sellFee * (1 - M.allianceFeeCut)), 2);
+    expect(b.unitPrice).toBeLessThan(plain.buy.unitPrice);
+    expect(s.unitPrice).toBeGreaterThan(plain.sell.unitPrice);
+    expect(b.unitPrice).toBeGreaterThan(s.unitPrice);
+    // พันธมิตรสองเมืองไม่ลดซ้อน
+    gameState.pacts.push({ id: 'p2', a: 'K1', b: 'K3', type: 'alliance', since: now, until: null });
+    expect(quote('buy', 'wood', 10).unitPrice).toBe(b.unitPrice);
+    // ราคาที่หักจริง = quote
+    const before = K().resources.gold;
+    expect(buy('wood', 10).ok).toBe(true);
+    expect(K().resources.gold).toBe(before - b.gold);
+    // หมดอายุ / ไม่รุกราน / อีกฝ่ายไม่มีแล้ว → ไม่มีส่วนลด
+    for (const pacts of [
+      [{ id: 'p3', a: 'K1', b: 'K2', type: 'alliance', since: now - 2000, until: now }],
+      [{ id: 'p4', a: 'K1', b: 'K2', type: 'nonaggression', since: now, until: null }],
+      [{ id: 'p5', a: 'K1', b: 'K9', type: 'alliance', since: now, until: null }],
+    ]) {
+      gameState.pacts = pacts;
+      expect(quote('buy', 'wood', 10).allianceDiscount).toBe(0);
+      expect(quote('buy', 'wood', 10).unitPrice).toBe(plain.buy.unitPrice);
+    }
+    delete gameState.pacts;
+  });
+
   it('ร้านค้าลดค่าธรรมเนียมและเพิ่มเพดานต่อวัน', () => {
     const noShop = quote('buy', 'food', 10);
     placeBuilding(world, 'K1', 'shop');

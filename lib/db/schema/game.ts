@@ -11,8 +11,32 @@ export const worlds = pgTable("worlds", {
   /** นาทีในเกมต่อ 1 วินาทีจริง */
   timeScale: real("time_scale").notNull().default(3),
   settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+  /** ซีซั่นปัจจุบัน (เริ่ม 1) — มีผู้ชนะแล้วโลกถูกสร้างใหม่ด้วย seed ใหม่และเลขซีซั่น +1 (§21) */
+  season: integer("season").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** หอเกียรติยศ: ผลของแต่ละซีซั่นที่จบแล้ว (§21) */
+export const worldSeasons = pgTable(
+  "world_seasons",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    worldId: uuid("world_id")
+      .notNull()
+      .references(() => worlds.id, { onDelete: "cascade" }),
+    season: integer("season").notNull(),
+    seed: text("seed").notNull(),
+    winnerKingdom: text("winner_kingdom").notNull(),
+    /** เจ้าของเมืองที่ชนะ (null = AI ชนะ) */
+    winnerUserId: text("winner_user_id").references(() => user.id, { onDelete: "set null" }),
+    winnerName: text("winner_name").notNull(),
+    kind: text("kind").notNull(),
+    day: integer("day").notNull(),
+    summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("world_seasons_world_season_uq").on(t.worldId, t.season)],
+);
 
 export const worldMembers = pgTable(
   "world_members",

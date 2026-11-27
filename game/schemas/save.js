@@ -1,4 +1,4 @@
-// ผู้ดูแล: ผู้ช่วย2 — ตรวจและทำความสะอาดไฟล์เซฟ (docs/ENGINE.md หัวข้อ 11) รูปแบบปัจจุบัน v7 (§19) — ไฟล์เก่าแปลงใน persistence/migrate.js ก่อนถึงที่นี่
+// ผู้ดูแล: ผู้ช่วย2 — ตรวจและทำความสะอาดไฟล์เซฟ (docs/ENGINE.md หัวข้อ 11) รูปแบบปัจจุบัน v8 (§21) — ไฟล์เก่าแปลงใน persistence/migrate.js ก่อนถึงที่นี่
 // ไฟล์เซฟมาจากใครก็ได้ จึงแบ่งเป็นสองระดับ:
 //   - โครงสร้างผิด (ไม่ใช่ไฟล์เซฟ, กริดไม่เป็นสี่เหลี่ยมจัตุรัส 24–80, รหัสเมืองผิด/จำนวนเมืองผิด) → ปฏิเสธทั้งไฟล์ (SaveError)
 //   - ค่ารายฟิลด์ผิดหรือขาด → ใช้ค่าตั้งต้น (เมืองเติมด้วย createKingdomObject) หรือตัดรายการนั้นทิ้ง แล้วบอกใน notes
@@ -13,6 +13,7 @@ import { MAIN_QUEST_IDS, QUEST_BASE_KEYS, QUEST_IDS, TIMED_QUEST_IDS, nextQuestI
 import { ACTIVITY_PATTERN } from '@/game/ai/dialogue/activity';
 import { LEGACY_BIOME } from '@/game/config/mapObjects';
 import { BALANCE } from '@/game/config/balance';
+import { VICTORY_KINDS } from '@/game/config/victory';
 import { dayFloat, START_MINUTES } from '@/game/core/clock';
 import { LOG_LIMITS } from '@/game/core/logs';
 
@@ -114,6 +115,10 @@ const gameStateSchema = z.object({
   activeKingdom: z.string().optional().catch(undefined),
   playerKingdom: z.string().optional().catch(undefined),
   victory: z.unknown().optional(),
+  // รอบ C (§21): สงคราม/สัญญา (ตรวจรายรายการใน sanitizeWars/sanitizePacts) + ความยากของ AI คู่แข่ง
+  wars: z.array(z.unknown()).catch([]),
+  pacts: z.array(z.unknown()).catch([]),
+  aiDifficulty: z.enum(['easy', 'normal', 'hard']).catch('normal'),
   overlays: z
     .object({ territory: bool(overlaysDefault.territory), grid: bool(overlaysDefault.grid), fog: bool(overlaysDefault.fog), sfx: bool(overlaysDefault.sfx) })
     .catch({ ...overlaysDefault }),
@@ -166,7 +171,7 @@ const kingdomPatchSchema = z.object({
   lastAction: opt(z.string().transform((s) => cleanText(s, 200))),
 });
 
-function sanitizeKingdom(id, raw) {
+function sanitizeKingdom(id, raw, kingdomSet) {
   const p = kingdomPatchSchema.parse(isPlainObject(raw) ? raw : {});
   const k = createKingdomObject(id, { name: p.name, personality: p.personality });
   k.owner = p.owner ? { userId: p.owner.userId, name: p.owner.name } : null;
@@ -187,9 +192,13 @@ function sanitizeKingdom(id, raw) {
   if (p.techs) k.techs = [...new Set(p.techs.filter((t) => typeof t === 'string' && TECH_IDS.has(t)))];
   // กล่องข้อมูลภายในของแต่ละระบบ: รับเป็น object JSON (เจ้าของระบบตรวจรายละเอียดเองใน onReset)
   for (const box of ['econ', 'society', 'diplo']) if (p[box]) k[box] = p[box];
+  // บัญชีแค้น/บุญคุณ (§21 ①) ตรวจรายคู่ — ส่วนอื่นของ diplo ส่งต่อให้ ensureDiplo (ผู้ช้วย6) ซ่อมเอง
+  if (p.diplo && 'ledger' in p.diplo) k.diplo = { ...p.diplo, ledger: sanitizeLedger(p.diplo.ledger, id, kingdomSet) };
   if (p.ai) k.ai = sanitizeAi(p.ai, k.ai);
   // ภารกิจ (§19): มีเฉพาะเมืองที่ระบบภารกิจเริ่มให้แล้ว — ไม่มีช่องนี้ในไฟล์ = ไม่ใส่ (ระบบเริ่มให้เองใน onReset)
   if (isPlainObject(raw) && 'quest' in raw) k.quest = sanitizeQuest(raw.quest);
+  // ความคืบหน้าทางชนะ (§21 ④) ไม่มีช่องนี้ = ไม่ใส่ (ระบบทางชนะเริ่มให้ใน onReset)
+  if (isPlainObject(raw) && 'victoryProgress' in raw) k.victoryProgress = sanitizeVictoryProgress(raw.victoryProgress);
   return k;
 }
 
@@ -309,10 +318,192 @@ export function sanitizeQuest(raw) {
   return quest;
 }
 
-/** ทางชนะ (จองไว้รอบ C): { kingdomId, kind, day } หรือ null */
+/** ผู้ชนะของโลก (§21): { kingdomId, kind, day } หรือ null — ทางชนะที่ไม่รู้จัก/เมืองที่ไม่มีอยู่ → null */
 function sanitizeVictory(raw, kingdomSet) {
-  if (!isPlainObject(raw) || !kingdomSet.has(raw.kingdomId) || typeof raw.kind !== 'string' || !SLUG.test(raw.kind)) return null;
+  if (!isPlainObject(raw) || !kingdomSet.has(raw.kingdomId) || !VICTORY_KINDS.includes(raw.kind)) return null;
   return { kingdomId: raw.kingdomId, kind: raw.kind, day: Math.max(1, nonNegInt(raw.day)) };
+}
+
+// ---------------------------------------------------------------------------
+// รอบ C (§21): แค้น/บุญคุณ, สงคราม, สัญญา, ความคืบหน้าทางชนะ — ระบบของผู้ช้วย6 (การทูต) / ผู้ช่วย2 (ทางชนะ)
+// ช่องที่ไม่มีในไฟล์ไม่เติมให้ (เจ้าของระบบเติมค่าตั้งต้นเอง) → เซฟ → โหลด → เซฟ ได้ไฟล์เดิม
+// ---------------------------------------------------------------------------
+export const WAR_STATUSES = Object.freeze(['declared', 'paid', 'cancelled', 'won', 'lost']);
+export const PACT_TYPES = Object.freeze(['alliance', 'nonaggression']);
+export const DIPLO_LIMITS = Object.freeze({ wars: 40, pacts: 20 });
+const EXTRA_KEY = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
+const EXTRA_LIMIT = 16;
+
+/** นาทีเกม ≥ 0 หรือ null | undefined = ผิดรูปแบบ */
+const minutesOrNull = (v) => (v === null ? null : finite(v) && v >= 0 ? v : undefined);
+
+/** ทรัพยากรที่มีค่า > 0 (ปัดเป็นจำนวนเต็ม) — {} ถ้าไม่มี */
+function resourceBag(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const key of RESOURCE_KEYS) if (finite(raw[key]) && raw[key] > 0) out[key] = Math.round(raw[key]);
+  return out;
+}
+
+/** ฟิลด์เพิ่มเติมที่ schema ไม่รู้จัก: ส่งต่อเฉพาะค่าเดี่ยว (ตัวเลข/boolean/null/ข้อความสั้น) — ของซ้อนตัดทิ้ง */
+function scalarExtras(raw, known) {
+  const out = {};
+  let n = 0;
+  for (const [key, v] of Object.entries(raw)) {
+    if (n >= EXTRA_LIMIT) break;
+    if (known.has(key) || !EXTRA_KEY.test(key)) continue;
+    if (v === null || typeof v === 'boolean' || finite(v)) out[key] = v;
+    else if (typeof v === 'string') out[key] = cleanText(v, 120);
+    else continue;
+    n++;
+  }
+  return out;
+}
+
+/** เรียง key ตามไฟล์เดิม (key ที่ไฟล์ไม่มีต่อท้าย) ให้ JSON หลังโหลดเหมือนเดิม */
+function inOrderOf(raw, out) {
+  const ordered = {};
+  for (const key of Object.keys(raw)) if (key in out) ordered[key] = out[key];
+  for (const key of Object.keys(out)) if (!(key in ordered)) ordered[key] = out[key];
+  return ordered;
+}
+
+const LEDGER_FIELDS = new Set(['grudge', 'gratitude', 'wars', 'tilesLost', 'lastHostileAt', 'lastKindAt']);
+
+/** kingdom.diplo.ledger[otherId] = { grudge 0–100, gratitude 0–100, wars, tilesLost, lastHostileAt, lastKindAt } */
+export function sanitizeLedger(raw, selfId, kingdomSet) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const [other, e] of Object.entries(raw)) {
+    if (other === selfId || !kingdomSet.has(other) || !isPlainObject(e)) continue;
+    const entry = scalarExtras(e, LEDGER_FIELDS);
+    for (const key of ['grudge', 'gratitude']) if (key in e) entry[key] = finite(e[key]) ? clamp(e[key], 0, 100) : 0;
+    for (const key of ['wars', 'tilesLost']) if (key in e) entry[key] = nonNegInt(e[key]);
+    for (const key of ['lastHostileAt', 'lastKindAt']) if (key in e) entry[key] = minutesOrNull(e[key]) ?? null;
+    out[other] = inOrderOf(e, entry);
+  }
+  return out;
+}
+
+const WAR_FIELDS = new Set(['id', 'attacker', 'defender', 'demand', 'declaredAt', 'battleAt', 'status', 'allies', 'stance', 'front', 'forecast', 'endedAt', 'result']);
+const FORECAST_FIELDS = new Set(['attack', 'defense', 'attackerWin', 'updatedAt']);
+const RESULT_FIELDS = new Set(['won', 'gained', 'loot', 'attack', 'defense', 'paid']);
+
+/** ช่องบนแผนที่ { gx, gy } ที่อยู่ในกริด หรือ null */
+const pointIn = (raw, size) => (isPlainObject(raw) && Number.isInteger(raw.gx) && Number.isInteger(raw.gy) && raw.gx >= 0 && raw.gy >= 0 && raw.gx < size && raw.gy < size ? { gx: raw.gx, gy: raw.gy } : null);
+
+function sanitizeForecast(raw) {
+  if (!isPlainObject(raw)) return null;
+  const out = scalarExtras(raw, FORECAST_FIELDS);
+  for (const key of ['attack', 'defense', 'updatedAt']) if (finite(raw[key])) out[key] = raw[key];
+  if (finite(raw.attackerWin)) out.attackerWin = clamp(raw.attackerWin, 0, 1);
+  return inOrderOf(raw, out);
+}
+
+function sanitizeWarResult(raw) {
+  if (!isPlainObject(raw) || typeof raw.won !== 'boolean') return null;
+  const out = scalarExtras(raw, RESULT_FIELDS);
+  out.won = raw.won;
+  if ('gained' in raw) out.gained = nonNegInt(raw.gained);
+  if ('loot' in raw) out.loot = resourceBag(raw.loot);
+  for (const key of ['attack', 'defense']) if (finite(raw[key])) out[key] = raw[key];
+  if (typeof raw.paid === 'boolean' || (finite(raw.paid) && raw.paid >= 0)) out.paid = raw.paid;
+  return inOrderOf(raw, out);
+}
+
+/** สงครามหนึ่งรายการ (§21 ②) — คู่กรณีไม่มีอยู่/ซ้ำกัน, สถานะไม่รู้จัก, ไม่มี id/เวลาประกาศ → null (ตัดทิ้ง) */
+function sanitizeWar(raw, kingdomSet, size) {
+  if (!isPlainObject(raw)) return null;
+  const id = idOf(raw.id);
+  const { attacker, defender, status } = raw;
+  if (!id || !kingdomSet.has(attacker) || !kingdomSet.has(defender) || attacker === defender || !WAR_STATUSES.includes(status)) return null;
+  if (!finite(raw.declaredAt) || raw.declaredAt < 0) return null;
+  const declaredAt = raw.declaredAt;
+  // พันธมิตรแต่ละฝั่ง: เมืองที่มีอยู่ ไม่ใช่คู่กรณี และไม่อยู่สองฝั่งพร้อมกัน
+  const used = new Set([attacker, defender]);
+  const side = (list) => (Array.isArray(list) ? list : []).filter((k) => kingdomSet.has(k) && !used.has(k) && used.add(k));
+  const allies = isPlainObject(raw.allies) ? raw.allies : {};
+  const demand = resourceBag(raw.demand);
+  const war = {
+    ...scalarExtras(raw, WAR_FIELDS),
+    id,
+    attacker,
+    defender,
+    demand: Object.keys(demand).length ? demand : null,
+    declaredAt,
+    battleAt: finite(raw.battleAt) ? Math.max(declaredAt, raw.battleAt) : declaredAt,
+    status,
+    allies: { attacker: side(allies.attacker), defender: side(allies.defender) },
+  };
+  if ('stance' in raw) war.stance = raw.stance === 'fight' ? 'fight' : null;
+  if ('front' in raw) war.front = pointIn(raw.front, size);
+  if ('forecast' in raw) war.forecast = sanitizeForecast(raw.forecast);
+  if ('endedAt' in raw) war.endedAt = minutesOrNull(raw.endedAt) ?? null;
+  if ('result' in raw) war.result = sanitizeWarResult(raw.result);
+  return inOrderOf(raw, war);
+}
+
+/** gameState.wars ≤ DIPLO_LIMITS.wars: id ซ้ำ → อันแรก | เกินเพดาน → เก็บสงครามที่ยังไม่จบก่อน แล้วที่จบล่าสุด */
+export function sanitizeWars(list, kingdomSet, size) {
+  const seen = new Set();
+  let wars = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const w = sanitizeWar(raw, kingdomSet, size);
+    if (!w || seen.has(w.id)) continue;
+    seen.add(w.id);
+    wars.push(w);
+  }
+  if (wars.length > DIPLO_LIMITS.wars) {
+    const keep = new Set(wars.filter((w) => w.status === 'declared').slice(0, DIPLO_LIMITS.wars));
+    const endedAt = (w) => (finite(w.endedAt) ? w.endedAt : w.declaredAt);
+    const ended = wars.filter((w) => w.status !== 'declared').sort((a, b) => endedAt(b) - endedAt(a));
+    for (const w of ended) {
+      if (keep.size >= DIPLO_LIMITS.wars) break;
+      keep.add(w);
+    }
+    wars = wars.filter((w) => keep.has(w));
+  }
+  return wars;
+}
+
+const PACT_FIELDS = new Set(['id', 'a', 'b', 'type', 'since', 'until']);
+
+/** gameState.pacts ≤ DIPLO_LIMITS.pacts — { id?, a, b, type, since, until (null = ไม่มีกำหนด) } คู่+ชนิดเดิมซ้ำ → อันแรก */
+export function sanitizePacts(list, kingdomSet) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (out.length >= DIPLO_LIMITS.pacts) break;
+    if (!isPlainObject(raw)) continue;
+    const { a, b, type } = raw;
+    if (!kingdomSet.has(a) || !kingdomSet.has(b) || a === b || !PACT_TYPES.includes(type)) continue;
+    const id = idOf(raw.id);
+    if (raw.id !== undefined && !id) continue;
+    const since = finite(raw.since) && raw.since >= 0 ? raw.since : 0;
+    const until = raw.until === undefined || raw.until === null ? null : finite(raw.until) && raw.until >= since ? raw.until : undefined;
+    if (until === undefined) continue;
+    const key = `${[a, b].sort().join('-')}:${type}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const pact = { ...scalarExtras(raw, PACT_FIELDS), a, b, type, since, until };
+    if (id) pact.id = id;
+    out.push(inOrderOf(raw, pact));
+  }
+  return out;
+}
+
+/** kingdom.victoryProgress = { <kind>: { streak, value 0–100, noticeDay? } } เฉพาะทางชนะที่รู้จัก */
+export function sanitizeVictoryProgress(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const kind of VICTORY_KINDS) {
+    const p = raw[kind];
+    if (!isPlainObject(p)) continue;
+    const entry = { streak: nonNegInt(p.streak), value: finite(p.value) ? clamp(Math.round(p.value), 0, 100) : 0 };
+    if (finite(p.noticeDay)) entry.noticeDay = nonNegInt(p.noticeDay);
+    out[kind] = entry;
+  }
+  return out;
 }
 
 function sanitizeRelations(raw, ids) {
@@ -340,6 +531,8 @@ const buildingSchema = z.object({
   kingdom: z.enum(KINGDOM_IDS),
   door: z.object({ gx: z.number().int(), gy: z.number().int() }).optional().catch(undefined),
   level: z.number().optional().catch(undefined),
+  // เสียหายจากสงคราม (§21 ผู้ช่วย3): นาทีงานซ่อมที่เหลือ/ทั้งหมด — ผิดรูปแบบ → ไม่มีความเสียหาย
+  damage: z.object({ left: z.number(), total: z.number() }).optional().catch(undefined),
 });
 
 // เขต (ENGINE.md §20 ธีมโอเอซิส): ชื่อเขตเดิม mint → oasis, amber → desert — แปลงเมื่อตัวสร้างแผนที่ใช้เขตใหม่แล้ว
@@ -473,6 +666,8 @@ function sanitizeGrid(rawGrid, kingdomSet) {
           t.building = { id: idOf(b.id), type: b.type, kingdom: b.kingdom, door, gx, gy };
           // บ้านมีระดับ 1–4 (ไม่มี/ผิด → 1, เกินช่วง → บีบ) ชนิดอื่นไม่มี level
           if (b.type === 'house') t.building.level = clamp(Math.round(finite(b.level) ? b.level : 1), 1, HOUSE_MAX_LEVEL);
+          const dmg = b.damage;
+          if (dmg && finite(dmg.left) && finite(dmg.total) && dmg.left > 0 && dmg.total >= dmg.left && dmg.total <= 1e6) t.building.damage = { left: dmg.left, total: dmg.total };
         }
       }
       row.push(compact({ gx, gy, ...t }));
@@ -543,9 +738,14 @@ function sanitizeKingdomLogs(raw, kingdomSet) {
 // ---------------------------------------------------------------------------
 // id: ไม่ซ้ำกันทั้งไฟล์ และ nextId ต้องมากกว่าทุก id ที่มีอยู่ (กัน nextId ชนของเดิม)
 // ---------------------------------------------------------------------------
-function assignIds(groups, fileNextId) {
+function assignIds(groups, fileNextId, reserved = []) {
   const seen = new Set();
   let maxSuffix = 0;
+  for (const id of reserved) {
+    seen.add(id);
+    const m = /_(\d+)$/.exec(id);
+    if (m) maxSuffix = Math.max(maxSuffix, Number(m[1]));
+  }
   for (const { items } of groups) {
     for (const item of items) {
       if (!item.id || seen.has(item.id)) {
@@ -610,7 +810,7 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
   const notes = [];
 
   const kingdoms = {};
-  for (const id of ids) kingdoms[id] = sanitizeKingdom(id, gs.kingdoms[id]);
+  for (const id of ids) kingdoms[id] = sanitizeKingdom(id, gs.kingdoms[id], kingdomSet);
 
   const { grid, broken, droppedBuildings } = sanitizeGrid(rawWorld.grid, kingdomSet);
   const common = { size, kingdomSet, passthrough };
@@ -624,6 +824,8 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
   const drops = sanitizeList(rawWorld.drops, dropSchema, { ...common, limit: LIST_LIMITS.drops });
 
   const buildings = grid.flat().map((t) => t.building).filter(Boolean);
+  const wars = sanitizeWars(gs.wars, kingdomSet, size);
+  const pacts = sanitizePacts(gs.pacts, kingdomSet);
   const { nextId, reassigned } = assignIds(
     [
       { items: buildings, prefix: 'bld' },
@@ -632,6 +834,8 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
       { items: drops.list, prefix: 'drop' },
     ],
     gs.nextId,
+    // id สงคราม/สัญญาถูกอ้างจากข้อเสนอในคิว จึงไม่ออก id ใหม่ให้ (ไม่มี id = ตัดทิ้งไปแล้ว) แต่ nextId ต้องข้าม id เหล่านี้
+    [...wars, ...pacts].map((x) => x.id).filter(Boolean),
   );
 
   const minutes = gs.minutes;
@@ -655,6 +859,9 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
     history: gs.history.filter(isPlainObject).slice(-LIST_LIMITS.history),
     rngState: gs.rngState,
     nextId,
+    wars,
+    pacts,
+    aiDifficulty: gs.aiDifficulty,
   };
   // ทางชนะ (จองไว้รอบ C): เก็บเฉพาะเมื่อไฟล์มีช่องนี้ ให้เซฟ → โหลด → เซฟได้ไฟล์เดิม
   if ('victory' in rawState) state.victory = sanitizeVictory(rawState.victory, kingdomSet);

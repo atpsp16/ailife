@@ -50,6 +50,15 @@ export default function NewWorldModal() {
               <option value="hard">เอาชีวิตรอด (อาหาร 15, ไม้ 10, หิน 0, ทอง 0)</option>
             </select>
           </label>
+          {/* §21: gameState.aiDifficulty — ความเก่งของเมืองคู่แข่ง (ไม่ใช่ที่ปรึกษาของคุณ) | game/ui/settings.js createNewWorld */}
+          <label className="field">
+            <span className="field-label">ระดับความยาก (ความเก่งของคู่แข่ง)</span>
+            <select id="aiDifficultySelect" defaultValue="normal">
+              <option value="easy">ง่าย — คู่แข่งพัฒนาช้า ไม่ค่อยรุกราน</option>
+              <option value="normal">ปกติ — เล่นดีชนะได้ราววันที่ 60–90</option>
+              <option value="hard">ยาก — คู่แข่งเก่ง รวมหัวสกัดเร็ว</option>
+            </select>
+          </label>
         </div>
         <div className="field">
           <label className="field-label" htmlFor="newSeedInput">รหัสแผนที่ (seed)</label>

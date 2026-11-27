@@ -19,12 +19,9 @@ import * as economyApi from '@/game/sim/systems/economy';
 import { researchOptions } from '@/game/sim/systems/research';
 import { guildInfo } from '@/game/sim/systems/guild';
 import { professionSlots } from '@/game/sim/systems/professions';
-import { cooldownLeft, formatWait, getRelation } from '@/game/sim/systems/diplomacy';
-import { claimCost, landOffer, militaryStrength, pickClaimTiles, warOutlook } from '@/game/sim/systems/territory';
 import { LABOR_FOCUS, LABOR_FOCUS_LABELS } from '@/game/sim/systems/agents';
 import { PERSONALITY_INFO } from '@/game/ai/personalities';
-import { evaluateProposal } from '@/game/ai/negotiation';
-import { bedsOf, freeBuildSlots, hasBuilding, territoryCount } from '@/game/sim/world/grid';
+import { bedsOf, freeBuildSlots, hasBuilding } from '@/game/sim/world/grid';
 import { CHART_SERIES, drawStatsChart } from '@/game/ui/stats-chart';
 import { MAX_TOPIC_LENGTH } from '@/game/ui/commands';
 import * as settings from '@/game/ui/settings';
@@ -108,8 +105,6 @@ const TITLES = {
   guildModal: '⚔️ กิลด์นักผจญภัย & คริสตัล',
   schoolModal: '🏫 โรงเรียน & สายอาชีพ',
   shopModal: '🏠 บ้าน อาคาร & นโยบายเมือง',
-  diplomacyModal: '🤝 การทูต ดินแดน & สงคราม',
-  negotiateModal: '⚖️ เจรจาแลกเปลี่ยนทรัพยากร',
   eventsModal: '📜 บันทึกเหตุการณ์ในโลก',
   aiLogsModal: '🧠 บันทึกการคิดของ AI',
   techModal: '🔬 ผังวิจัยเทคโนโลยี',
@@ -130,208 +125,14 @@ function graphModal() {
   };
 }
 
-function relationView(rel) {
-  // ปัดก่อนคิดป้าย: 9.5 แสดงเป็น 10 ต้องได้ป้าย "เป็นมิตร" ไม่ใช่ "เฉยๆ"
-  const v = Math.round(Number(rel) || 0);
-  const status = v >= 50 ? { label: 'พันธมิตรแน่นแฟ้น', tone: 'ok', variant: 'meter-ok' }
-    : v >= 10 ? { label: 'เป็นมิตร', tone: 'info', variant: '' }
-      : v >= -20 ? { label: 'เฉยๆ', tone: 'muted', variant: '' }
-        : v >= -60 ? { label: 'ตึงเครียด', tone: 'warn', variant: 'meter-danger' }
-          : { label: 'ศัตรู', tone: 'danger', variant: 'meter-danger' };
-  return { ...status, value: v, percent: (v + 100) / 2 };
-}
-
-const NO_LAND_TO_BUY = 'ไม่มีที่ดินติดชายแดนที่ซื้อได้';
-
 /**
  * เหตุผลที่กดคำสั่งนี้ไม่ได้ ('' = กดได้) จาก canExecute (dryRun ของคำสั่งจริง: ไม่แก้ state ไม่สุ่ม)
  * ออนไลน์รันบนสำเนาโลกในเครื่อง ใช้บอกล่วงหน้า เซิร์ฟเวอร์ตรวจซ้ำอีกครั้งเสมอ
- * ข้อควรระวัง: buyLand/conquer สแกนกริดทั้งแผนที่ต่อปุ่ม — ตอนนี้หน้าต่างวาดใหม่เฉพาะตอนเปิด/เปลี่ยนแท็บ/โหลดโลก
- * ถ้าวันหลังจะรีเฟรชหน้าต่างการทูตตาม tick ต้อง throttle
+ * หน้าต่างวาดใหม่เฉพาะตอนเปิด/เปลี่ยนแท็บ/โหลดโลก (คำสั่งบางชนิดสแกนกริดทั้งแผนที่ต่อปุ่ม — ถ้าจะรีเฟรชตาม tick ต้อง throttle)
  */
 function commandBlock(kId, type, params, fallback) {
   const r = canExecute(kId, type, params);
   return r?.ok ? '' : r?.reason || fallback;
-}
-
-// ---------------------------------------------------------------------------
-// คิวข้อเสนอ (docs/ENGINE.md §17, ผู้ช้วย6): kingdom.diplo.inbox = [{ id, type: 'trade'|'land', from, terms, createdAt, expiresAt }]
-// terms = proposal เดียวกับที่ส่งให้ evaluateProposal: trade { give, get } (มุมผู้เสนอ) | land { tiles, price } (ผู้เสนอขอซื้อ)
-// อ่านแบบไม่พังถ้ายังไม่มีฟิลด์ | ปุ่มใช้ canExecute('respondOffer') ทำ disabled + เหตุผล
-// ---------------------------------------------------------------------------
-const inboxOf = (k) => (Array.isArray(k?.diplo?.inbox) ? k.diplo.inbox.filter((o) => o && o.id && o.from) : []);
-const offerTerms = (o) => (o.terms && typeof o.terms === 'object' ? o.terms : o);
-const timeLeftText = (o) => {
-  const left = (Number(o.expiresAt) || 0) - (Number(gameState.minutes) || 0);
-  return Number.isFinite(left) && left > 0 ? formatWait(left) : 'กำลังตัดสิน';
-};
-const bundleText = (b) => (b && b.resource ? `${resName(b.resource)} ${fmt(Number(b.amount) || 0)}` : '–');
-
-/** ข้อความข้อเสนอจากมุมผู้รับ */
-function offerText(o) {
-  const t = offerTerms(o);
-  const from = gameState.kingdoms[o.from]?.name ?? o.from;
-  if (o.type === 'trade') return `[${from}] ให้${bundleText(t.give)} แลกกับ${bundleText(t.get)} ของเรา`;
-  if (o.type === 'land') return `[${from}] ขอซื้อที่ดินชายแดนของเรา ${fmt(Number(t.tiles) || 0)} ช่อง ราคา ทอง ${fmt(Number(t.price) || 0)}`;
-  return `[${from}] ส่งข้อเสนอ`;
-}
-
-/** ถ้าไม่ตอบ สภาเมืองจะตัดสินอย่างไร (evaluateProposal ของผู้ช้วย6: อ่านอย่างเดียว) | คำนวณไม่ได้ = ไม่แสดง */
-function councilAdvice(kId, o) {
-  try {
-    const t = offerTerms(o);
-    const v = evaluateProposal(simulation.context(), kId, { type: o.type, from: o.from, give: t.give, get: t.get, tiles: t.tiles, price: t.price });
-    if (!v || typeof v.accept !== 'boolean') return '';
-    // ประเมิน ณ ตอนวาด — ตอนหมดเวลาสภาเมืองตัดสินใหม่กับ state ตอนนั้น (คลัง/ความสัมพันธ์อาจเปลี่ยน)
-    const now = ' (ประเมินจากสถานการณ์ตอนนี้)';
-    return v.accept ? `ถ้าไม่ตอบ สภาเมืองน่าจะรับข้อเสนอนี้${now}` : `ถ้าไม่ตอบ สภาเมืองน่าจะปฏิเสธ${v.reason ? ` เพราะ${v.reason}` : ''}${now}`;
-  } catch {
-    return '';
-  }
-}
-
-/** ส่วน "ข้อเสนอที่รอตอบ" ของอาณาจักรที่ดูอยู่ (ไม่มีข้อเสนอ = ไม่แสดง) | ดูเมืองอื่นตอนออนไลน์ = แสดงอย่างเดียว ไม่มีปุ่ม */
-function offerInbox(kId, k, canControl, reopenId) {
-  const inbox = [...inboxOf(k)].sort((a, b) => (Number(a.expiresAt) || 0) - (Number(b.expiresAt) || 0));
-  if (!inbox.length) return '';
-  const rows = inbox.map((o) => {
-    const from = gameState.kingdoms[o.from];
-    const actions = canControl ? ['accept', 'reject'].map((which) => {
-      const params = { offerId: o.id, accept: which === 'accept' };
-      const block = commandBlock(kId, 'respondOffer', params, which === 'accept' ? 'รับข้อเสนอนี้ไม่ได้ตอนนี้' : 'ปฏิเสธข้อเสนอนี้ไม่ได้ตอนนี้');
-      return cmdButton(which === 'accept' ? '✅ รับ' : '✖ ปฏิเสธ', 'respondOffer', params, { small: true, tone: which === 'accept' ? 'btn-primary' : 'btn-ghost', reopen: reopenId, disabled: Boolean(block), title: block });
-    }).join(' ') : '';
-    const advice = councilAdvice(kId, o);
-    return `
-      <div class="card card-row"${from ? ` ${kColorStyle(from.hex)}` : ''}>
-        <div class="card-body">
-          <div class="card-title">${o.type === 'land' ? '📜 ขอซื้อที่ดิน' : '⚖️ ข้อเสนอแลกเปลี่ยน'} ${pill('warn', `สภาเมืองตัดสินแทน${timeLeftText(o)}`)}</div>
-          <div class="card-desc">${escapeHtml(offerText(o))}</div>
-          ${advice ? `<div class="card-meta">${escapeHtml(advice)}</div>` : ''}
-        </div>
-        ${actions ? `<div class="card-actions">${actions}</div>` : ''}
-      </div>`;
-  }).join('');
-  return `
-      ${sectionTitle(canControl ? `📨 ข้อเสนอที่รอคุณตอบ (${inbox.length})` : `📨 ข้อเสนอที่รอ ${k.name} ตอบ (${inbox.length})`)}
-      ${hint(canControl ? 'ตอบก่อนหมดเวลา ไม่งั้นสภาเมืองจะตัดสินแทน — ตอนกดรับจะตรวจอีกครั้งว่าทั้งสองฝ่ายยังทำได้' : 'เจ้าของอาณาจักรนี้เป็นผู้ตอบ')}
-      <div class="stack">${rows}</div>`;
-}
-
-/** ป้าย "รอ [ชื่อ] ตอบ" บนการ์ดของอาณาจักร other เมื่อมีข้อเสนอจากเรา (kId) ค้างอยู่ในคิวของเขา */
-function pendingToPill(kId, otherId) {
-  const other = gameState.kingdoms[otherId];
-  const mine = inboxOf(other).filter((o) => o.from === kId);
-  if (!mine.length) return '';
-  const soonest = mine.reduce((a, b) => ((Number(a.expiresAt) || 0) <= (Number(b.expiresAt) || 0) ? a : b));
-  return pill('info', `📨 รอ ${other.name} ตอบ${mine.length > 1 ? ` ${mine.length} รายการ` : ''} (${timeLeftText(soonest)})`);
-}
-
-function diplomacyModal() {
-  const { ctx, kId, k, canControl, world } = view();
-  const C = BALANCE.diplomacy.claim;
-  const claimTiles = pickClaimTiles(ctx, kId, C.tilesPerClaim).length;
-  const claimPrice = claimTiles ? claimCost(ctx, kId, claimTiles) : null;
-  const warWait = cooldownLeft(ctx, kId, 'war');
-  const claimBlock = !canControl ? notYours() : commandBlock(kId, 'claimLand', {}, 'ไม่มีที่ว่างติดเขตแล้ว');
-  const others = Object.keys(gameState.kingdoms).filter((id) => id !== kId);
-
-  const cards = others.map((otherId) => {
-    const o = gameState.kingdoms[otherId];
-    const rel = relationView(getRelation(gameState, kId, otherId));
-    const offer = landOffer(ctx, kId, otherId);
-    const truce = cooldownLeft(ctx, kId, 'truce', otherId);
-    const war = warOutlook(ctx, kId, otherId);
-    const landBlock = !canControl ? notYours() : commandBlock(kId, 'buyLand', { from: otherId }, NO_LAND_TO_BUY);
-    // บุก: เหตุผลจากคำสั่งจริง (เช่น เขตยังไม่ติดกัน) | โอกาสชนะแสดงเมื่อบุกได้ หรือติดแค่ช่วงพักฟื้น/พักรบ
-    const warReason = commandBlock(kId, 'conquer', { target: otherId }, 'บุกไม่ได้ตอนนี้');
-    const warBlock = !canControl ? notYours() : warReason;
-    const warPossible = !warReason || warWait > 0 || truce > 0;
-    const winPct = Math.round(war.winChance * 100);
-    const gift = (resource, amount) => {
-      const block = !canControl ? notYours() : commandBlock(kId, 'gift', { to: otherId, resource, amount }, `${resName(resource)}ไม่พอ`);
-      return cmdButton(`🎁 ส่ง${resName(resource)} ${amount}`, 'gift', { to: otherId, resource, amount }, { small: true, reopen: 'diplomacyModal', disabled: Boolean(block), title: block });
-    };
-    return `
-      <div class="card card-row" ${kColorStyle(o.hex)}>
-        <div class="card-body">
-          <div class="card-title">${escapeHtml(o.color)} ${escapeHtml(o.name)} ${pill(rel.tone, rel.label)} ${pendingToPill(kId, otherId)}</div>
-          <div class="card-desc">${escapeHtml(PERSONALITY_INFO[o.personality]?.label ?? o.regime ?? '')} • พื้นที่ ${territoryCount(world, otherId)} ช่อง • ประชากร ${o.pop} • กำลังรบ ${fmt(militaryStrength(ctx, otherId))}</div>
-          ${meter(rel.percent, rel.variant)}
-          <div class="card-meta">ความสัมพันธ์ ${rel.value} • ${offer.error ? NO_LAND_TO_BUY : `ซื้อที่ดินได้ ${offer.tiles.length} ช่อง ราคา ${offer.price} ทอง`} • ${warPossible ? `ถ้าบุก: โอกาสชนะ ~${winPct}% ใช้อาหาร ${war.foodCost}` : `บุกไม่ได้: ${escapeHtml(warReason)}`}</div>
-        </div>
-        <div class="card-actions">
-          ${gift('food', 20)}
-          ${gift('gold', 10)}
-          ${cmdButton(offer.error ? '📜 ซื้อที่ดิน' : `📜 ซื้อที่ดิน ${offer.tiles.length} ช่อง (${offer.price} ทอง)`, 'buyLand', { from: otherId }, { tone: 'btn-primary', reopen: 'diplomacyModal', disabled: Boolean(landBlock), title: landBlock })}
-          ${cmdButton(`⚔️ บุกยึดดินแดน${warPossible ? ` (~${winPct}%)` : ''}`, 'conquer', { target: otherId }, { tone: 'btn-danger', reopen: 'diplomacyModal', disabled: Boolean(warBlock), title: warBlock || 'อาจแพ้ได้ และความสัมพันธ์จะลดลงมาก' })}
-        </div>
-      </div>`;
-  }).join('');
-
-  return {
-    html: `
-      ${controlNote(canControl)}
-      ${offerInbox(kId, k, canControl, 'diplomacyModal')}
-      <div class="card card-row" ${kColorStyle(k.hex)}>
-        <div class="card-body">
-          <div class="card-title">ดินแดนของ ${escapeHtml(k.name)}</div>
-          <div class="cluster">
-            ${pill('info', `${territoryCount(world, kId)} ช่อง`)}
-            ${pill('muted', `ที่ว่างสร้างอาคาร ${freeBuildSlots(world, kId)} ช่อง`)}
-            ${pill('muted', `กำลังรบ ${fmt(militaryStrength(ctx, kId))}`)}
-            ${k.society?.needsLand ? pill('warn', 'ที่ดินไม่พอสร้างอาคาร') : ''}
-          </div>
-          <div class="card-desc">ผนวกที่ว่างไร้เจ้าของที่ติดเขตเรา: ${claimTiles ? `ได้ ${claimTiles} ช่อง ราคา ${formatCost(claimPrice)}` : 'ไม่มีที่ว่างติดเขตแล้ว'}</div>
-        </div>
-        <div class="card-actions">
-          ${cmdButton(`🚩 ผนวกที่ว่าง${claimTiles ? ` ${claimTiles} ช่อง` : ''}`, 'claimLand', {}, { tone: 'btn-primary', reopen: 'diplomacyModal', disabled: Boolean(claimBlock), title: claimBlock })}
-        </div>
-      </div>
-      ${sectionTitle('ความสัมพันธ์กับอาณาจักรอื่น')}
-      ${others.length ? `<div class="stack">${cards}</div>` : emptyState('ยังไม่มีอาณาจักรอื่นในโลกนี้')}`,
-  };
-}
-
-/** ข้อเสนอแลกเปลี่ยนสำเร็จรูป (อีกฝ่ายตัดสินใจเองว่าจะยอมไหม) */
-const TRADE_PRESETS = [
-  { give: { resource: 'wood', amount: 20 }, get: { resource: 'food', amount: 20 } },
-  { give: { resource: 'food', amount: 20 }, get: { resource: 'wood', amount: 20 } },
-  { give: { resource: 'stone', amount: 15 }, get: { resource: 'gold', amount: 8 } },
-  { give: { resource: 'gold', amount: 10 }, get: { resource: 'stone', amount: 20 } },
-  { give: { resource: 'herbs', amount: 8 }, get: { resource: 'food', amount: 15 } },
-  { give: { resource: 'food', amount: 15 }, get: { resource: 'herbs', amount: 6 } },
-];
-
-function negotiateModal() {
-  const { kId, k, canControl } = view();
-  const others = Object.keys(gameState.kingdoms).filter((id) => id !== kId);
-  const stock = (kk) => RESOURCE_KEYS.map((r) => `${resName(r)} ${Math.floor(kk.resources?.[r] ?? 0)}`).join(' • ');
-  const cards = others.map((otherId) => {
-    const o = gameState.kingdoms[otherId];
-    const rel = relationView(getRelation(gameState, kId, otherId));
-    const buttons = TRADE_PRESETS.map((t) => {
-      const lacking = (k.resources?.[t.give.resource] ?? 0) < t.give.amount;
-      const block = !canControl ? notYours() : lacking ? `${resName(t.give.resource)}ของเราไม่พอ` : '';
-      return cmdButton(`ให้${resName(t.give.resource)} ${t.give.amount} ⇄ ขอ${resName(t.get.resource)} ${t.get.amount}`, 'trade', { to: otherId, give: t.give, get: t.get }, { small: true, reopen: 'negotiateModal', disabled: Boolean(block), title: block });
-    }).join('');
-    return `
-      <div class="card" ${kColorStyle(o.hex)}>
-        <div class="card-body">
-          <div class="card-title">${escapeHtml(o.color)} ${escapeHtml(o.name)} ${pill(rel.tone, `${rel.label} (${rel.value})`)} ${o.ai?.enabled === false ? pill('muted', '👤 ผู้เล่นควบคุม') : ''} ${pendingToPill(kId, otherId)}</div>
-          <div class="card-meta">คลังของเขา: ${escapeHtml(stock(o))}</div>
-          <div class="cluster">${buttons}</div>
-        </div>
-      </div>`;
-  }).join('');
-  return {
-    html: `
-      ${controlNote(canControl)}
-      ${offerInbox(kId, k, canControl, 'negotiateModal')}
-      ${hint(`คลังของ ${k.name}: ${stock(k)}`)}
-      ${hint('อาณาจักรที่ AI ดูแลจะยอมหรือปฏิเสธทันทีตามความต้องการและความสัมพันธ์ | อาณาจักรที่ผู้เล่นควบคุม ข้อเสนอจะรอเขาตอบ ถ้าไม่ตอบทันเวลาสภาเมืองตัดสินแทน')}
-      ${others.length ? `<div class="stack">${cards}</div>` : emptyState('ยังไม่มีคู่เจรจา')}`,
-  };
 }
 
 /** ค่าจ้างมืออาชีพเมื่อคืน (econ.wages ของผู้ช้วย5) — จ่ายไม่ครบ = โบนัสอาชีพลดตามสัดส่วน */
@@ -831,7 +632,7 @@ ${marketSection(gameState, kId, k, canControl, cap, R)}`;
     const sorted = [0, 1, 2].flatMap((r) => cards.filter((c) => c.rank === r));
     return `
       ${sectionTitle(`🏗️ อาคารที่สร้างได้ (ที่ว่างในเขต ${freeBuildSlots(world, kId)} ช่อง)`)}
-      ${k.society?.needsLand ? hint('ที่ดินในเขตไม่พอ ขยายเขตได้ที่หน้าต่าง "การทูต" (ผนวกที่ว่าง/ซื้อที่ดิน)') : ''}
+      ${k.society?.needsLand ? hint('ที่ดินในเขตไม่พอ ขยายเขตได้ที่หมวด "การทูต" แท็บความสัมพันธ์ (ผนวกที่ว่าง/ซื้อที่ดิน)') : ''}
       <div class="build-grid">${sorted.map((c) => c.html).join('')}</div>`;
   };
 
@@ -970,16 +771,27 @@ function helpModal() {
       ${card('2. ประชากรและที่อยู่อาศัย', `สร้างบ้านที่ปุ่ม ${b('อาคาร')} เพื่อเพิ่มเตียง ชาวเมืองเกิดและย้ายเข้าเองเมื่อมีเตียงว่าง อาหารพอ และมีความสุข หรือกด ${b('เชิญผู้อพยพ')} / ${b('จัดเทศกาล')} ในแผงทรัพยากร คนป่วยรักษาด้วยปุ่ม ${b('จ่ายยา')} (ใช้สมุนไพร)`)}
       ${card('3. เศรษฐกิจ', `ชาวเมืองออกเก็บไม้ หิน เบอร์รี สมุนไพร และตกปลา ส่วนหนึ่งประจำอาคารผลิต (ฟาร์ม ท่าเรือ โรงตัดไม้ ฯลฯ) ตั้งภาษี การปันส่วน และงานที่เน้นได้ในหน้าต่าง ${b('อาคาร')} แหล่งทรัพยากรใช้แล้วหมดและงอกใหม่ตามเวลา ตอนนี้เป็น${escapeHtml(plainLabel(season?.name))} (ฤดูหนาวฟาร์มไม่ผลิต และต้องใช้ไม้ทำฟืน)`)}
       ${card('4. อาชีพ กิลด์ และเทคโนโลยี', `สร้างโรงเรียนแล้วเลือกอาชีพได้ที่ปุ่ม ${b('โรงเรียน')} สร้างอาคารกิลด์แล้วรับสมาชิกออกล่ามอนสเตอร์ที่ปุ่ม ${b('กิลด์')} วิจัยเพิ่มผลผลิตที่ปุ่ม ${b('เทคโนโลยี')}`)}
-      ${card('5. ดินแดนและการทูต', `สร้างอาคารได้เฉพาะในเขตตัวเอง ขยายเขตได้ที่ปุ่ม ${b('การทูต')} (ผนวกที่ว่าง ซื้อที่ดิน หรือบุกยึด) แลกเปลี่ยนทรัพยากรที่ปุ่ม ${b('เจรจา')} ดูสถิติย้อนหลังที่ปุ่ม ${b('กราฟ')}`)}
+      ${card('5. ดินแดน การทูต และสงคราม', `สร้างอาคารได้เฉพาะในเขตตัวเอง หมวด ${b('🤝 การทูต')} มีแท็บ ${b('ความสัมพันธ์')} (ผนวกที่ว่าง ซื้อที่ดิน ส่งของขวัญ) · ${b('สงคราม')} (ประกาศแล้วรบเมื่อนับถอยหลังครบ ระหว่างนั้นตำรวจและนักผจญภัยไปรวมพลที่ชายแดน ฝ่ายถูกบุกหลบภัยในบ้าน ถ้าแพ้อาคารชายแดนเสียหายและชาวเมืองต้องซ่อม) · ${b('เจรจา')} (แลกเปลี่ยนทรัพยากรและตอบข้อเสนอ) · ${b('ทางชนะ')} ดูสถิติย้อนหลังที่ปุ่ม ${b('กราฟ')}`)}
       ${card('6. เวลาและไฟล์', `${online ? 'โลกออนไลน์เดินต่อเนื่อง ผู้ดูแลโลกเป็นคนตั้งความเร็ว' : 'ปรับความเร็วด้วยปุ่ม หยุด / 1x / 2x / 4x ด้านบน'} กลางคืน (21:00–05:00) ชาวเมืองกลับบ้านพัก${online ? '' : ` เซฟและโหลดด้วยปุ่ม ${b('เซฟ')} / ${b('โหลด')} และเริ่มใหม่ที่ปุ่ม ${b('โลกใหม่')}`}`)}
     </div>`,
   };
 }
 
 const RENDERERS = {
-  graphModal, diplomacyModal, negotiateModal, schoolModal, guildModal, shopModal,
+  graphModal, schoolModal, guildModal, shopModal,
   techModal, aiChatModal: chatModal, eventsModal, aiLogsModal, helpModal,
 };
+
+/**
+ * หน้าต่างจากไฟล์อื่นลงทะเบียนเอง (เช่น game/ui/diplomacy.js ของผู้ช่วย1): render(tab) → { html, after? }
+ * ใช้ data-reopen / refreshOpenModal / openModalId ได้เหมือนหน้าต่างในไฟล์นี้ | id ซ้ำ = แทนของเดิม
+ */
+export function registerModal(id, render, title) {
+  if (typeof id !== 'string' || !id || id.includes(':') || typeof render !== 'function') return false;
+  RENDERERS[id] = render;
+  if (title) TITLES[id] = String(title);
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // เปิด/ปิดหน้าต่าง

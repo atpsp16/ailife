@@ -16,13 +16,20 @@
 //   - ขนของตอนยืนบนช่องส่งของอยู่แล้ว (ตกปลาบนลาน) → เดินไปส่งที่ศาลากลาง/ช่องอื่น ไม่ส่งที่เดิม
 //   - เด็กไปโรงเรียนช่วงกลางวันถ้าเมืองมีโรงเรียน (ในอาคาร)
 //   - agent.activity = รหัสสั้นของสิ่งที่ทำอยู่ (activityOf) สำหรับ UI/ตัววาดเท่านั้น — ระบบเกมห้ามอ่าน
+// §21 ตอนสงคราม (อ่าน gameState.wars ของผู้ช้วย6 อย่างเดียว ไม่แก้ war | ตัวเลขใน balance.world.agents.war):
+//   toMuster → MOVING / muster → IDLE (ชม.สุดท้าย WORKING) ตำรวจ+นักผจญภัยไปรวมพลใกล้ war.front ฝั่งเขตตัวเอง
+//   ชาวเมืองทุกเมืองเลี่ยงแนวรบ | ฝ่ายรับกลับบ้านหลบภัย (target.shelter) จนผลรบออก
+//   ฝ่ายบุกชนะ → อาคารฝ่ายรับรอบ front เสียหาย (building.damage = { left, total }) → toRepair → MOVING / repair → WORKING
+//   ทั้งหมดเป็นภาพ/พฤติกรรม: ผลรบคิดจาก militaryStrength เดิม อาคารเสียหายไม่มีผลเศรษฐกิจ
 // การเดิน: ความเร็วคงที่ต่อ step ถ้าระยะถึงจุดถัดไป ≤ ระยะที่เดินได้ ให้ถึงทันทีแล้วใช้ระยะที่เหลือเดินต่อ
 //   → ไม่มีการเลยเป้าแล้วเดินกลับไปมา (QA 4) และผลเหมือนกันทุก FPS
 // state ที่ต้องเซฟอยู่ในตัว agent ทั้งหมด (task, target, path, workLeft, waitUntil, carrying, carryAmount, workplaceId)
 // ตัวแปรระดับโมดูลเป็น cache ที่สร้างใหม่ใน onReset เท่านั้น
 import { PROFESSIONS } from '@/game/config/professions';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { buildingName } from '@/game/config/buildingNames';
 import { MAP_OBJECTS, STONE_TYPES, TREE_TYPES } from '@/game/config/mapObjects';
+import { pushEventLog } from '@/game/core/logs';
 import * as economy from '@/game/sim/systems/economy';
 import * as professions from '@/game/sim/systems/professions';
 import * as guild from '@/game/sim/systems/guild';
@@ -53,12 +60,17 @@ export const LABOR_FOCUS_LABELS = Object.freeze({ balanced: 'สมดุล', f
 const STATE_OF = {
   idle: 'IDLE', toGather: 'MOVING', gather: 'WORKING', toStore: 'RETURNING', toStaff: 'MOVING', staff: 'WORKING',
   toHome: 'MOVING', rest: 'RESTING', toHunt: 'MOVING', fight: 'WORKING', wander: 'MOVING',
+  toMuster: 'MOVING', muster: 'IDLE', toRepair: 'MOVING', repair: 'WORKING',
 };
-const MOVING_TASKS = new Set(['toGather', 'toStore', 'toStaff', 'toHome', 'toHunt', 'wander']);
+const MOVING_TASKS = new Set(['toGather', 'toStore', 'toStaff', 'toHome', 'toHunt', 'wander', 'toMuster', 'toRepair']);
+/** งานรวมพลสงคราม (ไม่ถูกขัดด้วยเวลาพัก — ยืนเฝ้าชายแดนทั้งคืน) */
+const WAR_TASKS = new Set(['toMuster', 'muster']);
 /** ผลผลิตอาคาร → ชนิดของที่ถือ (ไอคอนเดิมของตัววาด) */
 const PRODUCE_CARRY = { food: 'berry', wood: 'oak', stone: 'stone', gold: 'gold_ore', herbs: 'herb' };
 /** task ที่ถูกขัดได้เมื่อถึงเวลาพักหรือทำงานไม่ได้ */
-const INTERRUPTIBLE = new Set(['idle', 'toGather', 'gather', 'toStaff', 'staff', 'toHunt', 'fight', 'wander']);
+const INTERRUPTIBLE = new Set(['idle', 'toGather', 'gather', 'toStaff', 'staff', 'toHunt', 'fight', 'wander', 'toRepair', 'repair']);
+/** task ที่ฝ่ายรับเลิกแล้วกลับบ้านหลบภัย (คนประจำอาคาร/เด็กในโรงเรียนอยู่ในอาคารแล้ว ทำกะที่ค้างจนจบก่อน) */
+const SHELTER_FROM = new Set(['idle', 'toGather', 'gather', 'toStaff', 'wander', 'toRepair', 'repair']);
 
 // ---------------------------------------------------------------------------
 // cache ภายใน (สร้างใหม่ได้จาก state ใน onReset)
@@ -67,6 +79,10 @@ const INTERRUPTIBLE = new Set(['idle', 'toGather', 'gather', 'toStaff', 'staff',
 let reservations = new Map();
 /** ช่องส่งของของแต่ละเมือง: { key, byKingdom: Map<kId, Set<index>> } */
 let storeCache = { grid: null, version: null, byKingdom: new Map() };
+/** สงครามที่กำลังนับถอยหลัง (cache ต่อนาที: เป็นฟังก์ชันของ state ล้วน เซฟ/โหลดกลางทางได้ผลเดิม) */
+let warCache = { state: null, minutes: null, list: [] };
+/** อาคารที่เสียหายของแต่ละเมือง: { grid, version, byKingdom: Map<kId, building[]> } */
+let damageCache = { grid: null, version: null, byKingdom: new Map() };
 
 const worldSize = (world) => world.grid.length;
 const keyOf = (world, gx, gy) => gx * worldSize(world) + gy;
@@ -185,6 +201,206 @@ function storeTiles(ctx, kingdomId) {
   return set;
 }
 
+// ---------------------------------------------------------------------------
+// §21 สงคราม: อ่าน gameState.wars อย่างเดียว (ผู้ช้วย6 เป็นเจ้าของ — front คงที่ตั้งแต่ประกาศ, endedAt = นาทีที่ตัดสิน)
+// ---------------------------------------------------------------------------
+const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+
+/**
+ * สงคราม status 'declared' ที่เหลือเวลาถึง battleAt ≤ avoidHours (เรียงตาม battleAt แล้ว id)
+ * → [{ war, front, sides: Map<kId, 'attacker'|'defender'>, muster, shelter, battle }] — ไม่มีสงคราม = [] (ไม่มีงานเพิ่ม)
+ */
+function warsNow(ctx) {
+  const wars = Array.isArray(ctx.state?.wars) ? ctx.state.wars : [];
+  if (warCache.state === ctx.state && warCache.minutes === ctx.minutes && warCache.wars === wars && warCache.count === wars.length) return warCache.list;
+  const WA = ctx.balance.world.agents.war;
+  const list = [];
+  for (const war of WA ? wars : []) {
+    const f = war?.front;
+    if (war?.status !== 'declared' || !Number.isFinite(war.battleAt) || !Number.isFinite(f?.gx) || !Number.isFinite(f?.gy)) continue;
+    const left = war.battleAt - ctx.minutes;
+    if (left > WA.avoidHours * 60) continue;
+    const sides = new Map();
+    const add = (ids, side) => { for (const id of ids ?? []) if (typeof id === 'string' && !sides.has(id)) sides.set(id, side); };
+    add([war.attacker], 'attacker');
+    add([war.defender], 'defender');
+    add(war.allies?.attacker, 'attacker');
+    add(war.allies?.defender, 'defender');
+    // หลัง battleAt แต่ผลรบยังไม่ออก (ตัดสินใน onHour) = ยังประจันหน้าอยู่
+    list.push({
+      war, front: { gx: Math.round(f.gx), gy: Math.round(f.gy) }, sides,
+      muster: left <= WA.musterHours * 60, shelter: left <= WA.shelterHours * 60, battle: left <= WA.battleMinutes,
+    });
+  }
+  list.sort((a, b) => a.war.battleAt - b.war.battleAt || (String(a.war.id) < String(b.war.id) ? -1 : 1));
+  warCache = { state: ctx.state, minutes: ctx.minutes, wars, count: wars.length, list, zones: null };
+  return list;
+}
+
+const warEntry = (ctx, warId) => warsNow(ctx).find((e) => e.war.id === warId) ?? null;
+
+/** ตำรวจ/นักผจญภัยที่ไปรบได้ (ผู้ใหญ่ ทำงานได้ ไม่ได้บาดเจ็บหนักจนต้องถอย) */
+function isFighter(ctx, agent) {
+  if (agent.profession !== 'police' && !agent.inGuild) return false;
+  if (isChild(ctx, agent) || !canWork(ctx, agent)) return false;
+  return !(agent.inGuild && typeof guild.shouldRetreat === 'function' && guild.shouldRetreat(ctx, agent));
+}
+
+/** สงครามที่คนนี้ต้องไปรวมพลตอนนี้ (สงครามที่ใกล้รบที่สุดก่อน) หรือ null */
+function musterDuty(ctx, agent) {
+  const list = warsNow(ctx);
+  if (!list.length) return null;
+  const entry = list.find((e) => e.muster && e.sides.has(agent.kingdom));
+  return entry && isFighter(ctx, agent) ? entry : null;
+}
+
+/** คนนี้เป็นฝ่ายรับที่ต้องหลบภัยในบ้านตอนนี้ไหม (คนที่ต้องไปรวมพลไม่นับ) */
+function mustShelter(ctx, agent) {
+  const list = warsNow(ctx);
+  return list.length > 0 && list.some((e) => e.shelter && e.war.defender === agent.kingdom) && !musterDuty(ctx, agent);
+}
+
+/** แนวรบที่ชาวเมืองเลี่ยง: [[gx, gy, r]] */
+function warZones(ctx) {
+  const list = warsNow(ctx);
+  if (!list.length) return list;
+  if (!warCache.zones) {
+    const r = ctx.balance.world.agents.war.avoidRadius;
+    warCache.zones = list.map((e) => [e.front.gx, e.front.gy, r]);
+  }
+  return warCache.zones;
+}
+const inZones = (zones, gx, gy) => zones.some(([zx, zy, r]) => cheb(zx, zy, gx, gy) <= r);
+
+/** คนนี้ยืนอยู่ในแนวรบที่ศาลากลางของเมืองตัวเองอยู่นอกแนวนั้น (มีที่ให้หนีไป) → ต้องออกมา */
+function leaveWarZone(ctx, agent) {
+  const zones = warZones(ctx);
+  const ax = Math.round(agent.gx), ay = Math.round(agent.gy);
+  if (!zones.length || !inZones(zones, ax, ay)) return false;
+  const hall = hallOf(ctx, agent.kingdom);
+  return !!hall && zones.some(([zx, zy, r]) => cheb(zx, zy, ax, ay) <= r && cheb(zx, zy, hall.gx, hall.gy) > r);
+}
+
+/** ศาลากลางของเมือง (cache คู่กับช่องส่งของ ตาม world.buildingsVersion) */
+function hallOf(ctx, kId) {
+  storeTiles(ctx, kId);
+  if (!storeCache.halls) storeCache.halls = new Map();
+  if (!storeCache.halls.has(kId)) storeCache.halls.set(kId, townHallOf(ctx.world, kId));
+  return storeCache.halls.get(kId);
+}
+
+/**
+ * จุดยืนรวมพลของฝั่งนี้ (cache ใน entry ของนาทีนี้): ช่องเดินได้ของเจ้าของฝั่ง (ผู้บุก/ผู้รับ) ในระยะเดิน musterSlotRadius
+ * จาก front เรียงใกล้ → ไกล (BFS ลำดับคงที่) ไม่ใช่ช่องหน้าประตูอาคาร — สองฝ่ายยืนคนละฝั่งชายแดนหันหน้าเข้าหากัน
+ */
+function musterSlots(ctx, entry, side) {
+  entry.slots ??= {};
+  if (entry.slots[side]) return entry.slots[side];
+  const world = ctx.world;
+  const owner = side === 'attacker' ? entry.war.attacker : entry.war.defender;
+  const WA = ctx.balance.world.agents.war;
+  // ได้จุดยืนน้อยกว่า musterMinSlots (ฝั่งตัวเองแคบ: ลาน/อาคารติดชายแดน) → ค้นต่อได้ถึง 2 เท่าของระยะ
+  const baseSteps = WA.musterSlotRadius;
+  const minSlots = WA.musterMinSlots ?? 0;
+  const doors = new Set();
+  for (const b of kingdomBuildings(world, owner)) if (b.door) doors.add(keyOf(world, b.door.gx, b.door.gy));
+  const start = entry.front;
+  const seen = new Set([keyOf(world, start.gx, start.gy)]);
+  let ring = [start];
+  const slots = [];
+  for (let step = 0; ring.length && (step <= baseSteps || (step <= baseSteps * 2 && slots.length < minSlots)); step++) {
+    const next = [];
+    for (const p of ring) {
+      const t = getTile(world, p.gx, p.gy);
+      // ลานเมืองนับด้วย (เมืองที่ศาลากลางติดชายแดนมีแต่ลาน/อาคารรอบ front) — ยกเว้นช่องหน้าประตูอาคาร
+      if (t && t.owner === owner && tileIsWalkable(t) && !t.building && !doors.has(keyOf(world, p.gx, p.gy))) slots.push({ gx: p.gx, gy: p.gy });
+      if (step >= baseSteps * 2) continue;
+      for (const [dx, dy] of NEIGHBORS4) {
+        const n = getTile(world, p.gx + dx, p.gy + dy);
+        const k = n ? keyOf(world, n.gx, n.gy) : -1;
+        if (!n || seen.has(k) || !tileIsWalkable(n)) continue;
+        seen.add(k);
+        next.push({ gx: n.gx, gy: n.gy });
+      }
+    }
+    ring = next;
+  }
+  entry.slots[side] = slots;
+  return slots;
+}
+
+/**
+ * จุดยืนที่ใกล้ front ที่สุดที่ยังไม่มีใครในสงครามนี้จอง (target ของคนที่กำลังไป/ยืนรวมพล) → ไม่ยืนซ้อนกัน
+ * จุดเต็มหมด (นักรบมากกว่าจุด) → จุดที่มีคนจองน้อยที่สุด
+ */
+function freeMusterSlot(ctx, entry, slots, agent) {
+  const world = ctx.world;
+  const used = new Map();
+  for (const a of world.agents) {
+    if (a === agent || !WAR_TASKS.has(a.task) || a.target?.warId !== entry.war.id) continue;
+    const k = keyOf(world, a.target.gx, a.target.gy);
+    used.set(k, (used.get(k) || 0) + 1);
+  }
+  let best = null, bestN = Infinity;
+  for (const s of slots) {
+    const n = used.get(keyOf(world, s.gx, s.gy)) || 0;
+    if (n < bestN) { best = s; bestN = n; }
+    if (n === 0) break;
+  }
+  return best;
+}
+
+const dirToward = (fromX, fromY, toX, toY) => {
+  const dx = toX - fromX, dy = toY - fromY;
+  return dx >= 0 ? (dy >= 0 ? 'SE' : 'NE') : (dy >= 0 ? 'SW' : 'NW');
+};
+
+/** อาคารที่เสียหายของเมือง (cache ตาม world.buildingsVersion — เพิ่มทุกครั้งที่เสียหาย/ซ่อมเสร็จ) */
+function damagedBuildings(ctx, kId) {
+  const world = ctx.world;
+  const version = world.buildingsVersion ?? 0;
+  if (damageCache.grid !== world.grid || damageCache.version !== version) {
+    const byKingdom = new Map();
+    for (const column of world.grid) {
+      for (const t of column) {
+        const b = t.building;
+        if (b?.damage && b.door) (byKingdom.get(b.kingdom) ?? byKingdom.set(b.kingdom, []).get(b.kingdom)).push(b);
+      }
+    }
+    for (const list of byKingdom.values()) list.sort((a, b) => idOrder(a.id) - idOrder(b.id));
+    damageCache = { grid: world.grid, version, byKingdom };
+  }
+  return damageCache.byKingdom.get(kId) ?? [];
+}
+
+/**
+ * ผลรบออกแล้วในนาทีก่อนหน้า (endedAt = นาทีที่ territory ตัดสิน) และฝ่ายบุกชนะ → อาคารฝ่ายรับรอบ front เสียหาย
+ * เช็ค endedAt ∈ [นาทีนี้ − 1, นาทีนี้) ทุก step → ทำครั้งเดียวต่อสงครามไม่ว่าระบบไหนรันก่อน (ไม่ใช้ rng)
+ */
+function warAftermath(ctx) {
+  const wars = ctx.state?.wars;
+  const WA = ctx.balance.world.agents.war;
+  if (!Array.isArray(wars) || !wars.length || !WA) return;
+  for (const war of wars) {
+    if (!(war?.endedAt >= ctx.minutes - 1 && war.endedAt < ctx.minutes)) continue;
+    if (war.status !== 'won' || war.result?.won === false) continue;
+    const f = war.front;
+    const k = ctx.state.kingdoms[war.defender];
+    if (!k || !Number.isFinite(f?.gx) || !Number.isFinite(f?.gy)) continue;
+    const fx = Math.round(f.gx), fy = Math.round(f.gy);
+    const hit = kingdomBuildings(ctx.world, war.defender)
+      .filter((b) => b.type !== 'townhall' && !b.damage && cheb(b.gx, b.gy, fx, fy) <= WA.damageRadius)
+      .sort((a, b) => cheb(a.gx, a.gy, fx, fy) - cheb(b.gx, b.gy, fx, fy)
+        || Math.abs(a.gx - fx) + Math.abs(a.gy - fy) - Math.abs(b.gx - fx) - Math.abs(b.gy - fy) || idOrder(a.id) - idOrder(b.id))
+      .slice(0, Math.max(0, WA.damageMaxBuildings));
+    if (!hit.length) continue;
+    for (const b of hit) b.damage = { left: WA.repairMinutes, total: WA.repairMinutes };
+    ctx.world.buildingsVersion = (ctx.world.buildingsVersion || 0) + 1;
+    const names = hit.map((b) => buildingName(b.type)).join(', ');
+    pushEventLog(`🔥 [${k.name}] อาคารชายแดนเสียหายจากสงคราม ${hit.length} หลัง (${names}) — ชาวเมืองกำลังซ่อม`, war.defender);
+  }
+}
+
 function hasFishSpotNearby(world, gx, gy) {
   for (const [dx, dy] of NEIGHBORS4) {
     const t = getTile(world, gx + dx, gy + dy);
@@ -224,8 +440,11 @@ function startMove(ctx, agent, task, target) {
   return true;
 }
 
-/** กลับบ้าน | until = เวลา (นาทีเกม) ที่ต้องพักอยู่บ้านอย่างน้อยถึง (กลับก่อนเลิกงานเพราะทำรอบใหม่ไม่ทัน) */
-function goHome(ctx, agent, until = null) {
+/**
+ * กลับบ้าน | until = เวลา (นาทีเกม) ที่ต้องพักอยู่บ้านอย่างน้อยถึง (กลับก่อนเลิกงานเพราะทำรอบใหม่ไม่ทัน)
+ * shelter = หลบภัยสงคราม (§21: ป้าย shelter — อยู่บ้านจนหมดช่วงหลบภัย)
+ */
+function goHome(ctx, agent, until = null, shelter = false) {
   const world = ctx.world;
   const home = buildingById(world, agent.homeId);
   let dest = home?.door && home.kingdom === agent.kingdom ? home.door : null;
@@ -236,22 +455,24 @@ function goHome(ctx, agent, until = null) {
       dest = { gx: (idx / worldSize(world)) | 0, gy: idx % worldSize(world) };
     }
   }
-  const extra = until != null ? { until } : {};
+  const extra = { ...(until != null ? { until } : {}), ...(shelter ? { shelter: true } : {}) };
+  const hasExtra = until != null || shelter;
   if (!dest || (agent.gx === dest.gx && agent.gy === dest.gy)) {
-    setTask(agent, 'rest', dest ? { kind: 'home', gx: dest.gx, gy: dest.gy, ...extra } : (until != null ? { kind: 'none', ...extra } : null));
+    setTask(agent, 'rest', dest ? { kind: 'home', gx: dest.gx, gy: dest.gy, ...extra } : (hasExtra ? { kind: 'none', ...extra } : null));
     return true;
   }
   if (startMove(ctx, agent, 'toHome', { kind: 'home', gx: dest.gx, gy: dest.gy, ...extra })) return true;
   // เดินไปบ้านไม่ได้ (เช่น ถูกตัดขาด) ก็พักตรงที่อยู่
-  setTask(agent, 'rest', until != null ? { kind: 'none', ...extra } : null);
+  setTask(agent, 'rest', hasExtra ? { kind: 'none', ...extra } : null);
   return true;
 }
 
 /**
  * เดินไปลาน/คลัง: ส่งของที่ถือ หรือหนีมอน (flee)
  * ถือของอยู่บนช่องส่งของอยู่แล้ว (ตกปลาจากลาน, อาคารที่ประตูเป็นคลัง) → ไปส่งที่ประตูศาลากลาง หรือช่องส่งของที่ห่าง ≥ 2 ช่อง
+ * shelter = ออกจากแนวรบ/หลบภัยสงคราม (§21 ป้าย shelter แทน flee/carry)
  */
-function goStore(ctx, agent, { flee = false } = {}) {
+function goStore(ctx, agent, { flee = false, shelter = false } = {}) {
   const world = ctx.world;
   const set = storeTiles(ctx, agent.kingdom);
   const A = ctx.balance.world.agents;
@@ -270,7 +491,10 @@ function goStore(ctx, agent, { flee = false } = {}) {
     idleFor(ctx, agent, A.idleRetryMinutes);
     return false;
   }
-  setTask(agent, 'toStore', flee ? { kind: 'store', gx: hit.gx, gy: hit.gy, flee: true } : { kind: 'store', gx: hit.gx, gy: hit.gy }, hit.path);
+  const target = { kind: 'store', gx: hit.gx, gy: hit.gy };
+  if (flee) target.flee = true;
+  if (shelter) target.shelter = true;
+  setTask(agent, 'toStore', target, hit.path);
   return true;
 }
 
@@ -288,6 +512,9 @@ function goGather(ctx, agent, kingdom) {
   const pathR = Math.ceil(A.fleeRadius ?? 0);
   const zones = danger.map(([mx, my]) => [Math.round(mx), Math.round(my), pathR]);
   if (mem) zones.push([mem.gx, mem.gy, memR]);
+  // §21 แนวรบที่ใกล้ถึงเวลารบ: ไม่เลือกแหล่งของในแนวรบ และทางเดินเลี่ยงด้วย (ทุกเมือง)
+  const war = warZones(ctx);
+  zones.push(...war);
   const active = zones.filter(([zx, zy, r]) => r > 0 && Math.max(Math.abs(zx - ax), Math.abs(zy - ay)) > r);
   const avoidPath = active.length ? (gx, gy) => active.some(([zx, zy, r]) => Math.abs(zx - gx) <= r && Math.abs(zy - gy) <= r) : null;
   const plans = gatherPlans(ctx, agent, kingdom).map((wanted) => {
@@ -303,6 +530,7 @@ function goGather(ctx, agent, kingdom) {
   const hit = findNearestRanked(world, agent, (t, gx, gy) => {
     if (danger.some(([mx, my]) => Math.abs(mx - gx) <= avoid && Math.abs(my - gy) <= avoid)) return -1;
     if (mem && Math.abs(mem.gx - gx) <= memR && Math.abs(mem.gy - gy) <= memR) return -1;
+    if (war.length && inZones(war, gx, gy)) return -1;
     const used = reservations.get(keyOf(world, gx, gy)) || 0;
     for (let i = 0; i < plans.length; i++) if (matches(plans[i], t, gx, gy, used)) return i;
     return -1;
@@ -402,12 +630,84 @@ function wander(ctx, agent) {
   return startMove(ctx, agent, 'wander', dest);
 }
 
+/**
+ * §21 เดินไปรวมพลที่จุดยืนของตัวเองใกล้ front (ฝั่งเขตของฝ่ายตัวเอง) | ไม่มีจุดยืน → ประตูศาลากลางตัวเอง
+ * เดินไปไม่ได้ (ถูกตัดขาด/ไกลเกินงบค้นทาง) → ยืนรวมพลตรงที่อยู่
+ */
+function goMuster(ctx, agent, entry) {
+  const world = ctx.world;
+  const side = entry.sides.get(agent.kingdom);
+  const slots = musterSlots(ctx, entry, side);
+  const dest = slots.length ? freeMusterSlot(ctx, entry, slots, agent) : hallOf(ctx, agent.kingdom)?.door;
+  const here = { gx: Math.round(agent.gx), gy: Math.round(agent.gy) };
+  const at = (p) => ({ kind: 'muster', warId: entry.war.id, gx: p.gx, gy: p.gy, fx: entry.front.gx, fy: entry.front.gy });
+  if (dest && !(agent.gx === dest.gx && agent.gy === dest.gy)) {
+    const A = ctx.balance.world.agents;
+    const target = at(dest);
+    const path = findPath(world, agent, target, { maxNodes: Math.max(A.searchMaxNodes * 2, worldSize(world) ** 2) });
+    if (path) {
+      setTask(agent, 'toMuster', target, path);
+      return true;
+    }
+  }
+  setTask(agent, 'muster', at(dest && agent.gx === dest.gx && agent.gy === dest.gy ? dest : here));
+  agent.dir = dirToward(agent.gx, agent.gy, entry.front.gx, entry.front.gy);
+  return true;
+}
+
+/** อาคารเสียหายของเมืองที่ยังมีคนซ่อมไม่ครบ (หลังแรกตาม id) หรือ null */
+function repairTarget(ctx, agent) {
+  const list = damagedBuildings(ctx, agent.kingdom);
+  if (!list.length) return null;
+  const cap = ctx.balance.world.agents.war?.repairersPerBuilding ?? 1;
+  for (const b of list) {
+    let n = 0;
+    for (const a of ctx.world.agents) if (a !== agent && (a.task === 'toRepair' || a.task === 'repair') && a.target?.buildingId === b.id) n++;
+    if (n < cap) return b;
+  }
+  return null;
+}
+
+/** ไปซ่อมอาคาร (ยืนที่ประตู) → 'late' ถ้าไปถึงแล้วเหลือเวลาทำงานไม่ถึง minStaffMinutes */
+function goRepair(ctx, agent, building) {
+  const A = ctx.balance.world.agents;
+  const dest = building.door;
+  const target = { kind: 'repair', gx: dest.gx, gy: dest.gy, buildingId: building.id, buildingType: building.type };
+  if (agent.gx === dest.gx && agent.gy === dest.gy) {
+    setTask(agent, 'repair', target);
+    return true;
+  }
+  const path = findPath(ctx.world, agent, target, { maxNodes: A.searchMaxNodes * 2 });
+  if (!path) return false;
+  if (path.length / walkSpeed(ctx, agent) + (A.minStaffMinutes ?? 0) > minutesToQuit(ctx, agent)) return 'late';
+  setTask(agent, 'toRepair', target, path);
+  return true;
+}
+
+/** ซ่อม 1 นาที: งานซ่อมที่เหลือลด 1 ต่อคน | ครบ → อาคารกลับเป็นปกติ + บันทึกเมือง */
+function repairTick(ctx, agent) {
+  const b = buildingById(ctx.world, agent.target?.buildingId);
+  if (!b?.damage || b.kingdom !== agent.kingdom) {
+    idleFor(ctx, agent, 1);
+    return;
+  }
+  b.damage.left -= 1;
+  if (b.damage.left > 0) return;
+  delete b.damage;
+  ctx.world.buildingsVersion = (ctx.world.buildingsVersion || 0) + 1;
+  const k = ctx.state.kingdoms[b.kingdom];
+  if (k) pushEventLog(`🔨 [${k.name}] ซ่อม${buildingName(b.type)}เสร็จแล้ว`, b.kingdom);
+  setTask(agent, 'idle');
+  agent.waitUntil = ctx.minutes;
+}
+
 /** ตัดสินใจงานถัดไปของคนที่ว่าง */
 function decide(ctx, agent, kingdom) {
   const A = ctx.balance.world.agents;
   if (agent.carrying) return goStore(ctx, agent);
   const child = isChild(ctx, agent);
   if (isRestTimeFor(agent, ctx.minutes, A) || (!child && !canWork(ctx, agent))) return goHome(ctx, agent);
+  if (mustShelter(ctx, agent)) return goHome(ctx, agent, null, true);
   if (agent.danger && !(agent.danger.until > ctx.minutes)) agent.danger = null;
   const homeEarly = () => goHome(ctx, agent, ctx.minutes + Math.max(0, minutesToQuit(ctx, agent)));
   if (child) {
@@ -430,6 +730,13 @@ function decide(ctx, agent, kingdom) {
     if (r === 'late') return homeEarly();
     if (r) return true;
     if (!b || b.kingdom !== agent.kingdom) agent.workplaceId = null;
+  }
+  // §21 อาคารเสียหายหลังสงคราม: คนที่ไม่มีอาคารประจำไปซ่อมก่อนออกไปเก็บของ
+  const broken = repairTarget(ctx, agent);
+  if (broken) {
+    const r = goRepair(ctx, agent, broken);
+    if (r === 'late') return homeEarly();
+    if (r) return true;
   }
   const got = goGather(ctx, agent, kingdom);
   if (got === 'late') return homeEarly();
@@ -562,6 +869,13 @@ function onArrive(ctx, agent) {
     case 'toHome':
       setTask(agent, 'rest', t);
       break;
+    case 'toMuster':
+      setTask(agent, 'muster', t);
+      if (t && Number.isFinite(t.fx)) agent.dir = dirToward(agent.gx, agent.gy, t.fx, t.fy);
+      break;
+    case 'toRepair':
+      setTask(agent, 'repair', t);
+      break;
     case 'toHunt':
       if (t?.kind === 'drop') {
         if (findDrop(ctx.world, t.id) && typeof guild.pickupDrop === 'function') guild.pickupDrop(ctx, agent, t.id);
@@ -624,10 +938,18 @@ const carryResource = (carrying) => (String(carrying).startsWith('crystal_') ? '
 /**
  * รหัสกิจกรรม (docs/ENGINE.md §19) จาก task/target/carrying — สำหรับ UI/ตัววาดเท่านั้น ระบบเกมห้ามอ่าน agent.activity
  * gather:<objectType> work:<buildingType> carry:<resource> home sleep school guild flee idle play
+ * §21: shelter (หลบภัย/ออกจากแนวรบ) muster (ไปรวมพล) battle (ประจันหน้า ชม.สุดท้าย) repair:<buildingType>
  */
 export function activityOf(ctx, agent) {
   const t = agent.target;
   switch (agent.task) {
+    case 'toMuster':
+      return 'muster';
+    case 'muster':
+      return warEntry(ctx, t?.warId)?.battle ? 'battle' : 'muster';
+    case 'toRepair':
+    case 'repair':
+      return `repair:${t?.buildingType ?? buildingById(ctx.world, t?.buildingId)?.type ?? 'building'}`;
     case 'toGather':
     case 'gather':
       return `gather:${t?.objType ?? 'berry'}`;
@@ -636,12 +958,14 @@ export function activityOf(ctx, agent) {
       if (t?.kind === 'school') return 'school';
       return `work:${t?.buildingType ?? buildingById(ctx.world, t?.buildingId)?.type ?? 'building'}`;
     case 'toStore':
+      if (t?.shelter) return 'shelter';
       if (t?.flee || !agent.carrying) return 'flee';
       return `carry:${carryResource(agent.carrying)}`;
     case 'toHome':
-      return 'home';
+      return t?.shelter ? 'shelter' : 'home';
     case 'rest':
-      return isRestTimeFor(agent, ctx.minutes, ctx.balance.world.agents) || beforeOwnWake(ctx, agent) ? 'sleep' : 'home';
+      if (isRestTimeFor(agent, ctx.minutes, ctx.balance.world.agents) || beforeOwnWake(ctx, agent)) return 'sleep';
+      return t?.shelter ? 'shelter' : 'home';
     case 'toHunt':
     case 'fight':
       return agent.carrying ? `carry:${carryResource(agent.carrying)}` : 'guild';
@@ -656,8 +980,18 @@ function tickAgent(ctx, agent, kingdom) {
   const A = ctx.balance.world.agents;
   const child = isChild(ctx, agent);
   const mustRest = isRestTimeFor(agent, ctx.minutes, A) || (!child && !canWork(ctx, agent));
+  // §21 ไม่มีสงครามใกล้รบ = [] (ไม่มีงานเพิ่ม)
+  const wars = warsNow(ctx);
+  const duty = wars.length && !child ? musterDuty(ctx, agent) : null;
 
-  if (mustRest && INTERRUPTIBLE.has(agent.task)) {
+  if (WAR_TASKS.has(agent.task)) {
+    // เลิกรวมพล: จ่ายคำขาด/ยกเลิก/ผลรบออกแล้ว/ป่วยหรือบาดเจ็บ → กลับบ้าน (กลางวันออกทำงานต่อใน step ถัดไป)
+    if (!duty || duty.war.id !== agent.target?.warId) goHome(ctx, agent);
+  } else if (duty && (INTERRUPTIBLE.has(agent.task) || agent.task === 'rest' || agent.task === 'toHome')) {
+    // ตำรวจ/นักผจญภัยถูกเรียกรวมพล (ตื่นมาตอนกลางคืนด้วย) — ถือของอยู่ส่งก่อนแล้วค่อยไป
+    if (agent.carrying) goStore(ctx, agent);
+    else goMuster(ctx, agent, duty);
+  } else if (mustRest && INTERRUPTIBLE.has(agent.task)) {
     if (agent.carrying) goStore(ctx, agent);
     else goHome(ctx, agent);
   } else if (agent.inGuild && (agent.task === 'fight' || agent.task === 'toHunt')
@@ -669,6 +1003,13 @@ function tickAgent(ctx, agent, kingdom) {
     // ไม่ใช่นักผจญภัย: มอนเข้าใกล้ → ทิ้งงานแล้ววิ่งกลับลาน (ของที่ถืออยู่เอาไปส่งด้วย) + จำจุดนั้นไว้สักพัก
     rememberDanger(ctx, agent);
     goStore(ctx, agent, { flee: true });
+  } else if (wars.length && SHELTER_FROM.has(agent.task) && mustShelter(ctx, agent)) {
+    // ฝ่ายรับช่วงท้ายก่อนรบ: เลิกงานนอกอาคารกลับบ้านหลบภัย (ถือของอยู่ส่งก่อน)
+    if (agent.carrying) goStore(ctx, agent, { shelter: true });
+    else goHome(ctx, agent, null, true);
+  } else if (wars.length && !agent.inGuild && FLEE_FROM.has(agent.task) && leaveWarZone(ctx, agent)) {
+    // อยู่ในแนวรบที่ใกล้ถึงเวลารบ → ออกมาที่ลาน (ของที่ถือเอาไปส่งด้วย) | เมืองที่ลานอยู่ในแนวรบเองไม่ต้องหนี
+    goStore(ctx, agent, { flee: true, shelter: true });
   }
 
   switch (agent.task) {
@@ -680,6 +1021,8 @@ function tickAgent(ctx, agent, kingdom) {
       if (beforeOwnWake(ctx, agent)) return;
       // กลับบ้านก่อนเลิกงาน (ทำรอบใหม่ไม่ทัน) → พักจนถึงเวลาเลิกงาน
       if (agent.target?.until > ctx.minutes) return;
+      // §21 ฝ่ายรับหลบภัยอยู่บ้านจนผลรบออก
+      if (wars.length && mustShelter(ctx, agent)) return;
       if (!mustRest && !(agent.inGuild && typeof guild.shouldRetreat === 'function' && guild.shouldRetreat(ctx, agent))) {
         setTask(agent, 'idle');
         agent.waitUntil = ctx.minutes;
@@ -691,6 +1034,13 @@ function tickAgent(ctx, agent, kingdom) {
       return;
     case 'staff':
       if (--agent.workLeft <= 0) finishShift(ctx, agent);
+      return;
+    case 'muster':
+      // ยืนรวมพล | ชม.สุดท้ายจนผลรบออก = ท่าทำงาน (ตัววาดใช้เป็นท่าประจันหน้า)
+      agent.state = warEntry(ctx, agent.target?.warId)?.battle ? 'WORKING' : 'IDLE';
+      return;
+    case 'repair':
+      repairTick(ctx, agent);
       return;
     case 'fight': {
       const mon = findMonster(ctx.world, agent.target?.id);
@@ -800,6 +1150,8 @@ export const agentsSystem = {
   onReset(ctx) {
     reservations = new Map();
     storeCache = { grid: null, version: null, byKingdom: new Map() };
+    warCache = { state: null, minutes: null, list: [] };
+    damageCache = { grid: null, version: null, byKingdom: new Map() };
     for (const a of ctx.world?.agents ?? []) {
       const k = a.target?.res;
       if (k != null) reservations.set(k, (reservations.get(k) || 0) + 1);
@@ -808,6 +1160,7 @@ export const agentsSystem = {
 
   onTick(ctx) {
     const world = ctx.world;
+    if (world?.grid?.length) warAftermath(ctx);
     if (!world?.agents?.length) return;
     const kingdoms = ctx.state.kingdoms;
     for (let i = 0; i < world.agents.length; i++) {
@@ -848,4 +1201,4 @@ function setLaborFocus(ctx, params) {
 export const agentsCommands = { setLaborFocus };
 
 /** สำหรับเทสต์/ดีบัก */
-export const _internal = { reservations: () => reservations, advance, deliver };
+export const _internal = { reservations: () => reservations, advance, deliver, warsNow, musterSlots };

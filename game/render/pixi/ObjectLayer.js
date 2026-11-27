@@ -13,6 +13,7 @@ import { AgentView, DropView, MonsterView } from '@/game/render/pixi/actors';
 import { drawMountainOccluder } from '@/game/render/pixi/GroundLayer';
 import { disposeSprite, disposeTree, place, spec } from '@/game/render/pixi/TextureCache';
 import { doorSide, fitTownhallLabel, glowRadius } from '@/game/world/render/objects';
+import { labelBadgeKey, labelBadges } from '@/game/render/warFx';
 
 // ============================================================================
 // วัตถุบนแผนที่ เรียงความลึกแบบเดียวกับ scene.js
@@ -90,8 +91,9 @@ function townhallName(b) {
 /** isNight = ไฟหน้าต่างติด (กลางคืนและมีคนอยู่ ดู occupancy.js) */
 function buildingKey(b, isWinter, isNight) {
   const cfg = b.cfg || KINGDOM_SPAWNS[b.kingdom] || KINGDOM_PALETTES.K1;
-  const name = b.type === 'townhall' ? townhallName(b) : '';
-  return `B|${b.type}|${b.level ?? ''}|${b.kingdom}|${cfg?.color}|${isWinter ? 1 : 0}|${isNight ? 1 : 0}|${doorSide(b)}|${name}|${spritesVersion()}`;
+  // ศาลากลาง: ชื่อ + ป้ายผู้ชนะ/พันธมิตร (warFx.js) | อาคารเสียหายจากสงคราม (§21) = ภาพมืดลง
+  const name = b.type === 'townhall' ? `${townhallName(b)}|${labelBadgeKey(b.kingdom)}` : '';
+  return `B|${b.type}|${b.level ?? ''}|${b.kingdom}|${cfg?.color}|${isWinter ? 1 : 0}|${isNight ? 1 : 0}|${doorSide(b)}|${b.damage ? 1 : 0}|${name}|${spritesVersion()}`;
 }
 
 let measureCtx = null;
@@ -101,11 +103,12 @@ function buildingSpec(a) {
   const side = doorSide(a.b);
   // ประตู: เก็บแค่ทิศ (ภาพไม่ขึ้นกับตำแหน่งจริงของอาคาร) ด้วยตำแหน่งสมมติ (0,0)
   const b = { type: a.b.type, level: a.b.level, kingdom: a.b.kingdom, cfg: a.b.cfg ? { ...a.b.cfg } : undefined,
-    gx: 0, gy: 0, door: side === 1 ? { gx: 1, gy: 0 } : side === -1 ? { gx: 0, gy: 1 } : null };
+    gx: 0, gy: 0, door: side === 1 ? { gx: 1, gy: 0 } : side === -1 ? { gx: 0, gy: 1 } : null,
+    damage: a.b.damage ? { left: 1, total: 1 } : undefined };
   let half = 40;
   if (b.type === 'townhall') {
     if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
-    half = Math.max(half, Math.ceil(fitTownhallLabel(measureCtx, townhallName(b)).boxW / 2) + 2);
+    half = Math.max(half, Math.ceil(fitTownhallLabel(measureCtx, townhallName(b), labelBadges(b.kingdom)).boxW / 2) + 2);
   }
   const draw = ctx => world.drawBuilding(ctx, 0, 0, b, isWinter, isNight);
   // ภาพวาดสำเร็จรูป: กรอบตามภาพ (+ ป้ายชื่อศาลากลางสูง 21 เหนือยอดภาพ)

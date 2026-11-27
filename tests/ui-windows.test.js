@@ -1,5 +1,5 @@
-// ผู้ดูแล: ผู้ช่วย3 — หน้าต่างทั้ง 11 (game/ui/modals.js) บนโลกจริงทุกระบบ
-// render ได้ทุกอาณาจักร / เปิดหน้าต่างไม่แก้ state และไม่ขยับ rng (ปุ่มใช้ canExecute = dryRun) / แท็บบันทึกเหตุการณ์ / โหมดออนไลน์
+// ผู้ดูแล: ผู้ช่วย3 — หน้าต่างกลาง (game/ui/modals.js) + หมวดการทูตที่ลงทะเบียนผ่าน registerModal (game/ui/diplomacy.js ของผู้ช่วย1)
+// บนโลกจริงทุกระบบ: render ได้ทุกอาณาจักร / เปิดหน้าต่างไม่แก้ state และไม่ขยับ rng (ปุ่มใช้ canExecute = dryRun) / แท็บบันทึกเหตุการณ์ / โหมดออนไลน์
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gameState } from '@/game/core/state';
 import { clearListeners } from '@/game/core/events';
@@ -10,9 +10,13 @@ import { startLocalWorld } from '@/game/client/local';
 import { setOnlineMode, setTransport } from '@/game/client/dispatch';
 import { executeCommand } from '@/game/commands';
 import * as economy from '@/game/sim/systems/economy';
-import { MARKET_AMOUNTS, MARKET_RESOURCES, closeModal, openModal, openModalId, refreshOpenModal } from '@/game/ui/modals';
+import { MARKET_AMOUNTS, MARKET_RESOURCES, closeModal, openModal, openModalId, refreshOpenModal, registerModal } from '@/game/ui/modals';
+import { DIPLO_IDS, DIPLO_MODALS, setVictorySource } from '@/game/ui/diplomacy';
+import * as victorySys from '@/game/sim/systems/victory';
 
-const WINDOWS = ['graphModal', 'diplomacyModal', 'negotiateModal', 'schoolModal', 'guildModal', 'shopModal', 'techModal', 'aiChatModal', 'eventsModal', 'aiLogsModal', 'helpModal'];
+// หมวดการทูต (§21) = หน้าต่างของผู้ช่วย1 ที่ลงทะเบียนเข้าหน้าต่างกลาง (เหมือน events.js ตอนเปิดหน้า)
+const DIPLO = Object.values(DIPLO_IDS);
+const WINDOWS = ['graphModal', ...DIPLO, 'schoolModal', 'guildModal', 'shopModal', 'techModal', 'aiChatModal', 'eventsModal', 'aiLogsModal', 'helpModal'];
 
 // document จำลองเท่าที่ modals.js ใช้ (ไม่มี canvas: กราฟข้ามการวาด)
 const els = new Map();
@@ -32,6 +36,8 @@ beforeAll(() => {
   globalThis.document = { getElementById: el, querySelector: () => null, querySelectorAll: () => [] };
   clearListeners();
   registerAllSystems();
+  setVictorySource(victorySys);
+  for (const [id, render, title] of DIPLO_MODALS) registerModal(id, render, title);
   world = { grid: [], agents: [], monsters: [], drops: [] };
   simulation.attachWorld(world);
   startLocalWorld(world, { seed: 2805, mapSize: 28, kingdoms: ['K1', 'K2', 'K3', 'K4', 'K5'].map((id) => ({ id })) });
@@ -43,7 +49,7 @@ afterAll(() => {
   delete globalThis.document;
 });
 
-describe('หน้าต่างทั้ง 11', () => {
+describe('ทุกหน้าต่าง', () => {
   it('render ได้ทุกอาณาจักร และไม่แก้ state/โลก/rng (รวม canExecute ของปุ่ม)', () => {
     for (const kId of Object.keys(gameState.kingdoms)) {
       gameState.activeKingdom = kId;
@@ -63,8 +69,10 @@ describe('หน้าต่างทั้ง 11', () => {
     openModal('shopModal');
     const disabled = [...body().matchAll(/<button[^>]* disabled[^>]*>/g)].map(([tag]) => tag);
     for (const tag of disabled) expect(tag, tag).toMatch(/title="[^"]+"/);
-    openModal('diplomacyModal');
-    for (const [tag] of body().matchAll(/<button[^>]* disabled[^>]*>/g)) expect(tag, tag).toMatch(/title="[^"]+"/);
+    for (const id of DIPLO) {
+      openModal(id);
+      for (const [tag] of body().matchAll(/<button[^>]* disabled[^>]*>/g)) expect(tag, `${id} ${tag}`).toMatch(/title="[^"]+"/);
+    }
   });
 });
 
@@ -324,15 +332,15 @@ describe('ข้อเสนอที่รอตอบ (คิวข้อเ�
     gameState.activeKingdom = 'K1';
     const k2 = gameState.kingdoms.K2.name, k3 = gameState.kingdoms.K3.name;
     withInbox('K1', offers(), () => {
-      for (const id of ['negotiateModal', 'diplomacyModal']) {
+      for (const id of [DIPLO_IDS.trade]) {
         // canExecute('respondOffer') ของผู้ช้วย6 ต้องไม่แก้ state/rng (เปิดหน้าต่างอย่างเดียว)
         const before = snapshot(world);
         openModal(id);
         expect(snapshot(world), `${id} แก้ state`).toBe(before);
         const html = body();
         expect(html, id).toContain('📨 ข้อเสนอที่รอคุณตอบ (2)');
-        expect(html).toContain(`[${k2}] ให้อาหาร 20 แลกกับไม้ 10 ของเรา`);
-        expect(html).toContain(`[${k3}] ขอซื้อที่ดินชายแดนของเรา 3 ช่อง ราคา ทอง 40`);
+        expect(html).toContain(`${k2} ให้อาหาร 20 แลกกับไม้ 10 ของเรา`);
+        expect(html).toContain(`${k3} ขอซื้อที่ดินชายแดนของเรา 3 ช่อง ราคาทอง 40`);
         expect(html).toContain('สภาเมืองตัดสินแทนอีก 12 ชม.');
         expect(html).toContain('สภาเมืองตัดสินแทนอีก 5 ชม.');
         // เรียงตามเวลาที่จะหมด: ที่ดิน (5 ชม.) มาก่อนการค้า (12 ชม.)
@@ -352,13 +360,13 @@ describe('ข้อเสนอที่รอตอบ (คิวข้อเ�
   it('ไม่มีข้อเสนอ = ไม่มีส่วนนี้ | ออนไลน์ดูอาณาจักรอื่น = เห็นข้อเสนอแต่ไม่มีปุ่ม', () => {
     gameState.activeKingdom = 'K1';
     withInbox('K1', [], () => {
-      openModal('negotiateModal');
+      openModal(DIPLO_IDS.trade);
       expect(body()).not.toContain('📨 ข้อเสนอที่รอ');
     });
     withInbox('K1', offers(), () => {
       setOnlineMode(true);
       setTransport({ kingdomId: 'K3', send() {} });
-      openModal('negotiateModal');
+      openModal(DIPLO_IDS.trade);
       expect(body()).toContain(`📨 ข้อเสนอที่รอ ${gameState.kingdoms.K1.name} ตอบ (2)`);
       expect(respondButtons().length).toBe(0);
       setTransport(null);
@@ -372,13 +380,13 @@ describe('ข้อเสนอที่รอตอบ (คิวข้อเ�
     const m = gameState.minutes;
     const k2 = gameState.kingdoms.K2.name;
     withInbox('K2', [{ id: 'offer_x', type: 'trade', from: 'K1', terms: { give: { resource: 'gold', amount: 5 }, get: { resource: 'stone', amount: 8 } }, createdAt: m, expiresAt: m + 120 }], () => {
-      for (const id of ['negotiateModal', 'diplomacyModal']) {
+      for (const id of [DIPLO_IDS.trade, DIPLO_IDS.relations]) {
         openModal(id);
         expect(body(), id).toContain(`📨 รอ ${k2} ตอบ (อีก 2 ชม.)`);
       }
     });
     withInbox('K1', [null, { id: 'bad' }, { id: 'odd', from: 'K2', type: 'mystery' }, 'x'], () => {
-      openModal('negotiateModal');
+      openModal(DIPLO_IDS.trade);
       expect(body()).toContain('📨 ข้อเสนอที่รอคุณตอบ (1)');
       expect(body()).toContain('ส่งข้อเสนอ');
     });
@@ -420,21 +428,21 @@ describe('คิวข้อเสนอ: ครบวงจรกับคำ�
     const offerId = res.data.offerId;
 
     gameState.activeKingdom = 'K1';
-    openModal('negotiateModal');
-    expect(body()).toContain(`[${k2.name}] ให้อาหาร 10 แลกกับไม้ 5 ของเรา`);
+    openModal(DIPLO_IDS.trade);
+    expect(body()).toContain(`${k2.name} ให้อาหาร 10 แลกกับไม้ 5 ของเรา`);
     expect(body()).toContain('ถ้าไม่ตอบ สภาเมืองน่าจะ');
     const accept = [...body().matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].find(([, a, l]) => a.includes(offerId) && l.includes('รับ'));
     expect(accept, 'ปุ่มรับ').toBeTruthy();
     expect(accept[1]).not.toMatch(/ disabled/);
 
     gameState.activeKingdom = 'K2';
-    openModal('negotiateModal');
+    openModal(DIPLO_IDS.trade);
     expect(body()).toContain(`📨 รอ ${k1.name} ตอบ`);
 
     // ไม้ไม่พอแล้ว → ปุ่มรับปิดพร้อมเหตุผลจากคำสั่งจริง
     gameState.activeKingdom = 'K1';
     k1.resources.wood = 0;
-    openModal('negotiateModal');
+    openModal(DIPLO_IDS.trade);
     const blocked = [...body().matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].find(([, a, l]) => a.includes(offerId) && l.includes('รับ'));
     expect(blocked[1]).toMatch(/ disabled/);
     expect(blocked[1]).toMatch(/title="[^"]*ไม่พอ[^"]*"/);
@@ -445,7 +453,7 @@ describe('คิวข้อเสนอ: ครบวงจรกับคำ�
     expect(answer.ok, answer.reason).toBe(true);
     expect(k1.resources.food).toBe(10);
     expect(k1.resources.wood).toBe(45);
-    openModal('negotiateModal');
+    openModal(DIPLO_IDS.trade);
     expect(body()).not.toContain('📨 ข้อเสนอที่รอคุณตอบ');
 
     Object.assign(k1, { diplo: saved.d1 }); Object.assign(k2, { diplo: saved.d2 });
@@ -516,7 +524,7 @@ describe('หน้าต่างอาคาร: บ้านอัปเก�
 // §19: 1 ผู้เล่น = 1 เมือง (ดูเมืองอื่นอ่านอย่างเดียว) + หน้าต่างอาคารแยกแท็บ (UI แบบ A) + ปุ่มเลือกที่วาง
 // ---------------------------------------------------------------------------
 describe('ดูเมืองอื่น = อ่านอย่างเดียว (§19)', () => {
-  const CONTROL_WINDOWS = ['shopModal', 'schoolModal', 'guildModal', 'diplomacyModal', 'negotiateModal', 'techModal'];
+  const CONTROL_WINDOWS = ['shopModal', 'schoolModal', 'guildModal', DIPLO_IDS.relations, DIPLO_IDS.war, DIPLO_IDS.trade, 'techModal'];
   const cmdButtons = () => [...body().matchAll(/<button[^>]*data-action="(runCommand|pickBuildSite)"[^>]*>/g)].map(([tag]) => tag);
 
   it('ดูเมืองคู่แข่ง: ปุ่ม/ตัวเลือกสั่งงานทุกอันปิดพร้อมเหตุผล "ดูอยู่:" + ปุ่มกลับเมืองของฉัน | ดูเมืองตัวเอง: สั่งได้', () => {

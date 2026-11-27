@@ -205,6 +205,7 @@ export const AI = {
     opportunistRelation: 20,
     opportunistWinChance: 0.75, // บุคลิกก้าวร้าวบุกได้แม้ไม่ขาดที่ดิน ถ้าโอกาสชนะสูงขนาดนี้
     warAmbition: 0.5, // ลัทธิทหาร: คะแนนพื้นฐานของการบุก (× militarism) เมื่อผ่านเกณฑ์โอกาสชนะ — กองทัพที่สะสมไว้มีไว้ใช้
+    warDemandGold: 0.4, // ประกาศสงครามพร้อมคำขาด: ช่วยเรื่องทองด้วย (อีกฝ่ายอาจยอมจ่าย)
     warSameTargetDays: 14, // ลัทธิทหารไม่บุกเมืองเดิมซ้ำภายในกี่วัน (นานกว่าพักรบ) กระจายสงคราม ไม่รุมเมืองเดียวจนล่ม
     // มอนสเตอร์ขโมยอาหารในคลัง (perception.raidLoss) → กิลด์/ตำรวจ/รับนักผจญภัย ช่วยเรื่องอาหารด้วย (× ยอดที่ถูกขโมย ÷ อาหารที่กินต่อวัน สูงสุด 1)
     // ทำให้เก็บของรอสร้างได้แม้อาหารวิกฤต (ไม่งั้นเน้นหาอาหารตลอด ไม้ไม่พอสร้างตำรวจ มอนก็ขโมยต่อ)
@@ -261,6 +262,64 @@ export const AI = {
     peaceRelation: -20, // ต่ำกว่านี้และไม่อยากรบ → ส่งของขวัญขอคืนดี
   },
 
+  // สงครามประกาศก่อน (ENGINE §21) — การตัดสินใจของ AI ระหว่างนับถอยหลัง (game/ai/war.js) ทุกชั่วโมงเกม
+  war: {
+    prepWin: 0.7, // ช่วงนับถอยหลัง: เร่งกองทัพ/ป้องกันจนโอกาสชนะของฝั่งเราถึงนี้
+    prepRange: 0.5, // ความต้องการ = prepNeed × (prepWin − โอกาสชนะ) ÷ ค่านี้
+    prepNeed: 0.9,
+    askAllyWin: 0.4, // ฝ่ายรับขอพันธมิตรช่วยเมื่อโอกาสที่ฝ่ายบุกชนะถึงนี้
+    maxAllyAsks: 2, // ขอได้กี่เมืองต่อสงคราม (ชั่วโมงละเมือง)
+    cancelMargin: 0.2, // ฝ่ายบุกเลิกสงครามเมื่อโอกาสชนะต่ำกว่า min(minWinChance ของบุคลิก, โอกาสตอนประกาศ) − ค่านี้ (อีกฝ่ายได้พันธมิตร/เตรียมทัน)
+    cancelMinHours: 6, // และประกาศมาแล้วอย่างน้อยเท่านี้ (ไม่ให้เห็นประกาศแล้วยกเลิกทันที)
+    peaceOfferWin: 0.6, // ฝ่ายรับที่ไม่มีคำขาดให้จ่าย ยื่นขอสงบศึกด้วยทองเมื่อโอกาสที่ฝ่ายบุกชนะถึงนี้
+    peaceGoldShare: 0.8, // × คำขาดที่แนะนำ (และไม่เกินครึ่งของทองที่มี)
+  },
+
+  // ข้อเสนอเหตุการณ์ที่ AI ยื่นเอง (§21) ผ่านคำสั่ง propose — ทางเลือกในรอบคิดปกติ
+  events: {
+    helpFoodNeed: 0.75, // ความต้องการอาหารถึงนี้ → ขอความช่วยเหลือจากเพื่อนบ้านที่มีอาหารเหลือ
+    helpDays: 3, // ขออาหารพอกินกี่วัน
+    helpContrib: 0.8,
+    helpCooldownDays: 2,
+    allianceRelation: 50, // สนิทถึงนี้ → ชวนเป็นพันธมิตร (มีศัตรูร่วม: ลดเกณฑ์ลง balance.diplomacy.alliance.commonEnemyBonus)
+    allianceContrib: { safety: 0.5, diplomacy: 0.6 },
+    allianceBase: 0.12, // × 2 เมื่อมีศัตรูร่วม
+    allianceCooldownDays: 5,
+    peaceGrudge: 35, // เมืองนั้นแค้นเราถึงนี้ และเป็นภัย/เราไม่อยากรบ → จ่ายทองขอคืนดี
+    peaceThreat: 0.4,
+    peaceGoldShare: 0.5, // ไม่จ่ายเกินสัดส่วนนี้ของทองที่มี
+    peaceContrib: { safety: 0.6, diplomacy: 0.8 },
+    peaceCooldownDays: 4,
+  },
+
+  // ทางชนะ (§21): AI ไล่ทางตามบุคลิก (personality.victoryKind) + รวมหัวสกัดเมืองที่ใกล้ชนะ
+  // share 0..1 = ใกล้ชนะแค่ไหน (ความคืบหน้าครึ่งหนึ่ง + วันติดกันครึ่งหนึ่ง — victoryLeader ของผู้ช่วย2)
+  victory: {
+    pushFrom: 0.2, // ทางของบุคลิกคืบหน้าถึงนี้ → ทางเลือกที่ตรงทาง (tags) ได้ utility × (1 + pushBonus × share)
+    // batch 28×5 × 5 seed (normal, 90 วัน): 0.6 → AI ชนะครบ 5/5 วันที่ 78–85 (เร็วกว่าเป้า 90–120) | 0.3 → 3/5 วันที่ 82–86
+    pushBonus: 0.3,
+    tags: {
+      economy: ['gold', 'housing', 'trade'],
+      culture: ['research', 'education', 'festival'],
+      peace: ['peace', 'growth'],
+      empire: ['land', 'war'],
+    },
+    peaceWarDamp: 0.4, // ทางสันติภาพคืบหน้า → utility ของการประกาศสงคราม × (1 − ค่านี้ × share) (สงครามทำให้ทางนี้พัง)
+    blockFrom: 0.55, // เมืองอื่นใกล้ชนะถึงนี้ = ผู้นำ → เป็นศัตรูร่วม (ชวนกันเป็นพันธมิตร) บุกได้แม้ไม่เป็นศัตรู ชวนเมืองอื่นมารุม
+    blockTradeFrom: 0.65, // ถึงนี้ → เมือง AI ไม่ค้าขาย/ไม่ขายที่/ไม่ช่วยเมืองนั้น (reasonKey 'leader')
+    blockWar: 0.5, // คะแนนพื้นฐานของการประกาศสงครามกับผู้นำ × share
+    nearChatFrom: 0.6, // ผู้นำใกล้ชนะถึงนี้ → คุยเตือนกันในแชท (near_victory)
+  },
+
+  // ระดับความยาก (gameState.aiDifficulty — ENGINE §21) ปรับเฉพาะเมือง AI คู่แข่ง (ai.mode auto) ไม่ใช่ที่ปรึกษาของผู้เล่น
+  //   intervalMult คูณช่วงรอบคิด | extraActions เพิ่ม/ลดคำสั่งต่อรอบ | noiseMult คูณความสุ่มของการให้คะแนน (พลาดง่ายขึ้น)
+  //   minWinShift เลื่อนโอกาสชนะขั้นต่ำก่อนบุก | aggressionMult คูณ utility ของการประกาศสงคราม
+  difficulty: {
+    easy: { intervalMult: 1.5, extraActions: -1, noiseMult: 3, minWinShift: 0.1, aggressionMult: 0.7 },
+    normal: { intervalMult: 1, extraActions: 0, noiseMult: 1, minWinShift: 0, aggressionMult: 1 },
+    hard: { intervalMult: 0.7, extraActions: 1, noiseMult: 0.5, minWinShift: -0.05, aggressionMult: 1.2 },
+  },
+
   // วันที่ต้องรอก่อนทำสิ่งเดิมซ้ำ (key = ชื่อคำสั่ง หรือ ชื่อคำสั่ง:รายละเอียด)
   // ตลาดกลาง (คำสั่ง market ของผู้ช้วย5): ซื้ออาหารยามขาด, ขายของล้นคลัง/ขายเพื่อหาทองให้แผนสำคัญ
   market: {
@@ -293,6 +352,8 @@ export const AI = {
     buyLand: 2,
     claimLand: 1,
     conquer: 4,
+    declareWar: 4,
+    propose: 2, // ทางเลือกกำหนดเองได้ (events.*CooldownDays)
     research: 0.5,
     assignProfession: 0.5,
     recruitGuild: 1,
@@ -363,6 +424,8 @@ export const AI = {
   //   tradeGreed   อีกฝ่ายต้องให้มูลค่ามากกว่าที่เสียกี่เท่าจึงยอมค้า
   //   landSale     { minRelation, markup } เงื่อนไขขายที่ดิน | generosity ตัวคูณการให้ของขวัญ/ช่วยเหลือ
   //   relationBias เลื่อนค่ากลางที่ความสัมพันธ์ค่อยๆ กลับไปหา (รวมของสองเมือง) เช่น จักรวรรดิทำให้เพื่อนบ้านไม่ไว้ใจ
+  //   tributePride 0..1 ความหยิ่งเมื่อถูกยื่นคำขาด (สูง = ไม่ค่อยยอมจ่าย) | demandShare สัดส่วนคำขาดตอนประกาศสงคราม (0 = ไม่ยื่นคำขาด บุกเอาดินแดน)
+  //   victoryKind ทางชนะที่บุคลิกไล่ (economy | culture | peace | empire — §21)
   personalities: {
     monarchy: {
       needWeights: { stability: 1.3, safety: 1.2, food: 1.1, housing: 1.0, diplomacy: 0.9 },
@@ -377,6 +440,9 @@ export const AI = {
       landSale: { minRelation: 20, markup: 1.2 },
       generosity: 0.8,
       relationBias: 0,
+      tributePride: 0.5,
+      demandShare: 0.3,
+      victoryKind: 'economy',
     },
     republic: {
       needWeights: { stability: 1.3, health: 1.2, growth: 1.2, housing: 1.1, diplomacy: 1.1, safety: 0.9 },
@@ -391,6 +457,9 @@ export const AI = {
       landSale: { minRelation: 10, markup: 1.0 },
       generosity: 1.0,
       relationBias: 5,
+      tributePride: 0.3,
+      demandShare: 0,
+      victoryKind: 'culture',
     },
     federation: {
       needWeights: { diplomacy: 1.5, trade: 1.3, stability: 1.1, health: 1.1 },
@@ -405,6 +474,9 @@ export const AI = {
       landSale: { minRelation: 0, markup: 0.9 },
       generosity: 1.4,
       relationBias: 10,
+      tributePride: 0.4,
+      demandShare: 0,
+      victoryKind: 'peace',
     },
     merchant: {
       needWeights: { gold: 1.5, trade: 1.6, land: 1.2, storage: 1.2, diplomacy: 1.1 },
@@ -419,6 +491,9 @@ export const AI = {
       landSale: { minRelation: -10, markup: 1.3 },
       generosity: 0.7,
       relationBias: 5,
+      tributePride: 0.2,
+      demandShare: 0.5,
+      victoryKind: 'economy',
     },
     empire: {
       needWeights: { land: 1.5, military: 1.4, safety: 1.2, growth: 1.1, gold: 1.1, diplomacy: 0.6, trade: 0.8 },
@@ -433,6 +508,9 @@ export const AI = {
       landSale: { minRelation: 50, markup: 1.5 },
       generosity: 0.5,
       relationBias: -20,
+      tributePride: 0.9,
+      demandShare: 0.2,
+      victoryKind: 'empire',
       militarism: 1, // สะสมกองทัพจนได้เปรียบแล้วบุก (ดู shape.arms* และ contrib.war*) — บุคลิกอื่นเป็น 0
     },
   },

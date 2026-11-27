@@ -162,6 +162,9 @@ export const ECONOMY = {
     dailySell: { food: 60, wood: 60, stone: 40, herbs: 20 },
     capPerShop: 0.5,
     maxShops: 2,
+    // มีพันธมิตร (gameState.pacts type alliance §21) ≥ 1 เมือง → ค่าธรรมเนียมตลาด × (1 − ค่านี้) ไม่ซ้อนตามจำนวนพันธมิตร
+    //   เช่น ซื้อ 50% → 40%, มีร้านค้า 30% → 24% | ผลทางเศรษฐกิจอีกอย่างของพันธมิตรคือเกณฑ์ค้าขายระหว่างกันลด (diplomacy.pact.alliance.tradeDiscount ของผู้ช้วย6)
+    allianceFeeCut: 0.2,
     maxAmount: 500,               // จำนวนต่อคำสั่งสูงสุด
   },
 

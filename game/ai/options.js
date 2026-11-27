@@ -10,11 +10,11 @@ import { PROFESSIONS } from '@/game/config/professions';
 import { seasonOf } from '@/game/core/clock';
 import { buildingCost } from '@/game/sim/systems/economy';
 import { researchCost } from '@/game/sim/systems/research';
-import { claimCost } from '@/game/sim/systems/territory';
+import { claimCost, maxDemand } from '@/game/sim/systems/territory';
 import { idOrder, townHallOf } from '@/game/sim/world/grid';
 import { clamp01 } from '@/game/ai/economyView';
 import { marketOptions } from '@/game/ai/market';
-import { evaluateProposal } from '@/game/ai/negotiation';
+import { commonEnemy, evaluateProposal } from '@/game/ai/negotiation';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
@@ -413,10 +413,11 @@ function landOptions(ctx, s, needs, nb) {
       pre: { intent: 'propose_land', slots: (p, check) => ({ target: nb.id, gold: check?.data?.price, tiles: check?.data?.tiles }) },
     });
   }
-  // สงคราม: ต้องติดชายแดน ไม่อยู่ในช่วงพักรบ เป็นศัตรู (หรือบุคลิกก้าวร้าวที่ขาดที่ดิน) และโอกาสชนะพอ
+  // สงคราม (ประกาศก่อน §21): ต้องติดชายแดน ไม่อยู่ในช่วงพักรบ/สัญญา/สงครามเดิม เป็นศัตรู (หรือบุคลิกก้าวร้าวที่ขาดที่ดิน) และโอกาสชนะพอ
   const p = s.personality;
   const W = ctx.balance.ai.diplomacy;
-  if (!nb.touching || !nb.outlook || nb.truceLeft > 0) return list;
+  const diff = ctx.balance.ai.difficulty?.[s.difficulty] ?? {};
+  if (!nb.touching || !nb.outlook || nb.truceLeft > 0 || nb.pact || nb.atWar) return list;
   if (nb.sellableBorder < ctx.balance.diplomacy.war.minTilesOnWin) return list; // ชายแดนไม่มีที่ว่างให้ยึด
   if (!p.firstStrike && !nb.attackedUs) return list; // สหพันธรัฐไม่บุกก่อน
   const hostile = nb.relation <= W.warRelation || nb.attackedUs;
@@ -424,19 +425,80 @@ function landOptions(ctx, s, needs, nb) {
   // บุคลิกก้าวร้าว (จักรวรรดิ) บุกเพื่อนบ้านที่ไม่สนิทเมื่อขาดที่ดิน หรือเมื่อเห็นว่าชนะง่าย
   const opportunist = p.aggression >= C.opportunistAggression && nb.relation < C.opportunistRelation
     && ((needs.land ?? 0) >= C.opportunistLand || win >= C.opportunistWinChance);
-  if (!hostile && !opportunist) return list;
+  // รวมหัวสกัดเมืองที่ใกล้ชนะ (§21): ผู้นำนับเป็นเป้าหมายแม้ไม่เป็นศัตรู
+  const V = ctx.balance.ai.victory;
+  const leader = s.victory?.leader;
+  const blocking = Boolean(leader && leader.kingdomId === nb.id);
+  if (!hostile && !opportunist && !blocking) return list;
   if ((needs.food ?? 0) > C.warFoodLimit) return list;
-  if (win < p.minWinChance) return list;
+  if (win < p.minWinChance + num(diff.minWinShift)) return list;
   const militarism = p.militarism ?? 0;
+  const peaceDamp = s.victory?.kind === 'peace' ? 1 - V.peaceWarDamp * num(s.victory.share) : 1; // ทางสันติภาพไม่อยากรบ
+  const base = (militarism > 0 ? militarism * C.warAmbition : 0) + (blocking ? V.blockWar * leader.share : 0);
+  // คำขาด: บุคลิกที่ชอบทอง (demandShare) ยื่นให้จ่ายทอง ≈ ทองของอีกฝ่าย × demandShare × โอกาสชนะ (ไม่เกินเพดานตามขนาดเมือง)
+  const DM = ctx.balance.diplomacy.war.demand;
+  const ask = Math.min(maxDemand(ctx.state, nb.id, ctx.balance), Math.floor(num(nb.resources?.gold) * p.demandShare * win));
+  const variants = ask >= DM.min ? [{ target: nb.id, demand: { gold: ask } }, { target: nb.id }] : [{ target: nb.id }];
   list.push({
-    type: 'conquer', params: { target: nb.id }, key: `conquer:${nb.id}`, target: nb.id,
-    label: `ยกทัพบุกชายแดนของ ${nb.name}`, contrib: { land: C.warLand * win, safety: nb.attackedUs ? C.warRevenge : C.warSafety },
-    // ลัทธิทหาร: กองทัพที่สะสมไว้มีไว้ใช้ (ผ่านเกณฑ์โอกาสชนะแล้ว) และเว้นเมืองเดิมนานกว่าพักรบ
-    ...(militarism > 0 ? { base: militarism * C.warAmbition, cooldownDays: C.warSameTargetDays } : {}),
+    type: 'declareWar', params: variants[0], variants, key: `war:${nb.id}`, target: nb.id,
+    label: ask >= DM.min ? `ประกาศสงครามกับ ${nb.name} (คำขาด ${ask} ทอง)` : `ประกาศสงครามกับ ${nb.name}`,
+    contrib: { land: C.warLand * win, safety: nb.attackedUs ? C.warRevenge : C.warSafety, ...(ask >= DM.min ? { gold: C.warDemandGold } : {}) },
+    // ลัทธิทหาร: กองทัพที่สะสมไว้มีไว้ใช้ (ผ่านเกณฑ์โอกาสชนะแล้ว) และเว้นเมืองเดิมนานกว่าพักรบ | ผู้นำที่ใกล้ชนะ: คะแนนพื้นฐานเพิ่ม
+    ...(base > 0 ? { base } : {}),
+    ...(militarism > 0 ? { cooldownDays: C.warSameTargetDays } : {}),
     cost: { food: nb.outlook.foodCost }, tags: ['war'],
-    scale: (0.5 + p.aggression) * (1 - s.weariness / 100),
-    pre: { intent: 'declare_war', slots: { target: nb.id } },
+    scale: (0.5 + p.aggression) * (1 - s.weariness / 100) * num(diff.aggressionMult ?? 1) * peaceDamp,
+    // บทพูดประกาศสงคราม/ยื่นคำขาดอยู่ในคำสั่ง declareWar เอง
   });
+  return list;
+}
+
+// ============================================================================
+// ข้อเสนอเหตุการณ์ที่ AI ยื่นเอง (§21): ขอความช่วยเหลือตอนอด · ชวนเป็นพันธมิตร · จ่ายทองขอคืนดี — คำสั่ง propose
+// เมืองผู้เล่นรับได้ไม่ถี่กว่า offers.eventGapDays (nb.eventOfferWait) | เมือง AI ตัดสินทันทีใน canExecute (ไม่ยอม = ไม่ผ่าน)
+// ============================================================================
+
+function eventOptions(ctx, s, needs, nb) {
+  const E = ctx.balance.ai.events;
+  const D = ctx.balance.diplomacy;
+  const list = [];
+  if (nb.atWar) return list;
+  if (!nb.aiEnabled && nb.eventOfferWait > 0) return list;
+  // ขออาหารตอนอด (ไม่ขอจากเมืองที่แค้นกัน)
+  if ((needs.food ?? 0) >= E.helpFoodNeed && nb.relation >= D.help.minRelation && nb.grudge < D.ledger.revengeGrudge) {
+    const want = Math.ceil(num(s.dailyFood) * E.helpDays);
+    const amount = Math.min(D.help.maxAmount, Math.floor(num(nb.surplus?.food)), Math.max(10, want));
+    if (amount >= 10) {
+      list.push({
+        type: 'propose', params: { to: nb.id, type: 'help', resource: 'food', amount }, key: `ask:${nb.id}`, target: nb.id,
+        label: `ขออาหาร ${amount} หน่วยจาก ${nb.name}`, contrib: { food: E.helpContrib }, tags: ['trade', 'food'], cooldownDays: E.helpCooldownDays,
+        pre: { intent: 'ask_help', slots: { target: nb.id, resource: 'food', amount } },
+      });
+    }
+  }
+  // ชวนเป็นพันธมิตร: สนิทกันมาก หรือมีศัตรูร่วม
+  if (!nb.pact && nb.grudge <= D.alliance.maxGrudge) {
+    const common = commonEnemy(ctx, s.id, nb.id);
+    const need = E.allianceRelation - (common ? D.alliance.commonEnemyBonus : 0);
+    if (nb.relation >= need) {
+      list.push({
+        type: 'propose', params: { to: nb.id, type: 'alliance' }, key: `ally:${nb.id}`, target: nb.id,
+        label: `ชวน ${nb.name} เป็นพันธมิตร`, contrib: { ...E.allianceContrib }, base: E.allianceBase * (common ? 2 : 1),
+        tags: ['peace'], cooldownDays: E.allianceCooldownDays, pre: { intent: 'ally_invite', slots: { target: nb.id } },
+      });
+    }
+  }
+  // จ่ายทองขอคืนดี: เมืองนั้นแค้นเรามาก และเป็นภัยหรือเราไม่อยากรบ
+  if (nb.theirGrudge >= E.peaceGrudge && (nb.threat >= E.peaceThreat || s.personality.aggression < ctx.balance.ai.contrib.peaceAggressionMax)) {
+    const gold = Math.ceil((nb.theirGrudge * D.peace.acceptShare) / D.peace.grudgePerGold);
+    if (gold >= D.peace.minGold && gold <= num(s.res.gold) * E.peaceGoldShare) {
+      list.push({
+        type: 'propose', params: { to: nb.id, type: 'peace', gold }, key: `peace:${nb.id}`, target: nb.id,
+        label: `จ่าย ${gold} ทองขอคืนดีกับ ${nb.name}`, contrib: { ...E.peaceContrib }, cost: { gold }, tags: ['peace'],
+        cooldownDays: E.peaceCooldownDays, pre: { intent: 'peace_offer', slots: { target: nb.id, gold } },
+      });
+    }
+  }
   return list;
 }
 
@@ -480,6 +542,7 @@ function diplomacyOptions(ctx, s, needs) {
     const trade = tradeOption(ctx, s, needs, nb);
     if (trade) list.push(trade);
     list.push(...landOptions(ctx, s, needs, nb));
+    list.push(...eventOptions(ctx, s, needs, nb));
   }
   const path = warPathOption(ctx, s);
   if (path) list.push(path);

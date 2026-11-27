@@ -4,7 +4,7 @@
 import { KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { START_MINUTES, dayFloat } from '@/game/core/clock';
 
-export const SAVE_VERSION = 7; // 7 = 1 ผู้เล่น 1 เมือง (playerKingdom, ai.mode/manual/advice, quest, victory — §19) — migrate v6→v7 ใน persistence/migrate.js
+export const SAVE_VERSION = 8; // 8 = การทูตมีเรื่องราว + ทางชนะ (diplo.ledger, wars, pacts, victoryProgress, aiDifficulty — §21) | 7 = 1 ผู้เล่น 1 เมือง (§19) — migrate ใน persistence/migrate.js
 
 /** โหมด AI ของแต่ละเมือง (docs/ENGINE.md §19) */
 export const AI_MODES = Object.freeze(['auto', 'advisor', 'off']);
@@ -67,7 +67,10 @@ export const DEFAULT_STATE = {
   speed: 1,
   activeKingdom: 'K1', // เมืองที่ "กำลังดู" (UI เท่านั้น)
   playerKingdom: 'K1', // โหมดคนเดียว: เมืองของผู้เล่น — คำสั่งของผู้เล่นลงที่นี่เสมอ (sim/ai ห้ามอ่าน)
-  victory: null, // ผู้ชนะของโลก { kingdomId, kind, day } — จองไว้ให้รอบ C (§19)
+  victory: null, // ผู้ชนะของโลก { kingdomId, kind, day } (§21)
+  wars: [], // สงครามแบบประกาศล่วงหน้า (§21 ②)
+  pacts: [], // พันธมิตร/สัญญาไม่รุกราน (§21 ③)
+  aiDifficulty: 'normal', // ความเก่งของ AI คู่แข่ง 'easy'|'normal'|'hard' (§21) — ออนไลน์ใช้ normal
   overlays: { territory: true, grid: true, fog: false, sfx: true },
   relations: {
     'K1-K2': 25,

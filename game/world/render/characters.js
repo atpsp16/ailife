@@ -1,5 +1,5 @@
 import { characterFlip, characterSprite, drawSprite, monsterFrame, monsterSprite } from '@/game/render/assets';
-import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
+import { agentIcon, agentIconY, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 
 // ภาพตัวละครตอนป่วย: ย้อมเขียวซีดเล็กน้อย (มีป้าย '🤒 ป่วย' ด้วย)
@@ -158,7 +158,7 @@ export class CharacterRenderer {
 
     // ไอคอนเหนือหัว (agentPose.js): หนีมอน "!" / ของที่ถือ — ไม่มีป้ายให้ชิดหัว
     const icon = agentIcon(agent);
-    if (icon) drawAgentIcon(ctx, x, y + AGENT_ICON_Y - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG), icon);
+    if (icon) drawAgentIcon(ctx, x, y + agentIconY(icon) - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG), icon);
   }
 
   drawPixelMonster(ctx, x, y, mon, gx = mon.gx, gy = mon.gy) {

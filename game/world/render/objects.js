@@ -1,29 +1,53 @@
 import { KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { gameState } from '@/game/core/state';
-import { buildingSprite, drawSprite, dropSprite, fishSpotFrame, houseLevel, objectLook, resourceSprite, spriteFlip } from '@/game/render/assets';
+import { buildingSprite, drawSprite, dropSprite, fishSpotFrame, houseLevel, objectLook, resourceSprite, spriteFlip, spriteFrame } from '@/game/render/assets';
+import { kingdomColor, labelBadges } from '@/game/render/warFx';
 
 const LABEL_FONT = 'bold 11px sans-serif';
 const LABEL_MIN_W = 72;
 const LABEL_MAX_W = 176;
+// พันธมิตรท้ายป้าย (§21): ไอคอน (atlas icon.alliance 1 หน่วยโลกต่อพิกเซลศิลป์ | ไม่มี = 🤝) + จุดสีเมืองพันธมิตร
+const ALLY_EMOJI_FONT = "10px 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
+// อาคารเสียหายจากสงคราม (§21 building.damage)
+const DAMAGE_FILTER = 'brightness(0.74) sepia(0.35)';
+const ALLY_DOT = 4;
+const ALLY_DOT_GAP = 2;
+const MAX_ALLY_DOTS = 4;
+
+function allyBadgeWidth(ctx, badges) {
+  const n = Math.min(MAX_ALLY_DOTS, badges?.allies?.length || 0);
+  if (!n) return 0;
+  const icon = spriteFrame('icon.alliance');
+  let iw;
+  if (icon) iw = icon.sw;
+  else {
+    ctx.font = ALLY_EMOJI_FONT;
+    iw = ctx.measureText('🤝').width;
+  }
+  return 4 + iw + 2 + n * (ALLY_DOT + ALLY_DOT_GAP) - ALLY_DOT_GAP;
+}
 
 /**
  * ข้อความและความกว้างกรอบป้ายชื่อเมืองเหนือศาลากลาง (ชื่อยาวได้ถึง 40 ตัวอักษร)
  * กรอบยืดตามข้อความ ถ้ายาวเกิน LABEL_MAX_W ตัดท้ายด้วย … (ctx ใช้วัดขนาดตัวอักษรเท่านั้น)
+ * badges (warFx.js labelBadges): ผู้ชนะ = 🏆 แทน 👑 | พันธมิตร = ไอคอน + จุดสีต่อท้ายชื่อ (extraW)
  */
-export function fitTownhallLabel(ctx, name) {
+export function fitTownhallLabel(ctx, name, badges = null) {
   ctx.save();
+  const extraW = allyBadgeWidth(ctx, badges);
   ctx.font = LABEL_FONT;
-  let text = `👑 ${name}`;
+  const lead = badges?.victory ? '🏆' : '👑';
+  let text = `${lead} ${name}`;
   let w = ctx.measureText(text).width;
-  if (w + 16 > LABEL_MAX_W) {
+  if (w + 16 + extraW > LABEL_MAX_W) {
     const chars = [...String(name)];
-    while (chars.length > 1 && ctx.measureText(`👑 ${chars.join('')}…`).width + 16 > LABEL_MAX_W) chars.pop();
-    text = `👑 ${chars.join('')}…`;
+    while (chars.length > 1 && ctx.measureText(`${lead} ${chars.join('')}…`).width + 16 + extraW > LABEL_MAX_W) chars.pop();
+    text = `${lead} ${chars.join('')}…`;
     w = ctx.measureText(text).width;
   }
   ctx.restore();
-  return { text, boxW: Math.max(LABEL_MIN_W, Math.ceil(w + 16)) };
+  return { text, textW: w, extraW, boxW: Math.max(LABEL_MIN_W, Math.ceil(w + 16 + extraW)) };
 }
 
 // ขนาดอาคารแบบเวกเตอร์ [ครึ่งความกว้างฐาน w, ความสูงผนัง h] (drawBuilding)
@@ -203,6 +227,18 @@ export class ObjectRenderer {
   }
 
   drawBuilding(ctx, x, y, building, isWinter, isNight = false) {
+    if (!building.damage) {
+      this.drawBuildingArt(ctx, x, y, building, isWinter, isNight);
+      return;
+    }
+    // เสียหายจากสงคราม (§21 building.damage): ทั้งภาพมืดลงอมน้ำตาล (ควัน/หลอดซ่อมวาดแยกใน game/render/warOverlay.js)
+    ctx.save();
+    ctx.filter = DAMAGE_FILTER;
+    this.drawBuildingArt(ctx, x, y, building, isWinter, isNight);
+    ctx.restore();
+  }
+
+  drawBuildingArt(ctx, x, y, building, isWinter, isNight) {
     const cfg = building.cfg || KINGDOM_SPAWNS[building.kingdom] || KINGDOM_PALETTES.K1;
 
     // ภาพวาดสำเร็จรูป (game/render/assets.js) ถ้ามี — ไม่มีก็วาดแบบเวกเตอร์ด้านล่าง
@@ -308,15 +344,46 @@ export class ObjectRenderer {
   /** ป้ายชื่อเมือง: กรอบสูง 17 อยู่เหนือยอดอาคาร (topY) 4px — ตรงกับ townhallLabelTop() ที่ hitTest/ฟองแชทใช้ */
   drawTownhallLabel(ctx, x, topY, building) {
     const kName = gameState.kingdoms?.[building.kingdom]?.name || building.kingdom;
-    const label = fitTownhallLabel(ctx, kName);
+    const badges = labelBadges(building.kingdom);
+    const label = fitTownhallLabel(ctx, kName, badges);
     const labelTop = topY - 4 - 17;
     ctx.font = LABEL_FONT;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath(); ctx.roundRect(x - label.boxW / 2, labelTop, label.boxW, 17, 5); ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(label.text, x, labelTop + 12);
+    // ชื่อ + ป้ายพันธมิตร อยู่กึ่งกลางกรอบด้วยกัน
+    const tx = x - label.extraW / 2;
+    ctx.fillText(label.text, tx, labelTop + 12);
     ctx.textAlign = 'left';
+    if (label.extraW > 0) this.drawAllyBadge(ctx, tx + label.textW / 2 + 4, labelTop + 8.5, badges.allies);
+  }
+
+  /** ไอคอนพันธมิตร + จุดสีของเมืองพันธมิตร เริ่มที่ x กึ่งกลางแนวตั้ง cy */
+  drawAllyBadge(ctx, x, cy, allies) {
+    const icon = spriteFrame('icon.alliance');
+    if (icon) {
+      // 1 หน่วยโลกต่อพิกเซลศิลป์ (ครึ่งหนึ่งของภาพในโลก) ให้พอดีป้ายสูง 17
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(icon.image, icon.sx, icon.sy, icon.sw, icon.sh, x, Math.round(cy - icon.sh / 2), icon.sw, icon.sh);
+      ctx.restore();
+      x += icon.sw;
+    } else {
+      ctx.font = ALLY_EMOJI_FONT;
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🤝', x, cy + 0.5);
+      ctx.textBaseline = 'alphabetic';
+      x += ctx.measureText('🤝').width;
+    }
+    x += 2;
+    for (const id of allies.slice(0, MAX_ALLY_DOTS)) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x - 0.5, cy - ALLY_DOT / 2 - 0.5, ALLY_DOT + 1, ALLY_DOT + 1);
+      ctx.fillStyle = kingdomColor(id);
+      ctx.fillRect(x, cy - ALLY_DOT / 2, ALLY_DOT, ALLY_DOT);
+      x += ALLY_DOT + ALLY_DOT_GAP;
+    }
   }
 
 }

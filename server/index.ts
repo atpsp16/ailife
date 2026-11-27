@@ -7,9 +7,11 @@ import { formatClock, dayNumber } from "@/game/core/clock";
 import * as repo from "./repo";
 import { WorldRuntime } from "./world-runtime";
 import { GameNet } from "./net";
+import { watchSeason } from "./season";
 
 const LOOP_MS = 50; // เดินเอนจิ้น 20 ครั้ง/วินาที (เวลาในเกมเดินตาม timeScale ของโลก ไม่ขึ้นกับค่านี้)
 const SNAPSHOT_MS = 60_000;
+
 
 async function main() {
   const row = await repo.getOrCreateWorld({ name: "โลกหลัก", seed: String(randomInt(100_000_000, 999_999_999)), mapSize: 48, timeScale: 3 }); // 3 นาทีเกม/วินาที → 1 วันเกม = 8 นาทีจริง (ผู้ใช้เลือก)
@@ -42,6 +44,9 @@ async function main() {
     saveSnapshot(runtime).catch((err) => console.error("[db] เซฟ snapshot ไม่สำเร็จ", err));
   }, SNAPSHOT_MS);
 
+  // จบซีซั่น (§21): ดู server/season.ts
+  const seasonTimer = watchSeason(runtime, net, saveSnapshot);
+
   const status = setInterval(() => {
     const s = runtime.state;
     console.log(`[world] วันที่ ${dayNumber(s.minutes)} ${formatClock(s.minutes)} | ชาวเมือง ${runtime.world.agents.length} | ผู้เล่นออนไลน์ ${net.onlineCount}`);
@@ -55,6 +60,7 @@ async function main() {
     clearInterval(loop);
     clearInterval(snapTimer);
     clearInterval(status);
+    clearInterval(seasonTimer);
     await net.stop();
     await saveSnapshot(runtime).catch((err) => console.error("[db] เซฟตอนปิดไม่สำเร็จ", err));
     process.exit(0);

@@ -11,8 +11,8 @@ import { simulation } from '@/game/sim/Simulation';
 import { registerAllSystems } from '@/game/sim/systems';
 import { storageCap } from '@/game/sim/systems/economy';
 import { borderTiles, kingdomBuildings, territoryCount } from '@/game/sim/world/grid';
-import { adjustRelation, diplomacySystem, getRelation, getRelationKey } from '@/game/sim/systems/diplomacy';
-import { claimCost, militaryStrength, pickTransferTiles, territorySystem } from '@/game/sim/systems/territory';
+import { addPact, adjustRelation, diplomacySystem, getRelation, getRelationKey, ledgerOf, pactBetween, relationView } from '@/game/sim/systems/diplomacy';
+import { claimCost, findWar, militaryStrength, pickTransferTiles, territorySystem } from '@/game/sim/systems/territory';
 import { evaluateProposal } from '@/game/ai/negotiation';
 
 const D = BALANCE.diplomacy;
@@ -573,34 +573,72 @@ describe('ผนวกที่ว่าง (claimLand)', () => {
   });
 });
 
-describe('สงคราม (QA ข้อ 2: ยึดชนะเสมอ)', () => {
+/** ประกาศสงคราม (ผ่านคำสั่ง) แล้วเลื่อนเวลาไปถึงตอนรบ → คืนสงครามที่จบแล้ว */
+function declare(attacker = 'K1', defender = 'K2', params = {}, options = {}) {
+  return executeCommand(attacker, 'declareWar', { target: defender, ...params }, options);
+}
+function fight(warId) {
+  const war = findWar(gameState, warId);
+  gameState.minutes = war.battleAt;
+  territorySystem.onHour(ctx());
+  return findWar(gameState, warId);
+}
+const setMode = (id, mode) => { K(id).ai = { ...(K(id).ai || {}), mode }; };
+
+describe('สงครามประกาศก่อน (ENGINE §21 — ผลตามกำลัง QA ข้อ 2)', () => {
   beforeEach(() => setup({ relation: -50 }));
 
-  it('ฝ่ายรับแข็งกว่ามาก → ฝ่ายบุกแพ้ ไม่ได้ช่องเลย และเสียเสบียง', () => {
+  it('ประกาศ → จ่ายเสบียงทันที รบจริงเมื่อครบ warningHours (ก่อนหน้านั้นยังไม่เสียช่อง) | conquer = ประกาศแบบไม่มีคำขาด', () => {
+    addCitizens(simulation.world, 'K1', 30, { inGuild: true });
+    addCitizens(simulation.world, 'K2', 2);
+    K('K1').resources.food = 300;
+    const before = territoryCount(simulation.world, 'K2');
+    const res = executeCommand('K1', 'conquer', { target: 'K2' });
+    expect(res.ok).toBe(true);
+    const war = findWar(gameState, res.data.warId);
+    expect(war).toMatchObject({ attacker: 'K1', defender: 'K2', status: 'declared', demand: null, stance: null, allies: { attacker: [], defender: [] } });
+    expect(war.battleAt).toBe(war.declaredAt + D.war.warningHours * 60);
+    expect(war.front).toEqual(expect.objectContaining({ gx: expect.any(Number), gy: expect.any(Number) }));
+    expect(war.forecast.attackerWin).toBeGreaterThan(0.9);
+    expect(K('K1').resources.food).toBe(300 - res.data.foodCost);
+    expect(territoryCount(simulation.world, 'K2')).toBe(before);
+    // ยังไม่ถึงเวลา: ชั่วโมงถัดไปไม่รบ
+    gameState.minutes += 60;
+    territorySystem.onHour(ctx());
+    expect(findWar(gameState, war.id).status).toBe('declared');
+    const done = fight(war.id);
+    expect(done.status).toBe('won');
+    expect(done.endedAt).toBe(war.battleAt);
+    expect(done.result.gained).toBe(D.war.tilesOnWin);
+    expect(territoryCount(simulation.world, 'K2')).toBe(before - D.war.tilesOnWin);
+  });
+
+  it('ฝ่ายรับแข็งกว่ามาก → ฝ่ายบุกแพ้ ไม่ได้ช่องเลย', () => {
     addCitizens(simulation.world, 'K1', 3);
     addCitizens(simulation.world, 'K2', 20, { inGuild: true });
     K('K1').resources.food = 200;
     const before = territoryCount(simulation.world, 'K2');
-    const res = executeCommand('K1', 'conquer', { target: 'K2' });
+    const res = declare();
     expect(res.ok).toBe(true);
-    expect(res.data.won).toBe(false);
     expect(res.data.winChance).toBe(0);
+    const done = fight(res.data.warId);
+    expect(done.status).toBe('lost');
+    expect(done.result.won).toBe(false);
     expect(territoryCount(simulation.world, 'K2')).toBe(before);
-    expect(K('K1').resources.food).toBe(200 - res.data.foodCost);
   });
 
-  it('ฝ่ายบุกแข็งกว่ามาก → ชนะ ได้ช่องว่างชายแดนแต่ไม่ได้อาคาร', () => {
+  it('ฝ่ายบุกแข็งกว่ามาก → ชนะ ได้ช่องว่างชายแดนแต่ไม่ได้อาคาร + ริบทอง', () => {
     addCitizens(simulation.world, 'K1', 30, { inGuild: true });
     addCitizens(simulation.world, 'K2', 2);
     putBuilding(simulation.world, 'K2', 'farm', 12, 6);
     K('K1').resources.food = 300;
     K('K2').resources.gold = 100;
-    const res = executeCommand('K1', 'conquer', { target: 'K2' });
-    expect(res.data.won).toBe(true);
-    expect(res.data.gained).toBe(D.war.tilesOnWin);
+    const done = fight(declare().data.warId);
+    expect(done.result.won).toBe(true);
+    expect(done.result.gained).toBe(D.war.tilesOnWin);
     expect(kingdomBuildings(simulation.world, 'K1').map((b) => b.type)).toEqual(['townhall']);
     expect(simulation.world.grid[12][6].owner).toBe('K2');
-    expect(res.data.loot.gold).toBe(Math.floor(100 * D.war.loot.gold));
+    expect(done.result.loot.gold).toBe(Math.floor(100 * D.war.loot.gold));
   });
 
   it('ผลแพ้ชนะสุ่มได้จริงเมื่อกำลังใกล้กัน และ seed เดิมได้ผลเดิม', () => {
@@ -610,77 +648,300 @@ describe('สงคราม (QA ข้อ 2: ยึดชนะเสมอ)', 
       addCitizens(simulation.world, 'K1', 10);
       addCitizens(simulation.world, 'K2', 8);
       K('K1').resources.food = 300;
+      const warId = declare().data.warId;
       simulation.rng.setState(hashSeed(seed));
-      return executeCommand('K1', 'conquer', { target: 'K2' }).data.won;
+      return fight(warId).result.won;
     };
     for (let i = 0; i < 30; i++) outcomes.add(run(`s${i}`));
     expect(outcomes.size).toBe(2);
     expect(run('fixed')).toBe(run('fixed'));
   });
 
-  it('มี cooldown ของทัพ ช่วงพักรบ ความสัมพันธ์ลด และความเหนื่อยล้าสะสม', () => {
+  it('ประกาศซ้อนไม่ได้ | หลังรบมีพักรบ ความสัมพันธ์ลดรวมเท่าการบุกแบบเดิม ความเหนื่อยล้าสะสม', () => {
     addCitizens(simulation.world, 'K1', 10);
     addCitizens(simulation.world, 'K2', 5);
     K('K1').resources.food = 300;
     const relBefore = getRelation(gameState, 'K1', 'K2');
-    executeCommand('K1', 'conquer', { target: 'K2' });
-    expect(getRelation(gameState, 'K1', 'K2')).toBe(Math.max(-100, relBefore + D.war.relationOnAttack));
+    const res = declare();
+    expect(getRelation(gameState, 'K1', 'K2')).toBe(relBefore + D.war.relationOnDeclare);
+    expect(declare().ok).toBe(false); // ทัพยังไม่ว่าง / มีสงครามกับเมืองนี้อยู่แล้ว
+    expect(executeCommand('K2', 'declareWar', { target: 'K1' }).reason).toContain('สงคราม');
+    fight(res.data.warId);
+    expect(getRelation(gameState, 'K1', 'K2')).toBe(Math.max(-100, relBefore + D.war.relationOnDeclare + D.war.relationOnBattle));
     expect(K('K1').diplo.weariness).toBe(D.war.weariness.attack);
-    const again = executeCommand('K1', 'conquer', { target: 'K2' });
-    expect(again.ok).toBe(false);
-    // ผ่านไปเกิน cooldown ของทัพ แต่ยังอยู่ในช่วงพักรบ
     gameState.minutes += D.war.attackerCooldownDays * 1440 + 1;
-    const truce = executeCommand('K1', 'conquer', { target: 'K2' });
+    const truce = declare();
     expect(truce.ok).toBe(false);
     expect(truce.reason).toContain('พักรบ');
-    // ฝ่ายถูกบุกก็บุกกลับไม่ได้ในช่วงพักรบ
-    expect(executeCommand('K2', 'conquer', { target: 'K1' }).ok).toBe(false);
+    expect(executeCommand('K2', 'declareWar', { target: 'K1' }).ok).toBe(false);
   });
 
-  it('ชายแดนของอีกฝ่ายมีแต่อาคาร → บุกไม่ได้ (ไม่เกิดสงครามที่ชนะแล้วได้ 0 ช่อง)', () => {
+  it('ชายแดนของอีกฝ่ายมีแต่อาคาร → ประกาศไม่ได้ ไม่เสียเสบียง', () => {
     addCitizens(simulation.world, 'K1', 30, { inGuild: true });
     K('K1').resources.food = 300;
     for (let gy = 0; gy < 16; gy++) {
       const t = simulation.world.grid[12][gy];
       if (!t.building) putBuilding(simulation.world, 'K2', 'farm', 12, gy);
     }
-    const res = executeCommand('K1', 'conquer', { target: 'K2' });
+    const res = declare();
     expect(res.ok).toBe(false);
     expect(res.reason).toContain('ไม่มีที่ว่างให้ยึด');
     expect(K('K1').resources.food).toBe(300);
+    expect(gameState.wars).toHaveLength(0);
   });
 
-  it('ต้องมีพรมแดนติดกัน และต้องมีเสบียง', () => {
+  it('ต้องมีพรมแดนติดกัน ต้องมีเสบียง และคำขาดต้องอยู่ในช่วง', () => {
     addCitizens(simulation.world, 'K1', 10);
+    K('K1').resources.food = 300;
+    expect(declare('K1', 'K2', { demand: { gold: D.war.demand.max + 1 } }).reason).toContain('คำขาด');
+    expect(declare('K1', 'K2', { demand: { gold: 2.5 } }).ok).toBe(false);
     K('K1').resources.food = 0;
-    expect(executeCommand('K1', 'conquer', { target: 'K2' }).reason).toContain('เสบียง');
+    expect(declare().reason).toContain('เสบียง');
     for (const col of simulation.world.grid) for (const t of col) if (t.owner === 'K2' && t.gx < 14) t.owner = null;
     K('K1').resources.food = 300;
-    expect(executeCommand('K1', 'conquer', { target: 'K2' }).ok).toBe(false);
+    expect(declare().ok).toBe(false);
   });
 
-  it('ฝ่ายถูกบุกรู้เสมอแม้ผู้บุกเป็นผู้เล่น (log + toast ของฝ่ายรับ บอกความสัมพันธ์ที่ลด)', () => {
+  it('ฝ่ายถูกประกาศรู้ทันที (log + toast ของฝ่ายรับ) และตอนรบแจ้งทั้งสองฝั่ง', () => {
     const toasts = [];
     on('toast', (t) => toasts.push(t));
     addCitizens(simulation.world, 'K1', 10);
     K('K1').resources.food = 300;
-    const res = executeCommand('K1', 'conquer', { target: 'K2' }, { source: 'player' });
+    const res = declare('K1', 'K2', {}, { source: 'player' });
     expect(res.ok).toBe(true);
     expect(res.message).toContain('ความสัมพันธ์ -');
-    expect(toasts.find((t) => t.kingdomId === 'K2')?.message).toContain('ความสัมพันธ์ -');
+    expect(toasts.find((t) => t.kingdomId === 'K2')?.message).toMatch(/ประกาศสงคราม.*ความสัมพันธ์ -/);
     expect(toasts.find((t) => t.kingdomId === 'K1')?.message).toBe(res.message);
-    // บันทึกในมุมของฝ่ายรับ (kingdomId = K2) ขึ้นต้นด้วยชื่อฝ่ายรับ และบอกความสัมพันธ์ที่ลด
-    const victimLog = gameState.eventLogs.find((e) => e.kingdomId === 'K2');
-    expect(victimLog.text).toMatch(new RegExp(`^\\S+ \\[${K('K2').name}\\] (ถูก|ต้าน).*ความสัมพันธ์ -`));
+    expect(gameState.eventLogs.some((e) => e.kingdomId === 'K2' && e.text.includes('ประกาศสงคราม'))).toBe(true);
+    toasts.length = 0;
+    fight(res.data.warId);
+    expect(toasts.some((t) => t.kingdomId === 'K1')).toBe(true);
+    const victim = gameState.eventLogs.find((e) => e.kingdomId === 'K2');
+    expect(victim.text).toMatch(new RegExp(`^\\S+ \\[${K('K2').name}\\] (ถูก|ต้าน).*ความสัมพันธ์ -`));
   });
 
-  it('สงครามของ AI แจ้งผู้เล่นผ่าน toast', () => {
-    const toasts = [];
-    on('toast', (t) => toasts.push(t));
+  it('คำขาด: ฝ่ายรับจ่าย → ฝ่ายบุกได้ทอง สงครามยุติ ไม่รบตอนครบเวลา แค้นน้อยกว่าโดนบุก', () => {
+    addCitizens(simulation.world, 'K1', 20, { inGuild: true });
+    addCitizens(simulation.world, 'K2', 3);
+    K('K1').resources.food = 300;
+    K('K2').resources.gold = 80;
+    K('K2').pop = 7;
+    expect(declare('K1', 'K2', { demand: { gold: 30 } }).reason).toContain('ชาวเมือง'); // เมืองเล็ก: คำขาด ≤ ชาวเมือง × perPop
+    K('K2').pop = 50;
+    const goldBefore = K('K1').resources.gold;
+    const before = territoryCount(simulation.world, 'K2');
+    const res = declare('K1', 'K2', { demand: { gold: 30 } });
+    const grudgeDeclared = ledgerOf(gameState, 'K2', 'K1').grudge;
+    expect(grudgeDeclared).toBe(D.ledger.grudge.declared + D.ledger.grudge.demand);
+    expect(executeCommand('K1', 'respondWar', { warId: res.data.warId, action: 'pay' }).reason).toContain('ถูกประกาศใส่');
+    const snap = JSON.stringify(gameState);
+    expect(canExecute('K2', 'respondWar', { warId: res.data.warId, action: 'pay' }).ok).toBe(true);
+    expect(JSON.stringify(gameState)).toBe(snap);
+    const pay = executeCommand('K2', 'respondWar', { warId: res.data.warId, action: 'pay' });
+    expect(pay.ok).toBe(true);
+    const war = findWar(gameState, res.data.warId);
+    expect(war.status).toBe('paid');
+    expect(war.result.paid).toBe(30);
+    expect(K('K1').resources.gold).toBe(goldBefore + 30);
+    expect(K('K2').resources.gold).toBe(50);
+    gameState.minutes = war.battleAt;
+    territorySystem.onHour(ctx());
+    expect(territoryCount(simulation.world, 'K2')).toBe(before);
+    expect(ledgerOf(gameState, 'K2', 'K1').grudge - grudgeDeclared).toBe(D.ledger.grudge.paid);
+    expect(D.ledger.grudge.paid).toBeLessThan(D.ledger.grudge.battle);
+    expect(declare('K1', 'K2').reason).toMatch(/พักรบ|พักฟื้น/);
+  });
+
+  it('ไม่มีคำขาด → จ่ายไม่ได้ | ตอบ "สู้" = ตั้งแนวป้องกัน กำลังตั้งรับเพิ่ม', () => {
+    addCitizens(simulation.world, 'K1', 10);
+    addCitizens(simulation.world, 'K2', 8);
+    K('K1').resources.food = 300;
+    const { warId } = declare().data;
+    expect(executeCommand('K2', 'respondWar', { warId, action: 'pay' }).reason).toContain('ไม่มีคำขาด');
+    expect(executeCommand('K2', 'respondWar', { warId, action: 'x' }).ok).toBe(false);
+    const before = findWar(gameState, warId).forecast.defense;
+    expect(executeCommand('K2', 'respondWar', { warId, action: 'fight' }).ok).toBe(true);
+    const war = findWar(gameState, warId);
+    expect(war.stance).toBe('fight');
+    expect(war.forecast.defense).toBeCloseTo(before * (1 + D.war.fortifyBonus), 0);
+  });
+
+  it('ฝ่ายบุกยกเลิกได้ (ฝ่ายรับยกเลิกไม่ได้) → cancelled + พักรบสั้น', () => {
     addCitizens(simulation.world, 'K1', 10);
     K('K1').resources.food = 300;
-    executeCommand('K1', 'conquer', { target: 'K2' }, { source: 'ai' });
-    expect(toasts.some((t) => t.kingdomId === 'K2')).toBe(true);
+    const { warId } = declare().data;
+    expect(executeCommand('K2', 'cancelWar', { warId }).ok).toBe(false);
+    expect(executeCommand('K1', 'cancelWar', { warId }).ok).toBe(true);
+    const war = findWar(gameState, warId);
+    expect(war.status).toBe('cancelled');
+    expect(war.endedAt).toBe(gameState.minutes);
+    expect(executeCommand('K1', 'cancelWar', { warId }).ok).toBe(false);
+  });
+
+  it('เมืองผู้เล่นถูกยื่นคำขาด → เข้าคิว (หมดเวลาตอนรบ) | กดรับ = จ่าย | ไม่ตอบ = รบ แล้วคำขาดหายจากคิว', () => {
+    setMode('K2', 'advisor');
+    addCitizens(simulation.world, 'K1', 10);
+    K('K1').resources.food = 600;
+    K('K2').resources.gold = 100;
+    K('K2').pop = 50;
+    const first = declare('K1', 'K2', { demand: { gold: 20 } });
+    const offer = K('K2').diplo.inbox.find((o) => o.type === 'tribute');
+    expect(offer).toMatchObject({ from: 'K1', terms: { warId: first.data.warId, gold: 20 } });
+    expect(offer.expiresAt).toBe(findWar(gameState, first.data.warId).battleAt);
+    expect(executeCommand('K2', 'respondOffer', { offerId: offer.id, accept: true }).ok).toBe(true);
+    expect(findWar(gameState, first.data.warId).status).toBe('paid');
+    expect(K('K2').resources.gold).toBe(80);
+    // รอบสอง: ไม่ตอบ → รบตอนครบเวลา คำขาดถูกลบ
+    gameState.minutes += 30 * 1440;
+    const second = declare('K1', 'K2', { demand: { gold: 20 } });
+    expect(second.ok).toBe(true);
+    expect(K('K2').diplo.inbox.some((o) => o.type === 'tribute')).toBe(true);
+    const done = fight(second.data.warId);
+    expect(['won', 'lost']).toContain(done.status);
+    expect(K('K2').diplo.inbox.some((o) => o.type === 'tribute')).toBe(false);
+  });
+});
+
+describe('พันธมิตร ข้อเสนอเหตุการณ์ และบัญชีแค้น/บุญคุณ (ENGINE §21)', () => {
+  beforeEach(() => setup({ kingdoms: ['K1', 'K2', 'K3'], relation: 0 }));
+
+  it('พันธมิตรของฝ่ายรับเข้าร่วมเอง (กำลังรวมใน forecast) | ประกาศสงครามกับพันธมิตรไม่ได้', () => {
+    addCitizens(simulation.world, 'K1', 12);
+    addCitizens(simulation.world, 'K2', 6);
+    addCitizens(simulation.world, 'K3', 10);
+    K('K1').resources.food = 300;
+    addPact(ctx(), 'K2', 'K3', 'alliance', 20);
+    const res = declare();
+    const war = findWar(gameState, res.data.warId);
+    expect(war.allies.defender).toEqual(['K3']);
+    const alone = militaryStrength(ctx(), 'K2') * D.war.defenderBonus;
+    expect(war.forecast.defense).toBeGreaterThan(alone);
+    addPact(ctx(), 'K1', 'K3', 'nonaggression', 5);
+    gameState.relations['K1-K3'] = -50;
+    expect(executeCommand('K3', 'declareWar', { target: 'K1' }).reason).toContain('สัญญา');
+    // ช่วยรบ → ฝ่ายรับจำบุญคุณ
+    fight(war.id);
+    expect(ledgerOf(gameState, 'K2', 'K3').gratitude).toBeGreaterThanOrEqual(D.ledger.gratitude.allyHelp);
+  });
+
+  it('ขอพันธมิตรช่วยรบ: เมือง AI ที่สนิทเข้าร่วมทันที | เมืองผู้เล่น → ข้อเสนอ help { warId } เข้าคิว กดรับแล้วเข้าร่วม', () => {
+    addCitizens(simulation.world, 'K1', 12);
+    K('K1').resources.food = 300;
+    gameState.relations['K2-K3'] = 60;
+    gameState.relations['K1-K3'] = 0;
+    const { warId } = declare().data;
+    const ask = executeCommand('K2', 'respondWar', { warId, action: 'ally', ally: 'K3' });
+    expect(ask.ok).toBe(true);
+    expect(findWar(gameState, warId).allies.defender).toEqual(['K3']);
+    expect(executeCommand('K2', 'respondWar', { warId, action: 'ally', ally: 'K1' }).ok).toBe(false);
+
+    setup({ kingdoms: ['K1', 'K2', 'K3'], relation: 0 });
+    setMode('K3', 'advisor');
+    addCitizens(simulation.world, 'K1', 12);
+    K('K1').resources.food = 300;
+    const w2 = declare().data.warId;
+    expect(executeCommand('K2', 'respondWar', { warId: w2, action: 'ally', ally: 'K3' }).data.queued).toBe(true);
+    const offer = K('K3').diplo.inbox.find((o) => o.type === 'help');
+    expect(offer.terms).toEqual({ warId: w2 });
+    expect(offer.expiresAt).toBe(findWar(gameState, w2).battleAt);
+    expect(executeCommand('K3', 'respondOffer', { offerId: offer.id, accept: true }).ok).toBe(true);
+    expect(findWar(gameState, w2).allies.defender).toEqual(['K3']);
+  });
+
+  it('ขอของช่วย (help) | ชวนเป็นพันธมิตร (alliance) | สงบศึก (peace) กับเมือง AI ตัดสินทันทีด้วยเหตุผล', () => {
+    K('K2').personality = 'federation';
+    K('K2').resources.food = 300;
+    gameState.relations['K1-K2'] = 30;
+    const help = executeCommand('K1', 'propose', { to: 'K2', type: 'help', resource: 'food', amount: 20 });
+    expect(help.ok).toBe(true);
+    expect(ledgerOf(gameState, 'K1', 'K2').gratitude).toBeGreaterThanOrEqual(D.ledger.gratitude.help);
+    const ally = executeCommand('K1', 'propose', { to: 'K2', type: 'alliance' });
+    expect(ally.ok).toBe(false);
+    expect(ally.reason).toContain('ความสัมพันธ์');
+    gameState.relations['K1-K2'] = 60;
+    expect(executeCommand('K1', 'propose', { to: 'K2', type: 'alliance' }).ok).toBe(true);
+    expect(pactBetween(gameState, 'K1', 'K2', 'alliance')).toBeTruthy();
+    expect(executeCommand('K1', 'propose', { to: 'K2', type: 'nope' }).ok).toBe(false);
+    // สงบศึกระหว่างสงคราม: ฝ่ายรับจ่ายทองพอ → ฝ่ายบุกเลิก + สัญญาไม่รุกราน
+    addCitizens(simulation.world, 'K3', 2);
+    addCitizens(simulation.world, 'K1', 6);
+    gameState.relations['K1-K3'] = -50;
+    K('K1').resources.food = 300;
+    K('K3').resources.gold = 100;
+    K('K3').pop = 50;
+    for (let gy = 16; gy < 24; gy++) for (let gx = 0; gx < 24; gx++) simulation.world.grid[gx][gy].owner = gx < 12 ? 'K1' : 'K3';
+    const war = declare('K1', 'K3', { demand: { gold: 40 } }, { source: 'ai' }); // AI ประกาศเอง (สงครามที่ผู้เล่นประกาศ AI ไม่รับสงบศึกแทน)
+    expect(war.ok).toBe(true);
+    const peace = executeCommand('K3', 'propose', { to: 'K1', type: 'peace', gold: 30 });
+    expect(peace.ok).toBe(true);
+    expect(findWar(gameState, war.data.warId).status).toBe('cancelled');
+    expect(pactBetween(gameState, 'K1', 'K3', 'nonaggression')).toBeTruthy();
+  });
+
+  it('บัญชีแค้น: โดนบุกแค้นตามช่องที่เสีย ค่ากลางความสัมพันธ์ต่ำลง | แค้นจางแบบครึ่งชีวิต | ของขวัญลดแค้น + บุญคุณ', () => {
+    addCitizens(simulation.world, 'K1', 30, { inGuild: true });
+    addCitizens(simulation.world, 'K2', 2);
+    K('K1').resources.food = 300;
+    K('K1').personality = 'monarchy';
+    K('K2').personality = 'monarchy';
+    const targetBefore = relationView(gameState, 'K2', 'K1').target;
+    gameState.relations['K1-K2'] = -50;
+    const done = fight(declare().data.warId);
+    const led = ledgerOf(gameState, 'K2', 'K1');
+    expect(led.tilesLost).toBe(done.result.gained);
+    expect(led.wars).toBe(1);
+    expect(led.grudge).toBe(Math.min(100, D.ledger.grudge.declared + D.ledger.grudge.battle + D.ledger.grudge.perTileLost * done.result.gained));
+    const view = relationView(gameState, 'K2', 'K1');
+    expect(view.target).toBeLessThan(targetBefore);
+    expect(view.grudge).toBe(led.grudge);
+    expect(view.reasons.some((r) => r.includes('แค้น'))).toBe(true);
+    expect(view.reasons.join(' ')).not.toMatch(/undefined|NaN/);
+    for (let d = 0; d < D.ledger.grudgeHalfLifeDays; d++) diplomacySystem.onDay(ctx());
+    expect(ledgerOf(gameState, 'K2', 'K1').grudge).toBeCloseTo(led.grudge / 2, 0);
+    const g = ledgerOf(gameState, 'K2', 'K1').grudge;
+    K('K1').resources.food = 200;
+    expect(executeCommand('K1', 'gift', { to: 'K2', resource: 'food', amount: 50 }).ok).toBe(true);
+    expect(ledgerOf(gameState, 'K2', 'K1').grudge).toBeLessThan(g);
+    expect(ledgerOf(gameState, 'K2', 'K1').gratitude).toBeGreaterThan(0);
+  });
+
+  it('relationView อ่านอย่างเดียว: บอกสัญญาและสงครามที่ค้าง | สัญญาหมดอายุถูกลบ | ยกเลิกสัญญาก่อนกำหนดอีกฝ่ายแค้น', () => {
+    addPact(ctx(), 'K1', 'K2', 'alliance', 1);
+    const snap = JSON.stringify(gameState);
+    const view = relationView(gameState, 'K1', 'K2');
+    expect(JSON.stringify(gameState)).toBe(snap);
+    expect(view.pact).toMatchObject({ type: 'alliance' });
+    expect(view.war).toBeNull();
+    expect(relationView(gameState, 'K1', 'K1')).toBeNull();
+    gameState.minutes += 2 * 1440;
+    diplomacySystem.onDay(ctx());
+    expect(gameState.pacts).toHaveLength(0);
+    const pact = addPact(ctx(), 'K1', 'K2', 'alliance', 10);
+    expect(executeCommand('K3', 'cancelPact', { pactId: pact.id }).ok).toBe(false);
+    expect(executeCommand('K1', 'cancelPact', { pactId: pact.id }).ok).toBe(true);
+    expect(pactBetween(gameState, 'K1', 'K2')).toBeNull();
+    expect(ledgerOf(gameState, 'K2', 'K1').grudge).toBe(D.pact.breakGrudge);
+  });
+
+  it('สงครามที่จบแล้วถูกลบหลัง keepEndedDays | dryRun ของคำสั่งใหม่ทุกตัวไม่แก้ state', () => {
+    addCitizens(simulation.world, 'K1', 12);
+    K('K1').resources.food = 300;
+    K('K3').resources.gold = 50;
+    const snap = JSON.stringify(gameState);
+    for (const [kId, type, params] of [
+      ['K1', 'declareWar', { target: 'K2', demand: { gold: 20 } }], ['K1', 'conquer', { target: 'K2' }],
+      ['K1', 'propose', { to: 'K3', type: 'help', resource: 'gold', amount: 5 }], ['K1', 'propose', { to: 'K3', type: 'alliance' }],
+      ['K3', 'propose', { to: 'K1', type: 'peace', gold: 10 }],
+    ]) canExecute(kId, type, params);
+    expect(JSON.stringify(gameState)).toBe(snap);
+    const { warId } = declare().data;
+    fight(warId);
+    gameState.minutes += D.war.keepEndedDays * 1440 - 60;
+    territorySystem.onHour(ctx());
+    expect(findWar(gameState, warId)).toBeTruthy();
+    gameState.minutes += 120;
+    territorySystem.onHour(ctx());
+    expect(findWar(gameState, warId)).toBeNull();
   });
 });
 

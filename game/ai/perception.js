@@ -6,12 +6,22 @@ import { getPersonality } from '@/game/ai/personalities';
 import { dailyFood, fillRatios, foodDays, surplusAmount } from '@/game/ai/economyView';
 import { buildingCounts, isBuildingActive, storageCap } from '@/game/sim/systems/economy';
 import { NEIGHBORS4, bedsOf, borderTiles, chebyshev, freeBuildSlots, frontierTiles, getTile, kingdomBuildings, territoryCount, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
-import { cooldownLeft, getRelation, pendingOffer } from '@/game/sim/systems/diplomacy';
-import { militaryStrength, warOutlook } from '@/game/sim/systems/territory';
+import { alliesOf, cooldownLeft, eventOfferWait, getRelation, ledgerOf, pactBetween, pendingOffer, warBetween } from '@/game/sim/systems/diplomacy';
+import { estimateWinChance, militaryStrength, warOutlook, warSide, warsInvolving } from '@/game/sim/systems/territory';
 import { aiModeOf, isAutoAi } from '@/game/ai/mode';
 import { resourceOfObject } from '@/game/config/mapObjects';
+import { victoryShare, worldLeader } from '@/game/ai/negotiation';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** ระดับความยากของเมืองนี้: เมือง AI (auto) ใช้ gameState.aiDifficulty | เมืองผู้เล่น/ค่าผิด = 'normal' */
+export function aiDifficultyOf(ctx, kingdom) {
+  const level = ctx.state?.aiDifficulty;
+  return isAutoAi(kingdom) && ctx.balance.ai.difficulty?.[level] ? level : 'normal';
+}
+
+/** ตัวปรับของระดับความยาก (balance.ai.difficulty) */
+export const difficultyKnobs = (ctx, kingdom) => ctx.balance.ai.difficulty?.[aiDifficultyOf(ctx, kingdom)] ?? { intervalMult: 1, extraActions: 0, noiseMult: 1, minWinShift: 0, aggressionMult: 1 };
 
 /** อีกกี่วันถึงฤดูหนาว (0 = อยู่ในฤดูหนาวแล้ว) */
 export function daysToWinter(minutes) {
@@ -78,6 +88,21 @@ function attackedBy(ctx, kingdom, otherId, days) {
   return (kingdom.diplo?.recent || []).some((e) => e.reason === 'war' && e.actor === otherId && e.with === otherId && e.minutes >= since);
 }
 
+/**
+ * โอกาสชนะถ้าเราประกาศสงครามกับ otherId (§21): สูตรเดิม (warOutlook) + สิ่งที่รู้ล่วงหน้าว่าจะเกิดตอนรบ
+ * — พันธมิตร (สัญญา alliance) ของอีกฝ่ายเข้าร่วมทันที (กำลัง × allyShare) และฝ่ายรับจะตั้งแนวป้องกัน (× 1 + fortifyBonus)
+ * ไม่งั้น AI ประกาศสงครามกับเมืองที่มีพันธมิตรแข็งแล้วแพ้เกือบทุกครั้ง (batch 28×5 ก่อนแก้: ฝ่ายบุกแพ้ 17/20)
+ */
+function expectedOutlook(ctx, kId, otherId) {
+  const base = warOutlook(ctx, kId, otherId);
+  const W = ctx.balance.diplomacy.war;
+  const share = ctx.balance.diplomacy.pact.alliance.allyShare;
+  const helpers = alliesOf(ctx.state, otherId).filter((id) => id !== kId && !pactBetween(ctx.state, id, kId));
+  const allyPower = share * helpers.reduce((sum, id) => sum + militaryStrength(ctx, id), 0);
+  const defense = Math.round((base.defense + allyPower * W.defenderBonus) * (1 + W.fortifyBonus) * 10) / 10;
+  return { ...base, defense, winChance: estimateWinChance(base.attack, defense, W.randomness), allies: helpers };
+}
+
 function neighborView(ctx, kId, otherId) {
   const world = ctx.world;
   const other = ctx.state.kingdoms[otherId];
@@ -92,14 +117,23 @@ function neighborView(ctx, kId, otherId) {
     touching: theirBorder.length > 0,
     sellableBorder: theirBorder.filter((t) => !t.building && !t.reserved).length,
     strength: militaryStrength(ctx, otherId),
-    outlook: theirBorder.length > 0 ? warOutlook(ctx, kId, otherId) : null,
+    outlook: theirBorder.length > 0 ? expectedOutlook(ctx, kId, otherId) : null,
     threat: theirBorder.length > 0 ? warOutlook(ctx, otherId, kId).winChance : 0,
     foodDays: foodDays(ctx, otherId),
     fill: fillRatios(ctx, otherId),
     surplus: Object.fromEntries(RESOURCE_KEYS.map((key) => [key, surplusAmount(ctx, otherId, key)])),
     resources: { ...other.resources },
     truceLeft: cooldownLeft(ctx, kId, 'truce', otherId),
-    attackedUs: attackedBy(ctx, ctx.state.kingdoms[kId], otherId, N.diplomacy.grudgeDays),
+    // บัญชีแค้น/บุญคุณ (§21): grudge/gratitude = เราที่มีต่อเมืองนั้น | theirGrudge = เมืองนั้นที่มีต่อเรา
+    grudge: ledgerOf(ctx.state, kId, otherId).grudge,
+    gratitude: ledgerOf(ctx.state, kId, otherId).gratitude,
+    theirGrudge: ledgerOf(ctx.state, otherId, kId).grudge,
+    // แค้นถึงเกณฑ์ = เคยถูกบุก/รังแกมา (แก้แค้นได้แม้บุคลิกไม่บุกก่อน) — เดิมจำได้แค่ diplo.recent 10 วัน
+    attackedUs: attackedBy(ctx, ctx.state.kingdoms[kId], otherId, N.diplomacy.grudgeDays) || ledgerOf(ctx.state, kId, otherId).grudge >= ctx.balance.diplomacy.ledger.revengeGrudge,
+    pact: pactBetween(ctx.state, kId, otherId)?.type ?? null,
+    atWar: Boolean(warBetween(ctx.state, kId, otherId)),
+    // เมืองผู้เล่น: เพิ่งได้รับข้อเสนอเหตุการณ์ (help/alliance/peace) จากเมือง AI → รอ offers.eventGapDays (นาทีที่เหลือ)
+    eventOfferWait: eventOfferWait(ctx, otherId),
     // ข้อเสนอของเราที่ยังค้างในคิวของเมืองนั้น (ผู้เล่นยังไม่ตอบ) → ไม่ส่งซ้ำ
     pendingTrade: Boolean(pendingOffer(ctx.state, otherId, kId, 'trade')),
     pendingLand: Boolean(pendingOffer(ctx.state, otherId, kId, 'land')),
@@ -159,6 +193,8 @@ export function perceive(ctx, kId) {
     name: k.name,
     personality: getPersonality(ctx, k),
     mode: aiModeOf(k), // auto | advisor | off (§19)
+    // ระดับความยาก (§21) มีผลเฉพาะเมือง AI คู่แข่ง — ที่ปรึกษาของผู้เล่นใช้ normal เสมอ
+    difficulty: aiDifficultyOf(ctx, k),
     aiMemory: k.ai?.memory || {},
     pop,
     adults,
@@ -200,6 +236,34 @@ export function perceive(ctx, kId) {
     daysToWinter: daysToWinter(ctx.minutes),
     strength: militaryStrength(ctx, kId),
     weariness: num(k.diplo?.weariness),
+    wars: warViews(ctx, kId),
+    // ทางชนะ (§21): ทางของบุคลิกคืบหน้าแค่ไหน + เมืองอื่นที่ใกล้ชนะ (ผู้นำที่ต้องสกัด) | share 0..1
+    victory: {
+      kind: getPersonality(ctx, k).victoryKind,
+      share: victoryShare(ctx, kId, getPersonality(ctx, k).victoryKind),
+      leader: worldLeader(ctx, kId),
+    },
     neighbors,
   };
+}
+
+/**
+ * สงครามที่ยังไม่รบที่เมืองนี้เกี่ยวข้อง (§21) → [{ id, side, main, enemy, hoursLeft, myWin, demand, stance }]
+ * side = ฝั่งของเรา | main = เราเป็นคู่กรณีเอง (ไม่ใช่พันธมิตร) | myWin = โอกาสฝั่งเราชนะจาก forecast ล่าสุด
+ */
+function warViews(ctx, kId) {
+  return warsInvolving(ctx.state, kId).map((w) => {
+    const side = warSide(w, kId);
+    const attackerWin = num(w.forecast?.attackerWin ?? 0.5);
+    return {
+      id: w.id,
+      side,
+      main: w.attacker === kId || w.defender === kId,
+      enemy: side === 'attacker' ? w.defender : w.attacker,
+      hoursLeft: Math.max(0, (num(w.battleAt) - ctx.minutes) / 60),
+      myWin: side === 'attacker' ? attackerWin : 1 - attackerWin,
+      demand: w.demand ? num(w.demand.gold) : 0,
+      stance: w.stance ?? null,
+    };
+  });
 }

@@ -955,11 +955,24 @@ function refreshMarket(ctx, kId, k) {
 }
 
 /**
+ * มีพันธมิตรที่ยังมีผลอย่างน้อย 1 เมืองไหม — อ่าน gameState.pacts ตามสัญญา §21 ({ a, b, type, until }, until null = ไม่มีกำหนด)
+ * (ไม่ import alliesOf จาก diplomacy เพราะ diplomacy import economy อยู่แล้ว)
+ */
+export function hasAlliance(state, kId) {
+  const minutes = num(state?.minutes);
+  const pacts = Array.isArray(state?.pacts) ? state.pacts : [];
+  return pacts.some((p) => p && p.type === 'alliance' && (p.a === kId || p.b === kId)
+    && (p.until === null || p.until === undefined || p.until > minutes)
+    && Boolean(state.kingdoms?.[p.a === kId ? p.b : p.a]));
+}
+
+/**
  * ราคาซื้อขายกับตลาดกลาง (ไม่แก้ state ไม่ใช้ rng) — คำสั่ง market ใช้ตัวนี้คิดราคา ราคาบนจอจึงเท่าที่หักจริง
  * @returns {{ ok: boolean, reason?: string, side: string, resource: string, requested: number, amount: number, gold: number,
  *   unitPrice: number, basePrice: number, fee: number, remainingToday: number, limitToday: number, maxAmount: number,
- *   clippedBy?: 'limit'|'storage'|'stock'|'goldCap' }}
+ *   clippedBy?: 'limit'|'storage'|'stock'|'goldCap', allianceDiscount: number }}
  *   unitPrice = ราคาต่อหน่วยที่จ่าย/ได้จริง (รวมค่าธรรมเนียมแล้ว) | basePrice = ราคากลางก่อนค่าธรรมเนียม
+ *   allianceDiscount = สัดส่วนที่ค่าธรรมเนียมลดเพราะมีพันธมิตร (0 = ไม่มีพันธมิตร) ให้ UI บอก "ส่วนลดพันธมิตร"
  *   amount = จำนวนที่จะซื้อ/ขายจริง (อาจถูกตัด ดู clippedBy) | gold = ทองที่จ่าย (ซื้อ) / ได้รับ (ขาย) จำนวนเต็ม รวมค่าธรรมเนียมแล้ว
  *   fee = ค่าธรรมเนียมเป็นทอง (ส่วนต่างจากราคากลาง) | remainingToday = หน่วยที่ยังซื้อ/ขายได้วันนี้ (แยกตาม side+resource)
  *   maxAmount = ทำได้สูงสุดตอนนี้ (รวมเงื่อนไขทอง/คลัง/ของที่มี) | ok:false ยังมี unitPrice และ gold ของจำนวนที่ขอ (ให้ UI แสดงราคาบนปุ่มที่ปิด)
@@ -968,7 +981,7 @@ export function marketQuote(state, kingdomId, side, resource, amount) {
   const M = BALANCE.economy.market;
   const k = state?.kingdoms?.[kingdomId];
   const requested = typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : amount;
-  const base = { ok: false, side, resource, requested, amount: 0, gold: 0, unitPrice: 0, basePrice: 0, fee: 0, remainingToday: 0, limitToday: 0, maxAmount: 0 };
+  const base = { ok: false, side, resource, requested, amount: 0, gold: 0, unitPrice: 0, basePrice: 0, fee: 0, remainingToday: 0, limitToday: 0, maxAmount: 0, allianceDiscount: 0 };
   if (!k) return { ...base, reason: 'ไม่พบอาณาจักรนี้' };
   if (side !== 'buy' && side !== 'sell') return { ...base, reason: 'เลือกว่าจะซื้อหรือขาย' };
   if (typeof resource !== 'string' || !M.resources.includes(resource)) {
@@ -981,11 +994,12 @@ export function marketQuote(state, kingdomId, side, resource, amount) {
   const limit = Math.floor((side === 'buy' ? M.dailyBuy : M.dailySell)[resource] * (1 + M.capPerShop * shops));
   const used = mk && mk.day === today ? Number((side === 'buy' ? mk.bought : mk.sold)?.[resource]) || 0 : 0;
   const remaining = Math.max(0, limit - used);
-  const feeRate = side === 'buy' ? (shops > 0 ? M.shopBuyFee : M.buyFee) : (shops > 0 ? M.shopSellFee : M.sellFee);
+  const allianceDiscount = hasAlliance(state, kingdomId) ? Math.min(1, Math.max(0, num(M.allianceFeeCut))) : 0;
+  const feeRate = (side === 'buy' ? (shops > 0 ? M.shopBuyFee : M.buyFee) : (shops > 0 ? M.shopSellFee : M.sellFee)) * (1 - allianceDiscount);
   const basePrice = M.basePrice[resource];
   const unitPrice = round2(basePrice * (side === 'buy' ? 1 + feeRate : 1 - feeRate));
   const priceOf = (n) => (side === 'buy' ? Math.ceil(round2(n * unitPrice)) : Math.floor(round2(n * unitPrice)));
-  const info = { ...base, unitPrice, basePrice, remainingToday: remaining, limitToday: limit };
+  const info = { ...base, unitPrice, basePrice, remainingToday: remaining, limitToday: limit, allianceDiscount };
   if (typeof requested !== 'number' || !Number.isInteger(requested) || requested < 1 || requested > M.maxAmount) {
     return { ...info, reason: `จำนวนต้องเป็นจำนวนเต็ม 1–${M.maxAmount}` };
   }

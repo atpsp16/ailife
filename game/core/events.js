@@ -10,7 +10,9 @@ export const EVENTS = Object.freeze({
   WORLD_RESET: 'world:reset', // {} สร้างโลกใหม่/โหลดเซฟเสร็จ
   KINGDOM_LOG: 'kingdom:log', // { entry } บันทึกที่เข้าเฉพาะบันทึกของอาณาจักรนั้น (ไม่อยู่ในบันทึกรวมทั้งโลก)
   WORLD_TICK: 'world:tick',   // { minutes } (ออนไลน์เท่านั้น) client รับ tick จาก server แล้วใส่ลง gameState/world เสร็จ
+  SEASON: 'season',           // ออนไลน์: { phase: 'ending'|'new', winner?, kind?, day?, endsAt?, season } จบซีซั่น/เริ่มโลกใหม่ (§21, server/index.ts)
   QUEST: 'quest',             // { kingdomId, questId, kind: 'start'|'done' } ภารกิจของเมืองผู้เล่นเริ่ม/สำเร็จ (§19, game/sim/systems/quests.js)
+  VICTORY: 'victory',         // { kingdomId, kind, day, title, text } มีผู้ชนะของโลก (ครั้งเดียว — §21, game/sim/systems/victory.js) gameState.victory ตั้งแล้ว
 });
 
 const listeners = new Map();

@@ -15,7 +15,8 @@ import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import { populationSystem, populationCommands, spawnCitizen } from '@/game/sim/systems/population';
 import { healthSystem, healthCommands, damageAgent } from '@/game/sim/systems/health';
 import { generateWorld } from '@/game/sim/world/generate';
-import { bedsOf, bedsOfBuilding, buildingLevel, getTile, maxLevel, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
+import { bedsOf, bedsOfBuilding, borderTiles, buildingLevel, getTile, maxLevel, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
+import { pickClaimTiles } from '@/game/sim/systems/territory';
 import { buildingById } from '@/game/sim/world/housing';
 
 const SYSTEMS = [agentsSystem, constructionSystem, economySystem, populationSystem, healthSystem];
@@ -731,4 +732,200 @@ describe('build เลือกช่อง + ข้อมูลให้ UI (§
     expect(st.staffed).toBe(world.agents.filter((a) => a.kingdom === 'K1' && a.workplaceId).length);
     expect(snapshot(world)).toBe(before);
   });
+});
+
+// ---------------------------------------------------------------------------
+// §21 ชาวเมืองตอนสงคราม: อ่าน gameState.wars (ของผู้ช้วย6) — เทสต์ใส่ war เองตามสัญญา
+// { id, attacker, defender, status, declaredAt, battleAt, allies, front, endedAt, result }
+// ---------------------------------------------------------------------------
+describe('ชาวเมืองตอนสงคราม (§21)', () => {
+  const WA = A.war;
+  const cheb = (a, b) => Math.max(Math.abs(Math.round(a.gx) - b.gx), Math.abs(Math.round(a.gy) - b.gy));
+  const isFighterish = (a) => a.profession === 'police' || a.inGuild;
+
+  /** K1 ผนวกแนวเข้าหา K2 จนติดชายแดน → front = ช่องชายแดนของ K2 ที่ใกล้ศาลากลาง K1 ที่สุด | ตำรวจฝั่งละ 3 คน | battleAt = +hours */
+  function warSetup({ hours = 7, seed = 97531 } = {}) {
+    const { sim, world } = setup({ seed });
+    sim.runMinutes(toMinuteOfDay(9));
+    const ctx = simulation.context();
+    for (let n = 0; !borderTiles(world, 'K2', 'K1').length && n < 400;) {
+      const tiles = pickClaimTiles(ctx, 'K1', 4, { toward: 'K2' });
+      if (!tiles.length) break;
+      for (const t of tiles) t.owner = 'K1';
+      n += tiles.length;
+    }
+    const hall1 = townHallOf(world, 'K1');
+    const md = (t) => Math.abs(t.gx - hall1.gx) + Math.abs(t.gy - hall1.gy);
+    const front = borderTiles(world, 'K2', 'K1').sort((p, q) => md(p) - md(q) || p.gx - q.gx || p.gy - q.gy)[0];
+    for (const kId of ['K1', 'K2']) {
+      for (const a of world.agents.filter((x) => x.kingdom === kId && x.age >= S.age.adultAge).slice(0, 3)) {
+        Object.assign(a, { profession: 'police', isSick: false, health: 100, injuredUntil: 0 });
+      }
+    }
+    const war = {
+      id: 'war_t1', attacker: 'K1', defender: 'K2', status: 'declared', declaredAt: gameState.minutes,
+      battleAt: gameState.minutes + hours * 60, allies: { attacker: [], defender: [] }, front: { gx: front.gx, gy: front.gy },
+    };
+    gameState.wars = [war];
+    return { sim, world, war, front: war.front };
+  }
+  const runTo = (sim, war, left) => sim.runMinutes(Math.max(0, war.battleAt - left - gameState.minutes));
+  /** จำลอง territory ตัดสินผล (onHour) */
+  const resolve = (war, status, won) => {
+    const w = gameState.wars.find((x) => x.id === war.id);
+    w.status = status;
+    w.endedAt = gameState.minutes;
+    if (won !== undefined) w.result = { won, gained: 3, loot: { gold: 0, food: 0 }, attack: 10, defense: 8 };
+  };
+
+  it('นับถอยหลัง: 6 ชม.เลี่ยงแนวรบ → 4 ชม.ตำรวจสองฝ่ายรวมพลฝั่งเขตตัวเอง → 2 ชม.ฝ่ายรับหลบภัย → ชม.สุดท้ายประจันหน้า', () => {
+    const { sim, world, war, front } = warSetup();
+    const fighters = world.agents.filter((a) => a.profession === 'police' && ['K1', 'K2'].includes(a.kingdom));
+    expect(fighters.length).toBe(6);
+    const hallIn = (kId) => cheb(townHallOf(world, kId), front) <= WA.avoidRadius;
+    // ยังไม่ถึงช่วงเลี่ยง: ไม่มีพฤติกรรมพิเศษ
+    runTo(sim, war, WA.avoidHours * 60 + 1);
+    expect(world.agents.filter((a) => /^(muster|battle|shelter)$/.test(a.activity))).toEqual([]);
+    // ช่วงเลี่ยงแนวรบ (6 → 4 ชม.): หลังนาทีแรกไม่มีพลเรือนเก็บของในแนวรบ (เมืองที่ศาลากลางอยู่นอกแนว)
+    sim.runMinutes(2);
+    let zoneGather = 0;
+    while (war.battleAt - gameState.minutes > WA.musterHours * 60) {
+      sim.runMinutes(1);
+      for (const a of world.agents) {
+        if (isFighterish(a) || hallIn(a.kingdom) || !['gather', 'toGather'].includes(a.task)) continue;
+        if (cheb(a.target, front) <= WA.avoidRadius || cheb(a, front) <= WA.avoidRadius) zoneGather++;
+      }
+    }
+    expect(zoneGather).toBe(0);
+    // ช่วงรวมพล: ภายใน 1 ชม. ตำรวจทุกคนกำลังไป/ยืนรวมพลของสงครามนี้ (คนถือของไปส่งก่อน)
+    sim.runMinutes(60);
+    for (const a of fighters) {
+      expect(['toMuster', 'muster'], `${a.id} ${a.task}`).toContain(a.task);
+      expect(a.target.warId).toBe(war.id);
+      expect(a.activity).toBe('muster');
+    }
+    // ช่วงหลบภัยของฝ่ายรับ + ชม.สุดท้าย
+    runTo(sim, war, 30);
+    const slots = { K1: new Set(), K2: new Set() };
+    for (const a of fighters) {
+      if (a.task !== 'muster') continue;
+      const tile = getTile(world, Math.round(a.gx), Math.round(a.gy));
+      expect(tile.owner, `${a.id} ยืนฝั่งเขตตัวเอง`).toBe(a.kingdom);
+      expect(cheb(a, front)).toBeLessThanOrEqual(WA.musterSlotRadius * 2);
+      slots[a.kingdom].add(`${a.gx},${a.gy}`);
+      expect(a.activity).toBe('battle');
+      expect(a.state).toBe('WORKING');
+    }
+    expect(fighters.filter((a) => a.task === 'muster').length, 'ไปถึงจุดรวมพลทันส่วนใหญ่').toBeGreaterThanOrEqual(4);
+    for (const kId of ['K1', 'K2']) expect(slots[kId].size, `${kId} ยืนไม่ซ้อนกัน`).toBe(fighters.filter((a) => a.kingdom === kId && a.task === 'muster').length);
+    // ฝ่ายรับ (K2) ที่ไม่ใช่ตำรวจ: ไม่มีใครออกไปทำงานนอกอาคาร ส่วนใหญ่อยู่บ้านหลบภัย (ป้าย shelter)
+    const civ = world.agents.filter((a) => a.kingdom === 'K2' && !isFighterish(a));
+    for (const a of civ) expect(['gather', 'toGather', 'toStaff', 'wander'], `${a.id}`).not.toContain(a.task);
+    const sheltered = civ.filter((a) => (a.task === 'rest' || a.task === 'toHome') && a.target?.shelter);
+    expect(sheltered.length).toBeGreaterThan(civ.length / 2);
+    for (const a of sheltered) expect(a.activity).toBe('shelter');
+    // ฝ่ายบุก (K1) พลเรือนยังทำงานตามปกติ
+    expect(world.agents.filter((a) => a.kingdom === 'K1' && a.target?.shelter && a.task === 'rest').length).toBe(0);
+    expect(world.agents.some((a) => a.kingdom === 'K1' && ['gather', 'toGather', 'staff'].includes(a.task))).toBe(true);
+  });
+
+  it('ฝ่ายบุกชนะ: อาคารฝ่ายรับรอบ front เสียหาย ≤ 2 หลัง (ไม่รวมศาลากลาง) → ทุกคนเลิกรวมพล/หลบภัย → ชาวเมืองซ่อมจนเสร็จ', () => {
+    const { sim, world, war, front } = warSetup();
+    runTo(sim, war, 0);
+    const near = world.grid.flat().map((t) => t.building)
+      .filter((b) => b && b.kingdom === 'K2' && b.type !== 'townhall' && Math.max(Math.abs(b.gx - front.gx), Math.abs(b.gy - front.gy)) <= WA.damageRadius);
+    expect(near.length, 'ฉากทดสอบต้องมีอาคารฝ่ายรับใกล้ front').toBeGreaterThan(0);
+    resolve(war, 'won', true);
+    const logs0 = gameState.eventLogs.length;
+    sim.runMinutes(1);
+    const damaged = world.grid.flat().map((t) => t.building).filter((b) => b?.damage);
+    expect(damaged.length).toBe(Math.min(WA.damageMaxBuildings, near.length));
+    for (const b of damaged) {
+      expect(b.kingdom).toBe('K2');
+      expect(b.type).not.toBe('townhall');
+      expect(b.damage).toEqual({ left: WA.repairMinutes, total: WA.repairMinutes });
+    }
+    expect(gameState.eventLogs.slice(logs0).some((e) => e.kingdomId === 'K2' && e.text.includes('เสียหายจากสงคราม'))).toBe(true);
+    // ผลรบออกแล้ว: นาทีถัดไปไม่มีใครรวมพล | คนหลบภัยออกมาทำงานต่อ (กลางวัน)
+    sim.runMinutes(1);
+    expect(world.agents.filter((a) => ['toMuster', 'muster'].includes(a.task))).toEqual([]);
+    sim.runMinutes(2);
+    expect(world.agents.filter((a) => a.task === 'rest' && a.target?.shelter && !a.isSick && !(a.injuredUntil > gameState.minutes))).toEqual([]);
+    // ซ่อม: มีคนซ่อม (ไม่เกินที่กำหนดต่อหลัง) จนเสร็จภายใน 2 วัน | ผลหลังรบทำครั้งเดียว (ไม่มีอาคารเสียหายเพิ่ม)
+    const firstHit = new Set(damaged.map((b) => b.id));
+    let sawRepair = false;
+    for (let m = 0; m < 2 * 1440 && world.grid.flat().some((t) => t.building?.damage); m++) {
+      sim.runMinutes(1);
+      for (const t of world.grid.flat()) if (t.building?.damage) expect(firstHit.has(t.building.id)).toBe(true);
+      const byBuilding = {};
+      for (const a of world.agents) {
+        if (a.task !== 'repair' && a.task !== 'toRepair') continue;
+        sawRepair = true;
+        expect(a.kingdom).toBe('K2');
+        expect(a.activity).toBe(`repair:${a.target.buildingType}`);
+        byBuilding[a.target.buildingId] = (byBuilding[a.target.buildingId] || 0) + 1;
+      }
+      for (const n of Object.values(byBuilding)) expect(n).toBeLessThanOrEqual(WA.repairersPerBuilding);
+    }
+    expect(sawRepair).toBe(true);
+    expect(world.grid.flat().some((t) => t.building?.damage)).toBe(false);
+    expect(gameState.eventLogs.filter((e) => e.kingdomId === 'K2' && /ซ่อม.+เสร็จแล้ว/.test(e.text)).length).toBe(damaged.length);
+  }, 60_000);
+
+  it('จ่ายคำขาด/ยกเลิก → เลิกรวมพลทันที ไม่มีความเสียหาย | ฝ่ายบุกแพ้ → ไม่มีความเสียหาย', () => {
+    for (const [status, won] of [['paid'], ['cancelled'], ['lost', false]]) {
+      const { sim, world, war } = warSetup();
+      runTo(sim, war, 60);
+      expect(world.agents.some((a) => a.task === 'muster' || a.task === 'toMuster'), status).toBe(true);
+      resolve(war, status, won);
+      sim.runMinutes(2);
+      expect(world.agents.filter((a) => ['toMuster', 'muster'].includes(a.task)), status).toEqual([]);
+      expect(world.grid.flat().some((t) => t.building?.damage), status).toBe(false);
+      sim.runMinutes(5);
+      expect(world.agents.filter((a) => a.task === 'rest' && a.target?.shelter && !a.isSick && !(a.injuredUntil > gameState.minutes)), status).toEqual([]);
+    }
+  });
+
+  it('สงครามที่ยังไกล (เกิน avoidHours) / front null ไม่มีผลกับชาวเมืองเลย', () => {
+    const run = (wars) => {
+      const { sim, world } = warSetup();
+      gameState.wars = wars(gameState.minutes);
+      sim.runMinutes(1440);
+      return JSON.stringify(world.agents);
+    };
+    const none = run(() => []);
+    expect(run((now) => [{ id: 'war_far', attacker: 'K1', defender: 'K2', status: 'declared', declaredAt: now, battleAt: now + 3 * 1440, allies: { attacker: [], defender: [] }, front: { gx: 5, gy: 5 } }])).toBe(none);
+    expect(run((now) => [{ id: 'war_nofront', attacker: 'K1', defender: 'K2', status: 'declared', declaredAt: now, battleAt: now + 120, allies: { attacker: [], defender: [] }, front: null }])).toBe(none);
+  });
+
+  it('พันธมิตรของทั้งสองฝ่ายส่งตำรวจไปรวมพลด้วย (ยืนฝั่งเขตของฝ่ายที่ช่วย)', () => {
+    const { sim, world, war } = warSetup();
+    war.allies.defender = ['K3'];
+    for (const a of world.agents.filter((x) => x.kingdom === 'K3' && x.age >= S.age.adultAge).slice(0, 2)) Object.assign(a, { profession: 'police', isSick: false, health: 100, injuredUntil: 0 });
+    runTo(sim, war, WA.musterHours * 60 - 30);
+    const allies = world.agents.filter((a) => a.kingdom === 'K3' && a.profession === 'police');
+    for (const a of allies) {
+      expect(['toMuster', 'muster']).toContain(a.task);
+      const dest = getTile(world, a.target.gx, a.target.gy);
+      // ไปไม่ถึง (ไกลเกินงบค้นทาง) = ยืนรวมพลที่เมืองตัวเอง | ปกติไปยืนเขตฝ่ายรับ
+      if (a.task === 'toMuster') expect(dest.owner).toBe('K2');
+    }
+  });
+
+  it('determinism: เซฟ/โหลดกลางทางช่วงรวมพล / ประจันหน้า / ซ่อม ได้ state เท่ากันทุกไบต์', () => {
+    const play = (saveAt) => {
+      const { sim, world, war } = warSetup();
+      const marks = [war.battleAt - 200, war.battleAt - 30, war.battleAt + 60, war.battleAt + 90];
+      for (const at of marks) {
+        sim.runMinutes(Math.max(0, at - gameState.minutes));
+        if (at === war.battleAt + 60) resolve(war, 'won', true);
+        if (saveAt) saveLoad(sim, world);
+      }
+      sim.runMinutes(30);
+      return snapshot(world);
+    };
+    const a = play(false);
+    expect(a).toContain('"damage"');
+    expect(play(true)).toBe(a);
+  }, 60_000);
 });

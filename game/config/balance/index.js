@@ -5,5 +5,6 @@ import { ECONOMY } from '@/game/config/balance/economy';
 import { GUILD } from '@/game/config/balance/guild';
 import { DIPLOMACY } from '@/game/config/balance/diplomacy';
 import { AI } from '@/game/config/balance/ai';
+import { VICTORY } from '@/game/config/balance/victory';
 
-export const BALANCE = { world: WORLD, society: SOCIETY, economy: ECONOMY, guild: GUILD, diplomacy: DIPLOMACY, ai: AI };
+export const BALANCE = { world: WORLD, society: SOCIETY, economy: ECONOMY, guild: GUILD, diplomacy: DIPLOMACY, ai: AI, victory: VICTORY };

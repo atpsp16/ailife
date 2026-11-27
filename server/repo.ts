@@ -2,7 +2,7 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db/client";
 
-const { worlds, worldMembers, worldSnapshots, commandLog, user } = schema;
+const { worlds, worldMembers, worldSnapshots, worldSeasons, commandLog, user } = schema;
 
 export type WorldRow = typeof worlds.$inferSelect;
 export type MemberRow = typeof worldMembers.$inferSelect;
@@ -82,4 +82,41 @@ export async function logCommand(entry: {
   ok: boolean;
 }): Promise<void> {
   await db.insert(commandLog).values({ ...entry, params: entry.params ?? {} });
+}
+
+/** จบซีซั่น (§21): บันทึกผู้ชนะ แล้วตั้ง seed ใหม่ + เลขซีซั่นถัดไปให้โลก (ทำในทรานแซกชันเดียว) */
+export async function finishSeason(entry: {
+  worldId: string;
+  season: number;
+  seed: string;
+  winnerKingdom: string;
+  winnerUserId: string | null;
+  winnerName: string;
+  kind: string;
+  day: number;
+  summary: Record<string, unknown>;
+  nextSeed: string;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(worldSeasons)
+      .values({
+        worldId: entry.worldId,
+        season: entry.season,
+        seed: entry.seed,
+        winnerKingdom: entry.winnerKingdom,
+        winnerUserId: entry.winnerUserId,
+        winnerName: entry.winnerName,
+        kind: entry.kind,
+        day: entry.day,
+        summary: entry.summary,
+      })
+      .onConflictDoNothing();
+    await tx.update(worlds).set({ seed: entry.nextSeed, season: entry.season + 1 }).where(eq(worlds.id, entry.worldId));
+  });
+}
+
+/** ผู้ชนะซีซั่นก่อนๆ ของโลกนี้ (ใหม่สุดก่อน) */
+export async function listSeasons(worldId: string, limit = 10) {
+  return db.select().from(worldSeasons).where(eq(worldSeasons.worldId, worldId)).orderBy(desc(worldSeasons.season)).limit(limit);
 }

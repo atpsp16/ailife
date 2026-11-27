@@ -11,6 +11,8 @@ import { monsterAnim } from '@/game/render/monsterAnim';
 import { followTick } from '@/game/render/camera';
 import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
+import { beginWarFrame } from '@/game/render/warFx';
+import { drawFireworks, drawRepairBars, drawWarMarkers, drawWarSprites, fireworkSprites, layoutWarMarkers, warWorldSprites } from '@/game/render/warOverlay';
 
 export class SceneRenderer {
   render(ctx, width, height, overlays) {
@@ -18,6 +20,9 @@ export class SceneRenderer {
     // ชุดพิกเซล: ซูมที่ยังไม่อยู่บนขั้นปัดเข้าขั้นก่อน (pixelZoom.js)
     snapCameraZoom(this.camera, width, height);
     followTick(this);
+    const now = performance.now();
+    // สงคราม/พันธมิตร/ผู้ชนะของเฟรมนี้ (ป้ายชื่อเมือง ธง ภาพรบ พลุ อ่านจากตรงนี้)
+    beginWarFrame(now);
     const dayPhase = getDayPhaseInfo(gameState.minutes);
     const grid = this.grid;
     const N = grid.length;
@@ -189,6 +194,11 @@ export class SceneRenderer {
       this.drawFlatDiamond(ctx, hpos.x, hpos.y - (hoverTile.elevation || 24), 'rgba(250, 204, 21, 0.35)', '#facc15');
     }
 
+    // สงคราม (§21 warOverlay.js): ภาพรบที่ชายแดน + ควัน/หลอดซ่อมของอาคารเสียหาย (ทับวัตถุ ใต้แสงกลางคืน)
+    const warBars = [];
+    drawWarSprites(ctx, warWorldSprites(grid, fog, now, [], warBars));
+    drawRepairBars(ctx, warBars);
+
     ctx.restore();
 
     // ชั้นฟิลเตอร์แสงสีตามช่วงเวลา เช้า / กลางวัน / เย็น / กลางคืน
@@ -223,6 +233,19 @@ export class SceneRenderer {
       }
       ctx.restore();
     }
+
+    // พลุผู้ชนะ (พิกัดโลก สว่างทับแสงกลางคืน)
+    const fireworks = fireworkSprites(grid, fog, now);
+    if (fireworks.length) {
+      ctx.save();
+      ctx.translate(snapScreen(width / 2 + this.camera.x), snapScreen(this.camera.y));
+      ctx.scale(this.camera.zoom, this.camera.zoom);
+      drawFireworks(ctx, fireworks);
+      ctx.restore();
+    }
+
+    // ธงสงคราม + นับถอยหลังเหนือป้ายชื่อเมือง (พิกัดจอ) ก่อนฟองแชท (ฟองยกขึ้นพ้นธง)
+    drawWarMarkers(ctx, layoutWarMarkers(this.camera, width, height, grid, fog, now));
 
     // ฟองคำพูดแชทเหนือศาลากลาง (พิกัดจอ ขนาดคงที่ ไม่ติดสีกลางคืน) — game/render/chatBubbles.js
     chatBubbles.attach();

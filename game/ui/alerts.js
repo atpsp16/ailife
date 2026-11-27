@@ -1,10 +1,11 @@
 // ผู้ดูแล: ผู้ช่วย1 — แถบ "ต้องตัดสินใจ" (docs/ENGINE.md §19): เรื่องที่ผู้เล่นควรจัดการ พร้อมปุ่มพาไปแก้
 // อ่านอย่างเดียว (state + world) ไม่แก้อะไร — คอลัมน์ขวา (game/ui/rightcol.js) วาดจากผลของ getAlerts
-import { RESOURCE_LABELS } from '@/game/config/buildings';
 import { foodDaysLeft } from '@/game/sim/systems/economy';
 import { freeBeds, staffing } from '@/game/sim/systems/construction';
 import { hasBuilding } from '@/game/sim/world/grid';
 import { lastRaid } from '@/game/sim/systems/guild';
+import { formatWait } from '@/game/sim/systems/diplomacy';
+import { isWarOffer, liveWarsOf, minutesToBattle, offerLine, victoryRows, warRole } from '@/game/ui/diplomacy';
 
 /**
  * @typedef {{ label: string, cat?: string, tab?: string, command?: string, params?: object }} AlertAction
@@ -14,8 +15,6 @@ import { lastRaid } from '@/game/sim/systems/guild';
 
 const LEVEL_ORDER = { danger: 0, warn: 1, info: 2 };
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const resName = (key) => RESOURCE_LABELS[key] ?? key;
-const bundle = (b) => (b && b.resource ? `${resName(b.resource)} ${Math.round(num(b.amount))}` : '');
 
 function safe(fn, fallback) {
   try {
@@ -25,14 +24,8 @@ function safe(fn, fallback) {
   }
 }
 
-/** ข้อความข้อเสนอสั้นๆ จากมุมผู้รับ (ข้อความเต็มอยู่ในแท็บ "เจรจา & ข้อเสนอ") */
-function offerLine(state, o) {
-  const from = state.kingdoms?.[o.from]?.name ?? o.from;
-  const t = o.terms && typeof o.terms === 'object' ? o.terms : o;
-  if (o.type === 'trade' && bundle(t.give) && bundle(t.get)) return `${from} เสนอ ${bundle(t.give)} แลก ${bundle(t.get)}`;
-  if (o.type === 'land') return `${from} ขอซื้อที่ดิน ${Math.round(num(t.tiles))} ช่อง (ทอง ${Math.round(num(t.price))})`;
-  return `${from} ส่งข้อเสนอมา`;
-}
+const nameOf = (state, id) => state.kingdoms?.[id]?.name ?? String(id ?? '?');
+const waitText = (m) => safe(() => formatWait(m), `อีก ${Math.max(1, Math.ceil(m / 60))} ชม.`);
 
 /**
  * เรื่องที่ต้องตัดสินใจของเมือง kId เรียงจากด่วนสุด
@@ -89,11 +82,42 @@ export function getAlerts(state, kId, world) {
   const unrest = Math.round(num(k.unrest));
   if (unrest >= 50) out.push({ key: 'unrest', level: unrest >= 75 ? 'danger' : 'warn', text: `ความไม่สงบสูง (${unrest})`, action: { label: 'ดู', cat: 'policy', tab: 'policy' } });
 
-  // ข้อเสนอค้า/ที่ดินที่รอตอบ (§17) — ข้อแรก + จำนวนที่เหลือ
+  // สงคราม (§21 ②): ถูกประกาศ/คำขาด + นับถอยหลัง | เราประกาศ | เราช่วยรบ — ไปแท็บสงคราม
+  for (const w of safe(() => liveWarsOf(kId), [])) {
+    const role = warRole(w, kId);
+    const left = waitText(minutesToBattle(w));
+    if (role === 'defender') {
+      const gold = Math.round(num(w.demand?.gold));
+      const what = gold > 0 ? `ยื่นคำขาด ทอง ${gold}` : 'ประกาศสงครามกับเรา';
+      const stance = w.stance === 'fight' ? ' (เราเลือกสู้)' : '';
+      out.push({ key: `war-${w.id}`, level: 'danger', text: `⚔️ ${nameOf(state, w.attacker)} ${what} — รบ${left}${stance}`, action: { label: 'ตอบ', cat: 'diplomacy', tab: 'war' } });
+    } else if (role === 'attacker') {
+      out.push({ key: `war-${w.id}`, level: 'warn', text: `⚔️ เราประกาศสงครามกับ ${nameOf(state, w.defender)} — รบ${left}`, action: { label: 'ดู', cat: 'diplomacy', tab: 'war' } });
+    } else {
+      const ally = role === 'ally-attacker' ? w.attacker : w.defender;
+      out.push({ key: `war-${w.id}`, level: 'warn', text: `⚔️ เราช่วย ${nameOf(state, ally)} รบ — รบ${left}`, action: { label: 'ดู', cat: 'diplomacy', tab: 'war' } });
+    }
+  }
+
+  // ข้อเสนอที่รอตอบ (§17 + §21 ③): ขอให้ช่วยรบ = แยกเป็นเรื่องด่วน | คำขาดอยู่ในการ์ดสงครามแล้ว | ที่เหลือ = ข้อแรก + จำนวน
   const inbox = Array.isArray(k.diplo?.inbox) ? k.diplo.inbox.filter((o) => o && o.id && o.from) : [];
-  if (inbox.length) {
-    const more = inbox.length > 1 ? ` (+อีก ${inbox.length - 1})` : '';
-    out.push({ key: 'inbox', level: 'info', text: `${offerLine(state, inbox[0])}${more}`, action: { label: 'ดู', cat: 'diplomacy', tab: 'trade' } });
+  for (const o of inbox.filter((x) => isWarOffer(x) && x.type === 'help')) {
+    out.push({ key: `ally-${o.id}`, level: 'warn', text: `🤝 ${offerLine(o)}`, action: { label: 'ตอบ', cat: 'diplomacy', tab: 'war' } });
+  }
+  const general = inbox.filter((x) => !isWarOffer(x));
+  if (general.length) {
+    const more = general.length > 1 ? ` (+อีก ${general.length - 1})` : '';
+    out.push({ key: 'inbox', level: 'info', text: `${offerLine(general[0])}${more}`, action: { label: 'ดู', cat: 'diplomacy', tab: 'trade' } });
+  }
+
+  // ทางชนะ (§21 ④): เมืองที่เข้าเงื่อนไขแล้ว (กำลังนับวัน) — คู่แข่ง = เตือนให้สกัด, เรา = บอกให้รักษาไว้
+  for (const r of safe(() => victoryRows(kId) ?? [], [])) {
+    const lead = r.leader;
+    const days = num(lead?.days);
+    if (!lead?.kingdomId || days <= 0) continue;
+    const need = Math.max(0, num(r.progress?.needDays) - days);
+    if (lead.kingdomId === kId) out.push({ key: `win-${r.kind}`, level: 'info', text: `🏆 เราเข้าเงื่อนไข${r.title} — รักษาไว้อีก ${need} วันจะชนะ`, action: { label: 'ดู', cat: 'diplomacy', tab: 'victory' } });
+    else out.push({ key: `win-${r.kind}`, level: 'warn', text: `🏆 ${lead.name ?? nameOf(state, lead.kingdomId)} เข้าเงื่อนไข${r.title} — อีก ${need} วันจะชนะ`, action: { label: 'ดู', cat: 'diplomacy', tab: 'victory' } });
   }
 
   // คำแนะนำของที่ปรึกษา (การ์ดที่ปรึกษาแสดงรายละเอียด — ที่นี่ใช้นับรวมบนปุ่มคอลัมน์ขวาของจอแคบ)

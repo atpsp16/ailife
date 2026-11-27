@@ -1,6 +1,7 @@
 import { EVENTS, on } from '@/game/core/events';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { townhallLabelTop } from '@/game/world/render/objects';
+import { warMarkerLift } from '@/game/render/warOverlay';
 
 // ============================================================================
 // ฟองคำพูดเหนือศาลากลางของอาณาจักรที่เพิ่งพูด (แชท AI และแชทผู้เล่น — ENGINE.md §17)
@@ -104,7 +105,8 @@ class ChatBubbles {
       if (!s) continue;
       if (fog && grid?.[s.gx]?.[s.gy] && !grid[s.gx][s.gy].explored) continue;
       const ax = width / 2 + camera.x + (s.gx - s.gy) * 32 * z;
-      const ay = camera.y + ((s.gx + s.gy) * 16 + townhallLabelTop(id) - ANCHOR_GAP) * z;
+      // เมืองในสงคราม: ธง + ป้ายนับถอยหลังอยู่เหนือป้ายชื่อ (warOverlay.js) → ฟองยกขึ้นพ้นธง
+      const ay = camera.y + ((s.gx + s.gy) * 16 + townhallLabelTop(id) - ANCHOR_GAP) * z - warMarkerLift(id);
       if (ax < -MAX_W / 2 || ax > width + MAX_W / 2 || ay < 0 || ay > height + 40) continue;
       if (!ensureCanvas(b)) continue;
       const alpha = Math.min(1, age / FADE_IN_MS, (BUBBLE_SHOW_MS - age) / FADE_OUT_MS);

@@ -22,6 +22,9 @@ export default function RightColumn() {
         <div id="kingdomCardRivals" className="rival-row" role="group" aria-label="ดูเมืองอื่น (อ่านอย่างเดียว)"></div>
       </section>
 
+      {/* ประกาศผู้ชนะ (§21 ④) — game/ui/rightcol.js renderVictory, ซ่อนจนกว่าจะมีผู้ชนะ */}
+      <div id="victorySlot" className="victory-slot" role="status" hidden></div>
+
       {/* ภารกิจ (questView ของผู้ช่วย2) */}
       <CollapsiblePanel
         id="questPanel"

@@ -161,5 +161,22 @@ export const WORLD = {
     huntRepathMinutes: 10,
     fightRange: 1.2,
     huntGiveUpMinutes: 240,
+    // §21 ชาวเมืองตอนสงคราม (gameState.wars ของผู้ช้วย6) — นับจาก battleAt − นาทีตอนนี้ ขณะ status 'declared'
+    // ภาพ/พฤติกรรมเท่านั้น: ผลรบคิดจาก militaryStrength เดิม (คนไปรวมพลไม่เปลี่ยนกำลัง)
+    war: {
+      avoidHours: 6, // ชาวเมืองทุกเมืองไม่ไปเก็บของ/เดินผ่านแนวรบ (war.front ± avoidRadius) | คนที่อยู่ในแนวรบวิ่งออกมาที่ลาน
+      avoidRadius: 5, // Chebyshev (ช่อง)
+      musterHours: 4, // ตำรวจ + นักผจญภัยของฝ่ายบุก/ฝ่ายรับ/พันธมิตรเดินไปรวมพลใกล้ war.front ฝั่งเขตตัวเอง (ทั้งคืน)
+      shelterHours: 2, // ฝ่ายรับ (ไม่ใช่คนรวมพล) กลับบ้านหลบภัยจนผลรบออก — คนประจำอาคารทำกะที่ค้างจนจบก่อน
+      battleMinutes: 60, // คนที่ยืนรวมพลแล้วประจันหน้ากัน (activity battle) จนผลรบออก
+      musterSlotRadius: 7, // จุดยืนรวมพล = ช่องเดินได้ของฝั่งตัวเองในระยะเดินเท่านี้จาก front (เรียงใกล้ → ไกล) ไม่ซ้อนกัน
+      musterMinSlots: 12, // ได้จุดยืนน้อยกว่านี้ (ฝั่งตัวเองแคบ) → ค้นต่อได้ถึง 2 เท่าของ musterSlotRadius
+      // หลังฝ่ายบุกชนะ: อาคารฝ่ายรับในระยะ (Chebyshev) damageRadius จาก front เสียหายไม่เกิน damageMaxBuildings หลัง (ไม่รวมศาลากลาง)
+      // เสียหาย = ภาพ + งานซ่อม (repairMinutes นาทีงานต่อหลัง ซ่อมได้พร้อมกัน repairersPerBuilding คน) ไม่มีผลเศรษฐกิจ
+      damageRadius: 6,
+      damageMaxBuildings: 2,
+      repairMinutes: 180,
+      repairersPerBuilding: 2,
+    },
   },
 };

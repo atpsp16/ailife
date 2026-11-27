@@ -1,4 +1,5 @@
 import Icon from '@/components/ui/Icon';
+import { act } from '@/components/hud/act';
 import ModalFrame from './ModalFrame';
 
 // หน้าตั้งค่า (§19 "1 ผู้เล่น = 1 เมือง") — game/ui/settings.js (openSettingsModal) เติมเนื้อหาเอง
@@ -47,6 +48,13 @@ export default function SettingsModal() {
             <span className="hint">เปิดไว้ เมืองจะยังสร้าง ค้าขาย และตอบข้อเสนอเองระหว่างที่คุณไม่อยู่ ปิดไว้ เมืองจะรอคำสั่งจากคุณ</span>
           </span>
         </label>
+        {/* ซีซั่น (§21): ป้าย "ซีซั่น N" + ปุ่มผลซีซั่นก่อน (worldInfo.lastSeason) — game/ui/settings.js เติม/ซ่อน, game/ui/season.js เปิดหน้าต่างผล */}
+        <div className="cluster season-row">
+          <span id="worldSeasonLabel" className="hint" hidden></span>
+          <button type="button" id="btnLastSeason" className="btn btn-sm" {...act('showLastSeason')} hidden>
+            🏆 ผลซีซั่นก่อน
+          </button>
+        </div>
       </section>
 
       <details className="modal-section settings-advanced">

@@ -27,13 +27,16 @@ export const CATEGORIES = {
     ],
   },
   research: { title: '🔬 วิจัย', tabs: [{ key: 'tech', label: 'ผังเทคโนโลยี', modal: 'techModal' }] },
+  // เนื้อหา: game/ui/diplomacy.js (ผู้ช่วย1, รอบ C §21) ลงทะเบียนเข้า modals.js ด้วย registerModal (events.js)
   diplomacy: {
     title: '🤝 การทูต',
     tabs: [
-      { key: 'relations', label: 'ความสัมพันธ์ & ดินแดน', modal: 'diplomacyModal' },
-      { key: 'trade', label: 'เจรจา & ข้อเสนอ', modal: 'negotiateModal' },
+      { key: 'relations', label: 'ความสัมพันธ์', modal: 'diploRelations' },
+      { key: 'war', label: 'สงคราม', modal: 'diploWar' },
+      { key: 'trade', label: 'เจรจา', modal: 'diploTrade' },
+      { key: 'victory', label: 'ทางชนะ', modal: 'diploVictory' },
       { key: 'chat', label: 'แชท', section: 'chat' },
-      { key: 'council', label: 'ห้องสภา', modal: 'aiChatModal' },
+      { key: 'council', label: 'สภา', modal: 'aiChatModal' },
     ],
   },
   menu: { title: '☰ เมนู', tabs: [{ key: 'menu', label: 'เมนู', section: 'menu' }] },
