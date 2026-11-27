@@ -104,9 +104,10 @@ export function wantsPixelArt() {
       try { window.localStorage.setItem('ailife.art', q); } catch { /* โหมดส่วนตัว */ }
       return q === 'pixel';
     }
-    return window.localStorage.getItem('ailife.art') === 'pixel';
+    // ค่าเริ่มต้น = ชุดพิกเซลธีมโอเอซิส (ผู้ใช้เลือก) — ชุดเดิมต้องขอเองด้วย ?art=classic
+    return window.localStorage.getItem('ailife.art') !== 'classic';
   } catch {
-    return false;
+    return true;
   }
 }
 

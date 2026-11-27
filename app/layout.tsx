@@ -45,7 +45,7 @@ export const viewport: Viewport = {
 // ?art=pixel|classic / ailife.art (ตรงกับ wantsPixelArt ใน game/render/assets.js) — styles/theme-pixel.css อ่าน data-ui
 const UI_THEME_SCRIPT = `(function(){try{var s=localStorage,q=new URLSearchParams(location.search),u=q.get('ui'),a=q.get('art');
 if(u==='pixel'||u==='classic')s.setItem('ailife.ui',u);else u=s.getItem('ailife.ui');
-if(u!=='pixel'&&u!=='classic'){if(a!=='pixel'&&a!=='classic')a=s.getItem('ailife.art');u=a==='pixel'?'pixel':'classic';}
+if(u!=='pixel'&&u!=='classic'){if(a!=='pixel'&&a!=='classic')a=s.getItem('ailife.art');u=a==='classic'?'classic':'pixel';}
 if(u==='pixel')document.documentElement.setAttribute('data-ui','pixel');}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
