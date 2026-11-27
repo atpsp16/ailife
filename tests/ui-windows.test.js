@@ -587,3 +587,48 @@ describe('หน้าต่างอาคารแยกแท็บ (ลิ�
     closeModal('genericModal');
   });
 });
+
+// แท็บโรงเรียนแบบการ์ดสั้น (หลัง playtest): การ์ดอาชีพ + ปุ่ม "ฝึก 1 คน" ที่ใช้คำสั่งจริง
+describe('โรงเรียน: การ์ดอาชีพแบบสั้น', () => {
+  const btns = () => [...body().matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(([, attrs, label]) => ({ attrs, label, disabled: / disabled/.test(attrs), title: attrs.match(/title="([^"]*)"/)?.[1] ?? '' }));
+  const argsOf = (attrs) => JSON.parse(attrs.match(/data-args="([^"]*)"/)[1].replace(/&quot;/g, '"'));
+  const trainButtons = () => btns().filter((b) => b.label.includes('ฝึก 1 คน'));
+  const schools = () => world.grid.flat().filter((t) => t.building?.kingdom === 'K1' && t.building.type === 'school');
+
+  it('ไม่มีโรงเรียน: ปุ่มฝึกปิดพร้อมเหตุผล | มีโรงเรียน: ฝึกผู้บริหารการคลังได้ทันทีด้วยคำสั่งจริง | อาชีพที่ขาดอาคารไปท้ายพร้อมเหตุผล', () => {
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K1';
+    const k = gameState.kingdoms.K1;
+    const saved = { ...k.resources };
+    expect(schools().length).toBe(0);
+    openModal('schoolModal');
+    expect(body()).toContain('🎓 สายอาชีพ');
+    expect(trainButtons().length).toBe(8);
+    for (const b of trainButtons()) {
+      expect(b.disabled, b.attrs).toBe(true);
+      expect(b.title).toContain('ต้องสร้างโรงเรียนก่อน');
+    }
+    // สร้างโรงเรียนแล้วเปิดใหม่
+    Object.assign(k.resources, { wood: 300, stone: 300, gold: 300 });
+    expect(executeCommand('K1', 'build', { buildingType: 'school' }, { source: 'player' }).ok).toBe(true);
+    const before = snapshot(world);
+    openModal('schoolModal');
+    expect(snapshot(world)).toBe(before);
+    const office = trainButtons().find((b) => b.attrs.includes('office'));
+    expect(office.disabled, office.title).toBe(false);
+    // อาชีพที่ฝึกได้ขึ้นก่อน: ปุ่มที่เปิดทั้งหมดอยู่หน้าปุ่มที่ปิด
+    const states = trainButtons().map((b) => b.disabled);
+    expect(states.indexOf(true)).toBeGreaterThan(states.lastIndexOf(false));
+    const locked = trainButtons().find((b) => b.attrs.includes('fisherman'));
+    if (locked.disabled) expect(locked.title).toMatch(/ท่าเรือ|เต็ม|ต้องมี/);
+    // กดปุ่ม = ส่งคำสั่ง assignProfession ด้วย args ของปุ่ม (ชาวบ้านว่างคนแรก)
+    const [type, params] = argsOf(office.attrs);
+    expect(type).toBe('assignProfession');
+    const res = executeCommand('K1', type, params, { source: 'player' });
+    expect(res.ok, res.reason).toBe(true);
+    expect(world.agents.find((a) => a.id === params.agentId).profession).toBe('office');
+    expect(office.attrs).toContain('data-reopen="schoolModal:todo"');
+    Object.assign(k.resources, saved);
+    closeModal('genericModal');
+  });
+});

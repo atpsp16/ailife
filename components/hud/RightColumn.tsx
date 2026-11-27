@@ -1,4 +1,5 @@
 import CollapsiblePanel from './CollapsiblePanel';
+import { act } from './act';
 
 // คอลัมน์ขวา (UI แบบ A): การ์ดเมืองของฉัน + มินิแมพ → เป้าหมาย → ที่ปรึกษาแนะนำ → ต้องตัดสินใจ (พับได้ทีละการ์ด)
 // data-map-inset="right" = กล้องวางเมืองกลางพื้นที่ที่เหลือ (game/world/IsometricWorld.js hudInsets)
@@ -7,6 +8,8 @@ import CollapsiblePanel from './CollapsiblePanel';
 export default function RightColumn() {
   return (
     <aside id="rightColumn" className="right-column" data-map-inset="right" aria-label="เมืองของคุณและสิ่งที่ต้องทำ">
+      {/* จอแคบ: ขีดจับ — ปัดลงเพื่อปิด sheet (game/ui/events.js bindSwipeClose) หรือแตะเพื่อปิด */}
+      <button type="button" className="sheet-handle" {...act('toggleRightColumn')} aria-label="ปิดแผงเมืองของฉัน" title="ปัดลงหรือแตะเพื่อปิด"></button>
       <section className="panel hud-card kingdom-card" aria-label="เมืองของคุณ">
         <div className="kingdom-card-top">
           <canvas id="minimapCanvas" width={160} height={90} aria-label="แผนที่ย่อ: คลิกหรือลากเพื่อย้ายกล้อง" title="คลิกหรือลากเพื่อย้ายกล้อง" />

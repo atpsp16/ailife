@@ -6,13 +6,20 @@
 //   id      รหัสถาวร (อยู่ในไฟล์เซฟ: kingdom.quest.done/active) — ห้ามเปลี่ยนชื่อ ถ้าเลิกใช้ให้ลบ (เซฟเก่าตัดทิ้งเอง)
 //   icon, title, desc  ข้อความไทยบนจอ (desc บอกว่าต้องทำอะไร ที่ปุ่มไหน — ชื่อปุ่ม/หน้าต่างตาม ENGINE.md §16)
 //   ui      คีย์ของ QUEST_UI/QUEST_GOTO = หมวด/แท็บที่ต้องเปิดไปทำ (ไม่มี = ไม่มีปุ่มพาไปทำ)
+//   uiWhen(f, k) → คีย์ ui ตามสภาพเมืองตอนนี้ (เช่น ยังไม่มีโรงเรียน → 'build') ใช้เมื่อ questView ได้ world
+//   checks(f, k, box) → [{ label, cur, max?, need?, ok }] เงื่อนไขย่อยทีละบรรทัด (UI แสดงแทนแถบเดียว)
+//           max = เป้าเป็นตัวเลข (แสดง cur/max) | need = เป้าเป็นข้อความ (แสดง "cur → need") | ok = ผ่านแล้ว
 //   max     เป้า: สำเร็จเมื่อ measure(...) >= max (UI แสดงเป็น cur/max)
 //   unit    หน่วยของตัวเลขความคืบหน้า (ไม่มี = ไม่แสดงหน่วย)
 //   relative true = นับจากค่าตอนเริ่มภารกิจ (base) จึงไม่นับให้ย้อนหลังตอนเริ่มระบบกับเซฟกลางเกม
-//   measure(f, k, base) → ตัวเลข  f = ข้อเท็จจริงของเมืองที่ระบบนับให้ (ดู factsOf ในระบบ), k = kingdom, base = kingdom.quest.base
+//   measure(f, k, base, streak) → ตัวเลข  f = ข้อเท็จจริงของเมืองที่ระบบนับให้ (ดู factsOf ในระบบ), k = kingdom,
+//           base = kingdom.quest.base, streak = kingdom.quest.streak (นาทีเกมที่เงื่อนไขเป็นจริงต่อเนื่อง)
+//   streak  { key, test(f, k) } ข้อแบบต่อเนื่อง: ระบบบวก streak[key] ทีละรอบตรวจเมื่อ test เป็นจริง เป็นเท็จ = 0
+//   timed   true = ข้อรอเวลา นับคู่ขนานกับสายหลักตลอด (ไม่ขวางข้ออื่น) — สายหลักคือข้อที่ไม่มี timed เรียงตามลำดับ
 //   reward  { food?, wood?, stone?, gold?, herbs?, happiness? } ทรัพยากรเข้าคลังผ่าน addResource(..., 'quest')
 //
 // ห้ามใช้ rng / เวลาจริง ในนี้ (ผลต้องเหมือนเดิมหลังเซฟ/โหลดกลางทาง)
+import { BUILDING_BLUEPRINTS, RESOURCE_LABELS } from '@/game/config/buildings';
 
 // ที่อยู่ของคำสั่งบนจอ (UI แบบ A: แถบล่าง "สร้าง · ประชาชน · นโยบาย · วิจัย · การทูต" — game/ui/drawer.js CATEGORIES)
 // UI เปลี่ยนชื่อหมวด/แท็บเมื่อไร แก้ที่นี่ที่เดียว (desc ทุกข้อใช้ตัวนี้)
@@ -43,8 +50,15 @@ export const QUEST_GOTO = Object.freeze({
 });
 
 const RATION_OK = new Set(['normal', 'generous']);
+const RATION_NAMES = { frugal: 'ประหยัด', normal: 'ปกติ', generous: 'อิ่มหนำ' }; // ป้ายตาม ENGINE.md §16
+/** "ไม้ 40 • หิน 20 • ทอง 5" จากราคาใน config (ไม่เขียนตัวเลขซ้ำในข้อความ) */
+function costText(cost) {
+  return Object.entries(cost ?? {}).filter(([, v]) => v > 0).map(([key, v]) => `${RESOURCE_LABELS[key] ?? key} ${Math.round(v)}`).join(' • ');
+}
 // ประชากรขั้นต่ำของข้อผ่านหนาว (ผู้ช้วย5: เริ่ม 7 คน, AI มีราว 25 คนที่วัน 28 — มือใหม่ 12 คนทำได้)
 const WINTER_MIN_POP = 12;
+// ความสุขขั้นต่ำของข้อ happy_day (productivity.happyFrom = 70 → ผลผลิต +10%)
+const HAPPY_DAY_MIN = 70;
 
 export const QUESTS = Object.freeze([
   {
@@ -75,10 +89,14 @@ export const QUESTS = Object.freeze([
     icon: '🍞',
     title: 'กินอิ่ม',
     ui: 'ration',
-    desc: `${UI.ration} ตั้งปันส่วนอาหารเป็น "ปกติ" ขึ้นไป แล้วตุนอาหารในคลังให้ถึง 80`,
-    max: 80,
-    unit: 'อาหาร',
-    measure: (f, k) => (RATION_OK.has(k.rationKey) ? f.food : 0),
+    // ผู้เล่นที่ไม่อ่านติดข้อนี้ (ผู้ช้วย5 วัดรอบ A+B) → เหลือขั้นเดียว บอกที่กดให้ชัด ส่วนการตุนอาหารย้ายไปข้อ winter_stock
+    desc: `${UI.ration} แล้วเลือกการปันส่วนอาหารเป็น "ปกติ" (คนละ 1.5 หน่วย/วัน) หรือ "อิ่มหนำ" — ชาวเมืองกินอิ่มขึ้นและมีความสุขขึ้น`,
+    max: 1,
+    unit: '',
+    measure: (f, k) => (RATION_OK.has(k.rationKey) ? 1 : 0),
+    checks: (f, k) => [
+      { label: 'การปันส่วนอาหาร', cur: RATION_NAMES[k.rationKey] ?? '—', need: 'ปกติ หรือ อิ่มหนำ', ok: RATION_OK.has(k.rationKey) },
+    ],
     reward: { wood: 25 },
   },
   {
@@ -108,10 +126,16 @@ export const QUESTS = Object.freeze([
     icon: '🎓',
     title: 'มืออาชีพคนแรก',
     ui: 'school',
-    desc: `${UI.school} แล้วฝึกชาวเมืองเป็นมืออาชีพ 1 คน (ต้องมีอาคารประจำอาชีพนั้นก่อน)`,
+    // ยังไม่มีโรงเรียน → ปุ่มพาไปหมวดสร้างก่อน (playtest: ผู้เล่นไม่รู้ว่าต้องสร้างโรงเรียน)
+    uiWhen: (f) => (f.count.school ? 'school' : 'build'),
+    desc: `${UI.build} สร้างโรงเรียนฝึกอาชีพก่อน (${costText(BUILDING_BLUEPRINTS.school?.cost)}) แล้ว${UI.school} ฝึกชาวเมืองเป็นมืออาชีพ 1 คน (อาชีพนั้นต้องมีอาคารประจำอาชีพด้วย)`,
     max: 1,
     unit: 'คน',
     measure: (f) => f.professionals,
+    checks: (f) => [
+      { label: 'โรงเรียนฝึกอาชีพ', cur: f.count.school ?? 0, max: 1, ok: (f.count.school ?? 0) >= 1 },
+      { label: 'มืออาชีพ', cur: f.professionals, max: 1, ok: f.professionals >= 1 },
+    ],
     reward: { stone: 15, gold: 10 },
   },
   {
@@ -170,10 +194,107 @@ export const QUESTS = Object.freeze([
     measure: (f) => (f.guildExp > 0 || f.crystals > 0 ? 1 : 0),
     reward: { gold: 15, herbs: 10 },
   },
+  // ---------- ช่วงกลางเกม (เป้าใหม่ทุก ~2–3 วันเกม จนถึงฤดูหนาว) ----------
+  {
+    id: 'warehouse',
+    icon: '📦',
+    title: 'คลังเสบียง',
+    ui: 'build',
+    desc: `${UI.build} แล้วสร้างคลังเสบียง 1 หลัง ให้คลังเก็บอาหาร ไม้ หิน ได้มากขึ้น (ของเกินคลังจะเสียไป)`,
+    max: 1,
+    unit: 'หลัง',
+    measure: (f) => f.count.warehouse ?? 0,
+    reward: { stone: 15, gold: 10 },
+  },
+  {
+    id: 'town_20',
+    icon: '🏘️',
+    title: 'เมืองขนาดกลาง',
+    ui: 'people',
+    desc: `มีประชากร 20 คน — สร้าง/อัปเกรดบ้านให้มีเตียงว่าง และรักษาความสุขไว้ (เชิญผู้อพยพได้: ${UI.people})`,
+    max: 20,
+    unit: 'คน',
+    measure: (f) => f.pop,
+    reward: { wood: 20, food: 20 },
+  },
+  {
+    id: 'three_techs',
+    icon: '📚',
+    title: 'นักวิทยาการ',
+    ui: 'research',
+    desc: `${UI.research} แล้ววิจัยให้ครบ 3 อย่าง (เช่น เรือนกระจกฤดูหนาว ช่วยให้มีผักกินตอนหนาว)`,
+    max: 3,
+    unit: 'อย่าง',
+    measure: (f) => f.techs,
+    reward: { gold: 20 },
+  },
+  {
+    id: 'skilled_worker',
+    icon: '⭐',
+    title: 'ช่างฝีมือ',
+    ui: 'school',
+    desc: `ให้มืออาชีพ 1 คนเลื่อนขั้นเป็นระดับ 2 — มืออาชีพได้ประสบการณ์ทุกวันที่ทำงาน (มีโรงเรียนได้เร็วขึ้น) ดูได้ที่ ${UI.school}`,
+    max: 2,
+    unit: 'ขั้น',
+    measure: (f) => f.maxRank,
+    reward: { gold: 15 },
+  },
+  {
+    id: 'brick_house',
+    icon: '🏡',
+    title: 'บ้านอิฐสองชั้น',
+    ui: 'build',
+    desc: `${UI.build} แล้วอัปเกรดบ้าน 1 หลังเป็นระดับ 3 (11 เตียง สบายขึ้นมาก)`,
+    max: 1,
+    unit: 'หลัง',
+    measure: (f) => f.level3Houses,
+    reward: { gold: 20 },
+  },
+  {
+    id: 'winter_stock',
+    icon: '🥫',
+    title: 'ตุนเสบียงหน้าหนาว',
+    ui: 'build',
+    desc: `ตุนอาหารในคลังให้ถึง 150 ก่อนฤดูหนาว (ฤดูหนาวแปลงเกษตรไม่ผลิต) — สร้างแปลงเกษตร/ท่าเรือประมงเพิ่ม หรือซื้อที่ตลาด`,
+    max: 150,
+    unit: 'อาหาร',
+    measure: (f) => f.food,
+    reward: { wood: 30 },
+  },
+  {
+    id: 'happy_day',
+    icon: '😊',
+    title: 'เมืองแห่งความสุข',
+    ui: 'people',
+    desc: `รักษาความสุขของเมืองให้ถึง ${HAPPY_DAY_MIN} ต่อเนื่อง 24 ชั่วโมงในเกม — ปันส่วนอิ่มหนำ บ้านระดับสูง หรือจัดเทศกาล (${UI.people})`,
+    max: 24,
+    unit: 'ชั่วโมง',
+    // นับต่อเนื่องเฉพาะตอนที่ข้อนี้กำลังทำอยู่ ความสุขตกต่ำกว่าเกณฑ์ = เริ่มนับใหม่
+    streak: { key: 'happy', test: (f) => f.happiness >= HAPPY_DAY_MIN },
+    measure: (f, k, base, streak) => Math.floor((streak?.happy ?? 0) / 60),
+    checks: (f, k, box) => [
+      { label: 'ความสุขตอนนี้', cur: Math.round(f.happiness), need: `≥ ${HAPPY_DAY_MIN}`, ok: f.happiness >= HAPPY_DAY_MIN },
+      { label: 'ต่อเนื่องแล้ว', cur: Math.floor((box?.streak?.happy ?? 0) / 60), max: 24, ok: (box?.streak?.happy ?? 0) >= 1440 },
+    ],
+    reward: { food: 20, gold: 10 },
+  },
+  {
+    id: 'town_30',
+    icon: '🏙️',
+    title: 'เมืองใหญ่',
+    ui: 'people',
+    desc: 'มีประชากร 30 คน — เมืองใหญ่ต้องมีอาหาร เตียง และงานพอสำหรับทุกคน',
+    max: 30,
+    unit: 'คน',
+    measure: (f) => f.pop,
+    reward: { wood: 25, stone: 20, gold: 20 },
+  },
+  // ---------- ภารกิจรอเวลา (timed): นับคู่ขนานตั้งแต่เริ่ม ไม่ขวางสายหลัก UI แสดงเป็นบรรทัดเล็ก ----------
   {
     id: 'first_winter',
     icon: '❄️',
     title: 'ผ่านฤดูหนาวแรก',
+    timed: true,
     desc: 'อยู่รอดครบ 1 ปี (28 วัน รวมฤดูหนาว) โดยไม่มีใครอดอาหาร และมีประชากรอย่างน้อย 12 คน',
     max: 28,
     unit: 'วัน',
@@ -183,17 +304,27 @@ export const QUESTS = Object.freeze([
       if (days < 28) return days;
       return f.hungryDays === 0 && f.pop >= WINTER_MIN_POP ? 28 : 27;
     },
+    checks: (f) => [
+      { label: 'วันที่ผ่านไป', cur: Math.min(28, Math.max(0, f.day - 1)), max: 28, ok: f.day - 1 >= 28 },
+      { label: 'ประชากร', cur: f.pop, max: WINTER_MIN_POP, ok: f.pop >= WINTER_MIN_POP },
+      { label: 'คนอดอาหาร', cur: f.hungryDays > 0 ? `อดมา ${Math.round(f.hungryDays)} วัน` : 'ไม่มี', need: 'ไม่มี', ok: f.hungryDays === 0 },
+    ],
     reward: { gold: 25, happiness: 5 },
   },
 ]);
 
+/** ทุกข้อ (สายหลัก + รอเวลา) — ใช้กรอง kingdom.quest.done */
 export const QUEST_IDS = Object.freeze(QUESTS.map((q) => q.id));
+/** สายหลัก: ทำทีละข้อตามลำดับ (kingdom.quest.active) */
+export const MAIN_QUEST_IDS = Object.freeze(QUESTS.filter((q) => !q.timed).map((q) => q.id));
+/** รอเวลา: นับคู่ขนานตลอด (kingdom.quest.timed[id] = ความคืบหน้า) */
+export const TIMED_QUEST_IDS = Object.freeze(QUESTS.filter((q) => q.timed).map((q) => q.id));
 export const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
 /** ค่าที่ระบบจดไว้ตอนเริ่มแต่ละภารกิจ (kingdom.quest.base) */
 export const QUEST_BASE_KEYS = Object.freeze(['houses', 'tiles']);
 
-/** ภารกิจข้อถัดไปที่ยังไม่ได้ทำ (ตามลำดับ) — null = ครบแล้ว */
+/** ภารกิจสายหลักข้อถัดไปที่ยังไม่ได้ทำ (ตามลำดับ) — null = สายหลักครบแล้ว */
 export function nextQuestId(done) {
   const set = done instanceof Set ? done : new Set(done ?? []);
-  return QUEST_IDS.find((id) => !set.has(id)) ?? null;
+  return MAIN_QUEST_IDS.find((id) => !set.has(id)) ?? null;
 }

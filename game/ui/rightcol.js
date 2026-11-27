@@ -40,11 +40,22 @@ function gotoLabel(goto) {
 // ---------------------------------------------------------------------------
 // เป้าหมาย
 // ---------------------------------------------------------------------------
+/**
+ * เงื่อนไขของเป้าหมายทีละบรรทัด (ผู้ช่วย2: questView().checks = [{ text, ok }]) เช่น
+ * "ปันส่วน: ประหยัด → ต้อง ปกติ ✗" / "อาหาร 90/80 ✓" | ไม่มี = ไม่แสดง
+ */
+function checksHtml(checks) {
+  if (!Array.isArray(checks) || !checks.length) return '';
+  return `<ul class="quest-checks">${checks.filter((c) => c && (c.text || c.label)).map((c) => `
+    <li class="${c.ok ? 'is-ok' : 'is-todo'}"><span class="quest-check-mark" aria-hidden="true">${c.ok ? '✓' : '✗'}</span>
+      <span>${escapeHtml(c.text ?? c.label)}</span><span class="visually-hidden">${c.ok ? ' (ผ่านแล้ว)' : ' (ยังไม่ผ่าน)'}</span></li>`).join('')}</ul>`;
+}
 function renderQuest(kId) {
   const panel = $('questPanel');
   const body = $('questBody');
   if (!panel || !body) return;
-  const q = kId ? safe(() => questView(gameState, kId), null) : null;
+  // ส่ง world = ความคืบหน้าสด + checks + goto ตามสภาพเมือง (ผู้ช่วย2: อ่านอย่างเดียว เรียกทุกเฟรมได้)
+  const q = kId ? safe(() => questView(gameState, kId, isoWorld), null) : null;
   if (!q) {
     const list = kId ? safe(() => questList(gameState, kId), []) : [];
     const allDone = list.length > 0 && list.every((x) => x.status === 'done');
@@ -57,18 +68,36 @@ function renderQuest(kId) {
   }
   setHidden(panel, false);
   setHtmlIfChanged($('questPanelTitle'), escapeHtml(`เป้าหมาย ${q.step} จาก ${q.total}`));
-  const max = Math.max(1, num(q.progress?.max));
-  const cur = Math.min(max, num(q.progress?.cur));
-  const pct = Math.round((cur / max) * 100);
   setHtmlIfChanged(body, `
     ${q.rewardText ? `<span class="quest-reward">รางวัล: ${escapeHtml(q.rewardText)}</span>` : ''}
     <strong class="quest-title">${escapeHtml(`${q.icon ? `${q.icon} ` : ''}${q.title}`)}</strong>
     <p class="quest-desc">${escapeHtml(q.desc)}</p>
+    ${checksHtml(q.checks)}
+    ${progressHtml(q.progress, q.unit)}
+    ${q.timed ? '<p class="quest-timed">⏳ ข้อนี้รอเวลา — เล่นต่อไปตามปกติแล้วจะสำเร็จเอง</p>' : ''}
+    ${q.goto && !q.timed ? `<button type="button" class="btn btn-primary quest-go" ${actionAttr('openCategory', q.goto.cat, q.goto.tab)}>${escapeHtml(gotoLabel(q.goto))}</button>` : ''}
+    ${sideHtml(q.side)}`);
+}
+
+function progressHtml(progress, unit) {
+  const max = Math.max(1, num(progress?.max));
+  const cur = Math.min(max, num(progress?.cur));
+  const pct = Math.round((cur / max) * 100);
+  return `
     <div class="quest-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${cur}" aria-label="ความคืบหน้า">
       <div class="meter"><div class="meter-fill" style="--value:${pct}%"></div></div>
-      <span>${escapeHtml(`${cur}/${max}${q.unit ? ` ${q.unit}` : ''}`)}</span>
-    </div>
-    ${q.goto ? `<button type="button" class="btn btn-primary quest-go" ${actionAttr('openCategory', q.goto.cat, q.goto.tab)}>${escapeHtml(gotoLabel(q.goto))}</button>` : ''}`);
+      <span>${escapeHtml(`${cur}/${max}${unit ? ` ${unit}` : ''}`)}</span>
+    </div>`;
+}
+
+/** ข้อรอเวลาที่นับคู่ขนาน (ผู้ช่วย2: side = [{ id, icon, title, progress: { cur, max }, unit }]) เช่น "❄️ ผ่านฤดูหนาวแรก 3/28 วัน" */
+function sideHtml(side) {
+  if (!Array.isArray(side) || !side.length) return '';
+  return `<ul class="quest-side">${side.filter((s) => s && s.title).map((s) => {
+    const max = Math.max(1, num(s.progress?.max));
+    const cur = Math.min(max, num(s.progress?.cur));
+    return `<li><span>${escapeHtml(`${s.icon ? `${s.icon} ` : ''}${s.title}`)}</span><span class="quest-side-num">${escapeHtml(`${cur}/${max}${s.unit ? ` ${s.unit}` : ''}`)}</span></li>`;
+  }).join('')}</ul>`;
 }
 
 // ---------------------------------------------------------------------------

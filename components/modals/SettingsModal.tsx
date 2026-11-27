@@ -54,6 +54,14 @@ export default function SettingsModal() {
           <Icon name="clock" />
           ขั้นสูง
         </summary>
+        {/* เล่นคนเดียวเท่านั้น (ออนไลน์เวลาเป็นของ server) — game/ui/events.js + autopause.js มีผลทันที */}
+        <label className="switch-field local-only" htmlFor="autoPauseToggle">
+          <input type="checkbox" className="switch" id="autoPauseToggle" defaultChecked />
+          <span className="switch-text">
+            <span className="field-label">หยุดเวลาอัตโนมัติขณะเปิดเมนู/หน้าต่าง</span>
+            <span className="hint">อ่านและตัดสินใจได้โดยเมืองไม่เดินต่อ ปิดเมนูแล้วเวลาเดินต่อเอง (มีผลทันที ไม่ต้องกดบันทึก)</span>
+          </span>
+        </label>
         <label className="field">
           <span className="field-label">ความถี่การคิดอัตโนมัติของ AI</span>
           <select id="aiIntervalSelect" defaultValue="0.5">

@@ -12,6 +12,7 @@ import { THOUGHT_CLOSERS, THOUGHT_TEMPLATES } from '@/game/ai/dialogue/thoughts'
 import { TOPIC_TEMPLATES, classifyTopic } from '@/game/ai/dialogue/topics';
 import { REPLY_TEMPLATES } from '@/game/ai/dialogue/replies';
 import { PERSONALITY_IDS } from '@/game/ai/dialogue/text';
+import { PROFESSIONS } from '@/game/config/professions';
 
 const THAI = /[฀-๿]/;
 const KNOWN_SLOTS = new Set(['me', 'self', 'addr', 'target', 'resource', 'amount', 'give', 'giveAmount', 'get', 'getAmount', 'building', 'tech',
@@ -108,7 +109,7 @@ describe('composeChat', () => {
       expect(b).not.toMatch(/hut|🏠|ไม่จำกัด/);
     }
     expect(composeChat(ctx, 'announce_research', { tech: 'agriculture' })).toContain('เกษตรกรรมขั้นสูง');
-    expect(composeChat(ctx, 'announce_training', { profession: 'chef' })).toContain('เชฟมือทอง');
+    expect(composeChat(ctx, 'announce_training', { profession: 'chef' })).toContain(PROFESSIONS.chef.title); // ชื่ออาชีพจาก config (ผู้ช้วย5)
     const texts = Array.from({ length: 20 }, (_, i) => composeChat(makeCtx('merchant', { seed: i }), 'announce_policy', { tax: 12, ration: 'generous' }));
     expect(texts.some((t) => t.includes('อิ่มหนำ'))).toBe(true);
     expect(texts.join(' ')).not.toContain('ฟุ่มเฟือย');

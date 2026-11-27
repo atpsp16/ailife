@@ -917,6 +917,101 @@ describe('โหมดที่ปรึกษา + ai.manual (ENGINE §19)', ()
     }
   });
 
+  it('ยังจ่ายไม่ไหว: เสนอได้ ≤ maxWaiting เรื่อง ไว้ท้ายรายการ พร้อม waitingFor/etaHours | กดรับบอกว่าขาดอะไร | ของพอแล้วสถานะหายในชั่วโมงถัดไป', () => {
+    advisorWorld();
+    Object.assign(K1().resources, { wood: 0, stone: 0, gold: 0 });
+    K1().rates = { ...K1().rates, wood: 48, stone: 48, gold: 48 }; // ชั่วโมงละ 2
+    thinkNow('K1');
+    const list = adviceList(gameState, 'K1');
+    const waiting = list.filter((a) => a.waitingFor);
+    expect(waiting.length).toBeGreaterThan(0);
+    expect(waiting.length).toBeLessThanOrEqual(A.maxWaiting);
+    expect(list.findIndex((a) => a.waitingFor)).toBe(list.length - waiting.length); // จ่ายไหวขึ้นก่อน
+    const w = waiting[0];
+    expect(w.etaHours).toBe(Math.max(1, ...Object.values(w.waitingFor).map((v) => Math.ceil(v / 2))));
+    expect(w.etaHours).toBeLessThanOrEqual(A.maxWaitHours);
+    expect(w.reason).toMatch(/ — ยังขาด.+ \(อีกราว \d+ ชั่วโมงจะพอ\)$/);
+    const dry = canExecute('K1', 'respondAdvice', { adviceId: w.id, accept: true });
+    expect(dry.ok).toBe(false);
+    expect(dry.reason).toMatch(/^ยังขาด.+จะพอ\)$/);
+    expect(dry.data.waitingFor).toEqual(w.waitingFor);
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: w.id, accept: true }).ok).toBe(false);
+    expect(K1().ai.memory.advice.some((a) => a.id === w.id)).toBe(true);
+    // ของพอแล้ว → ชั่วโมงถัดไปไม่ขาดแล้ว
+    Object.assign(K1().resources, { wood: 200, stone: 200, gold: 200 });
+    simulation.runMinutes(60);
+    const again = K1().ai.memory.advice.find((a) => a.id === w.id);
+    if (again) {
+      expect(again.waitingFor).toBeUndefined();
+      expect(again.reason).not.toMatch(/ยังขาด/);
+    }
+  });
+
+  it('ตรวจคำแนะนำทุกชั่วโมง: ทำไปแล้ว/ไม่มีเป้าแล้วหาย | ยังขาดของที่ไม่เพิ่มขึ้นเลยหาย', () => {
+    advisorWorld();
+    thinkNow('K1');
+    const researched = 'agriculture';
+    if (!K1().techs.includes(researched)) K1().techs.push(researched);
+    const now = gameState.minutes;
+    const base = { title: 'ทดสอบ', reason: 'ทดสอบ', createdAt: now, expiresAt: now + 10 * 60 };
+    K1().ai.memory.advice.push(
+      { id: 'advice_done', key: 'research:done', command: 'research', params: { techId: researched }, cost: {}, ...base },
+      { id: 'advice_stuck', key: 'build:stuck', command: 'build', params: { buildingType: 'house' }, cost: { stone: 9999 }, ...base },
+    );
+    K1().rates = { ...K1().rates, stone: 0 };
+    simulation.runMinutes(60);
+    const ids = K1().ai.memory.advice.map((a) => a.id);
+    expect(ids).not.toContain('advice_done');
+    expect(ids).not.toContain('advice_stuck');
+  });
+
+  it('ปันส่วน: อาหารพอ → เสนอ "ปกติ" | ผู้เล่นตั้งเอง → ไม่เสนอเพิ่มและไม่ลดเอง แต่ยังเตือนลดตอนอาหารใกล้หมด | ไม่ได้ตั้งเอง + วิกฤต → ลดเอง', () => {
+    advisorWorld();
+    const setFood = (food) => { K1().resources.food = food; K1().rates = { ...K1().rates, food: 0 }; };
+    K1().rationKey = 'frugal';
+    setFood(200);
+    thinkNow('K1');
+    const up = adviceList(gameState, 'K1').find((a) => a.command === 'setRation');
+    expect(up?.params).toEqual({ key: 'normal' });
+    expect(up.reason).toMatch(/อาหารพอกินอีกราว \d+ วัน/);
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: up.id, accept: true }, { source: 'player' }).ok).toBe(true);
+    expect(K1().rationKey).toBe('normal');
+    expect(manualOf(K1()).ration).toBe(false);
+
+    // ผู้เล่นตั้งเอง: ประหยัด + อาหารพอ → ไม่เสนอขึ้น
+    expect(executeCommand('K1', 'setRation', { key: 'frugal' }, { source: 'player' }).ok).toBe(true);
+    expect(manualOf(K1()).ration).toBe(true);
+    K1().ai.memory.policy = {};
+    thinkNow('K1');
+    expect(adviceList(gameState, 'K1').some((a) => a.command === 'setRation')).toBe(false);
+    // ผู้เล่นตั้งปกติเอง แล้วอาหารใกล้หมด → ไม่ลดเอง แต่เสนอลด
+    expect(executeCommand('K1', 'setRation', { key: 'normal' }, { source: 'player' }).ok).toBe(true);
+    setFood(5);
+    K1().ai.memory.policy = {};
+    thinkNow('K1');
+    expect(K1().rationKey).toBe('normal');
+    expect(adviceList(gameState, 'K1').find((a) => a.command === 'setRation')?.params).toEqual({ key: 'frugal' });
+    // คืนสิทธิ์ → วิกฤตแล้วลดเอง (งานจุกจิก) — รอบก่อนอาจซื้ออาหารจากตลาดไปแล้ว ตั้งคลังใหม่
+    expect(executeCommand('K1', 'configureKingdom', { resetManual: true }).ok).toBe(true);
+    setFood(5);
+    thinkNow('K1');
+    expect(K1().rationKey).toBe('frugal');
+  });
+
+  it('ภารกิจปัจจุบันได้น้ำหนักเพิ่ม: เรื่องที่ตรงกับภารกิจขึ้นในรายการพร้อมเหตุผล "ช่วยทำภารกิจ…" แม้ทางเลือกปกติไม่มี', () => {
+    advisorWorld();
+    K1().quest = { ...(K1().quest || {}), active: 'food_source', done: [], streak: {} };
+    thinkNow('K1');
+    const quest = adviceList(gameState, 'K1').find((a) => a.key === 'build:farm' || a.key === 'build:fishing_dock');
+    expect(quest, JSON.stringify(adviceList(gameState, 'K1').map((a) => a.key))).toBeTruthy();
+    expect(quest.reason).toMatch(/ช่วยทำภารกิจ "แหล่งอาหารถาวร"/);
+    // ภารกิจที่ไม่รู้จัก → ไม่พัง ไม่มีเหตุผลภารกิจ
+    K1().quest.active = 'not_a_quest';
+    K1().ai.memory.advice = [];
+    thinkNow('K1');
+    for (const a of adviceList(gameState, 'K1')) expect(a.reason).not.toMatch(/ช่วยทำภารกิจ/);
+  });
+
   it('เล่นซ้ำได้ผลเดิมในโหมดที่ปรึกษา (คำแนะนำ/id เหมือนเดิม)', () => {
     const run = () => {
       advisorWorld(7);

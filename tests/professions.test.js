@@ -3,7 +3,7 @@ import { BALANCE } from '@/game/config/balance';
 import { gameState } from '@/game/core/state';
 import { clearListeners, on, EVENTS } from '@/game/core/events';
 import { executeCommand } from '@/game/commands';
-import { PROFESSIONS } from '@/game/config/professions';
+import { PROFESSIONS, RANK_LABELS, getAgentRankTitle, professionLabel, rankLabel } from '@/game/config/professions';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import { awardWorkXp, gatherMultiplier, professionSlots, professionsSystem } from '@/game/sim/systems/professions';
 import { economySystem } from '@/game/sim/systems/economy';
@@ -237,5 +237,36 @@ describe('ค่าจ้างมืออาชีพ (ทางใช้ท�
     K().happiness = 60;
     K().unrest = 0;
     expect(gatherMultiplier(ctx(), fisher, 'food')).toBeCloseTo(1 + 0.6 * 0.5, 2);
+  });
+});
+
+describe('ชื่ออาชีพบนจอ: ชื่อเดียวทุกที่ + ยศต่อท้าย (playtest: ช่องเลือกกับ toast ไม่ตรงกัน)', () => {
+  it('ป้ายเต็ม = "ชื่ออาชีพ (ยศ)" ทุกอาชีพ ชาวบ้านไม่มียศ ไม่มี Lv./Master เหลือ', () => {
+    expect(RANK_LABELS).toEqual(['ฝึกหัด', 'ชำนาญการ', 'ปรมาจารย์']);
+    expect(professionLabel('office', 1)).toBe('เจ้าหน้าที่การคลัง (ฝึกหัด)');
+    expect(professionLabel('chef', 2)).toBe('เชฟ (ชำนาญการ)');
+    expect(professionLabel('doctor', 3)).toBe('แพทย์ (ปรมาจารย์)');
+    expect(professionLabel('villager', 3)).toBe('ชาวบ้านทั่วไป');
+    expect(professionLabel('ไม่มีจริง', 1)).toBe('ชาวบ้านทั่วไป');
+    expect(rankLabel(0)).toBe('ฝึกหัด');
+    expect(rankLabel(9)).toBe('ปรมาจารย์');
+    for (const p of Object.values(PROFESSIONS)) {
+      for (const [i, label] of p.ranks.entries()) {
+        expect(label.startsWith(p.title), label).toBe(true);
+        expect(label).not.toMatch(/Lv\.|Master/);
+        expect(getAgentRankTitle({ profession: p.id, rank: i + 1 })).toBe(label);
+      }
+      expect(p.bonusDesc).not.toMatch(/Lv\./);
+    }
+  });
+
+  it('toast ตอนฝึกใช้ชื่อเดียวกับช่องเลือก (title) + "(ฝึกหัด)"', () => {
+    placeBuilding(world, 'K1', 'townhall');
+    placeBuilding(world, 'K1', 'school');
+    const a = addAgent(world, 'K1');
+    K().resources.gold = 50;
+    const res = executeCommand('K1', 'assignProfession', { agentId: a.id, profession: 'office' });
+    expect(res.ok, res.reason).toBe(true);
+    expect(res.message).toContain(`"${PROFESSIONS.office.title} (ฝึกหัด)"`);
   });
 });

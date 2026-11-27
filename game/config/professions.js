@@ -11,6 +11,7 @@
 //   guard      { perRank }            พลังโจมตีเมื่อปกป้องเมืองจากมอนสเตอร์ (guild)
 //   buildSpeed { perRank }            ความเร็วก่อสร้าง +% (construction ของผู้ช่วย3 อ่านผ่าน professionEffect)
 // ข้อความ bonusDesc สร้างจากตัวเลขเหล่านี้ จึงตรงกับผลจริงเสมอ
+// ชื่อบนจอ (ตกลงกับผู้ช่วย2/ผู้ช่วย3): ชื่ออาชีพ title ชื่อเดียวทุกที่ + ยศต่อท้าย → "เจ้าหน้าที่การคลัง (ฝึกหัด)" (professionLabel / getAgentRankTitle)
 
 import { buildingName } from '@/game/config/buildingNames';
 import { ECONOMY } from '@/game/config/balance/economy';
@@ -18,13 +19,11 @@ import { ECONOMY } from '@/game/config/balance/economy';
 const RAW = {
   villager: {
     title: 'ชาวบ้านทั่วไป', reqBuilding: null, job: 'forager',
-    ranks: ['ชาวบ้านทั่วไป', 'ชาวบ้านทั่วไป', 'ชาวบ้านทั่วไป'],
     effects: [],
     note: 'เก็บเกี่ยวทรัพยากรพื้นฐานตามที่เมืองต้องการ',
   },
   fisherman: {
-    title: 'ชาวประมงมือฉมัง', reqBuilding: 'fishing_dock', job: 'fisher',
-    ranks: ['ชาวประมงฝึกหัด Lv.1', 'นายท้ายเรือประมง Lv.2', 'เจ้าแห่งท้องทะเล Lv.3 (Master)'],
+    title: 'ชาวประมง', reqBuilding: 'fishing_dock', job: 'fisher',
     effects: [
       { kind: 'gather', resource: 'food', perRank: 0.3 },
       { kind: 'building', building: 'fishing_dock', perRank: 0.15 },
@@ -32,15 +31,13 @@ const RAW = {
   },
   herbalist: {
     title: 'หมอยาสมุนไพร', reqBuilding: 'herb_garden', job: 'herbalist',
-    ranks: ['ผู้ช่วยปรุงยา Lv.1', 'หมอยาสมุนไพร Lv.2', 'ปรมาจารย์โอสถ Lv.3 (Master)'],
     effects: [
       { kind: 'gather', resource: 'herbs', perRank: 0.3 },
       { kind: 'building', building: 'herb_garden', perRank: 0.15 },
     ],
   },
   chef: {
-    title: 'เชฟมือทอง', reqBuilding: 'restaurant', job: 'forager',
-    ranks: ['เชฟฝึกหัด Lv.1', 'เชฟผู้ชำนาญการ Lv.2', 'เชฟมือทอง Lv.3 (Master)'],
+    title: 'เชฟ', reqBuilding: 'restaurant', job: 'forager',
     effects: [
       { kind: 'building', building: 'restaurant', perRank: 0.2 },
       { kind: 'happiness', perRank: 1 },
@@ -48,7 +45,6 @@ const RAW = {
   },
   builder_eng: {
     title: 'วิศวกรก่อสร้าง', reqBuilding: 'workshop', job: 'woodcutter',
-    ranks: ['ช่างฝึกหัด Lv.1', 'ช่างผู้ชำนาญการ Lv.2', 'วิศวกรก่อสร้าง Lv.3 (Master)'],
     effects: [
       { kind: 'gather', resource: 'wood', perRank: 0.3 },
       { kind: 'building', building: 'workshop', perRank: 0.15 },
@@ -56,8 +52,7 @@ const RAW = {
     ],
   },
   doctor: {
-    title: 'แพทย์หลวง', reqBuilding: 'hospital', job: 'herbalist',
-    ranks: ['แพทย์ฝึกหัด Lv.1', 'แพทย์ผู้ชำนาญการ Lv.2', 'แพทย์หลวง Lv.3 (Master)'],
+    title: 'แพทย์', reqBuilding: 'hospital', job: 'herbalist',
     effects: [
       { kind: 'building', building: 'hospital', perRank: 0.2 },
       { kind: 'unrest', perRank: -2 },
@@ -65,8 +60,7 @@ const RAW = {
     ],
   },
   police: {
-    title: 'สารวัตรพิทักษ์เมือง', reqBuilding: 'police_station', job: 'miner',
-    ranks: ['ตำรวจฝึกหัด Lv.1', 'ตำรวจผู้ชำนาญการ Lv.2', 'สารวัตรพิทักษ์เมือง Lv.3 (Master)'],
+    title: 'ตำรวจ', reqBuilding: 'police_station', job: 'miner',
     effects: [
       { kind: 'unrest', perRank: -3 },
       { kind: 'disturbance', perRank: -1 },
@@ -74,16 +68,14 @@ const RAW = {
     ],
   },
   barista: {
-    title: 'บาริสต้าชั้นครู', reqBuilding: 'shop', job: 'forager',
-    ranks: ['บาริสต้าฝึกหัด Lv.1', 'บาริสต้าผู้ชำนาญการ Lv.2', 'บาริสต้าชั้นครู Lv.3 (Master)'],
+    title: 'บาริสต้า', reqBuilding: 'shop', job: 'forager',
     effects: [
       { kind: 'building', building: 'shop', perRank: 0.2 },
       { kind: 'gold', perRank: 1 },
     ],
   },
   office: {
-    title: 'ผู้บริหารการคลัง', reqBuilding: 'townhall', job: 'miner',
-    ranks: ['เสมียนฝึกหัด Lv.1', 'นักบัญชีผู้ชำนาญการ Lv.2', 'ผู้บริหารการคลัง Lv.3 (Master)'],
+    title: 'เจ้าหน้าที่การคลัง', reqBuilding: 'townhall', job: 'miner',
     effects: [
       { kind: 'tax', perRank: 0.06 },
       { kind: 'corruption', perRank: -0.01 },
@@ -113,26 +105,42 @@ function describeEffect(e) {
   }
 }
 
+export const MAX_RANK = 3;
+/** ยศของมืออาชีพ ขั้น 1..3 (ต่อท้ายชื่ออาชีพ) */
+export const RANK_LABELS = Object.freeze(['ฝึกหัด', 'ชำนาญการ', 'ปรมาจารย์']);
+
+const rankIndex = (rank) => Math.min(MAX_RANK - 1, Math.max(0, Math.floor(Number(rank) || 1) - 1));
+
+/** ยศของขั้นนี้ "ฝึกหัด" | "ชำนาญการ" | "ปรมาจารย์" */
+export const rankLabel = (rank) => RANK_LABELS[rankIndex(rank)];
+
+// รูปแบบ "ต่อขั้น: <ผล>, <ผล> (<ยศ 2> ได้ 2 เท่า, …) • ค่าจ้าง …" — การ์ดอาชีพของผู้ช่วย3 (แท็บโรงเรียน) ตัดข้อความตรง "ต่อขั้น: … ("
+// เปลี่ยนรูปแบบเมื่อไรต้องบอกผู้ช่วย3
 export function describeProfession(p) {
   if (!p.effects.length) return p.note || '';
   const wage = ECONOMY.professions.wagePerRank;
-  return `ต่อขั้น: ${p.effects.map(describeEffect).filter(Boolean).join(', ')} (Lv.2 ได้ 2 เท่า, Lv.3 ได้ 3 เท่า) • ค่าจ้าง ทอง ${wage}/วัน ต่อขั้น`;
+  return `ต่อขั้น: ${p.effects.map(describeEffect).filter(Boolean).join(', ')} (${RANK_LABELS[1]} ได้ 2 เท่า, ${RANK_LABELS[2]} ได้ 3 เท่า) • ค่าจ้าง ทอง ${wage}/วัน ต่อขั้น`;
 }
+
+const labelOf = (id, title, rank) => (id === 'villager' ? title : `${title} (${rankLabel(rank)})`);
 
 export const PROFESSIONS = Object.fromEntries(
   Object.entries(RAW).map(([id, p]) => {
     const full = { id, ...p };
+    full.ranks = Object.freeze(RANK_LABELS.map((_, i) => labelOf(id, p.title, i + 1))); // ป้ายเต็มแต่ละขั้น (อ่านจาก config ได้ตรงๆ)
     full.bonusDesc = describeProfession(full);
     return [id, Object.freeze(full)];
   }),
 );
 
-export const MAX_RANK = 3;
+/** ป้ายเต็มของอาชีพ + ยศ "เจ้าหน้าที่การคลัง (ฝึกหัด)" | ชาวบ้าน = "ชาวบ้านทั่วไป" | อาชีพที่ไม่รู้จัก = ชาวบ้าน */
+export function professionLabel(profId, rank = 1) {
+  const p = PROFESSIONS[profId] || PROFESSIONS.villager;
+  return p.ranks[rankIndex(rank)];
+}
 
 export function getAgentRankTitle(agent) {
-  const p = PROFESSIONS[agent?.profession || 'villager'] || PROFESSIONS.villager;
-  const rIdx = Math.min(MAX_RANK - 1, Math.max(0, (agent?.rank || 1) - 1));
-  return p.ranks[rIdx];
+  return professionLabel(agent?.profession || 'villager', agent?.rank || 1);
 }
 
 /** ค่ารวมของ effect ชนิด kind (ตามขั้น) ของอาชีพหนึ่ง (filter = เงื่อนไขเพิ่ม เช่น { resource: 'food' }) */

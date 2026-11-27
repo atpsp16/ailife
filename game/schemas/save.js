@@ -9,7 +9,7 @@ import { BUILDING_BLUEPRINTS, TECH_TREE } from '@/game/config/buildings';
 import { PROFESSIONS } from '@/game/config/professions';
 import { KINGDOM_IDS, KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { AI_MODES, createKingdomObject, DEFAULT_STATE, MAX_KINGDOM_NAME, SAVE_VERSION } from '@/game/core/defaults';
-import { QUEST_BASE_KEYS, QUEST_IDS, nextQuestId } from '@/game/config/quests';
+import { MAIN_QUEST_IDS, QUEST_BASE_KEYS, QUEST_IDS, TIMED_QUEST_IDS, nextQuestId } from '@/game/config/quests';
 import { ACTIVITY_PATTERN } from '@/game/ai/dialogue/activity';
 import { dayFloat, START_MINUTES } from '@/game/core/clock';
 import { LOG_LIMITS } from '@/game/core/logs';
@@ -258,9 +258,11 @@ function sanitizeAi(ai, base) {
 }
 
 // ---------------------------------------------------------------------------
-// ภารกิจ (§19): { active, done, base, streak, progress? } — id ที่ไม่รู้จัก (ภารกิจที่เลิกใช้) ตัดทิ้ง
+// ภารกิจ (§19): { active, done, base, streak, progress?, timed? } — id ที่ไม่รู้จัก (ภารกิจที่เลิกใช้) ตัดทิ้ง
 // ---------------------------------------------------------------------------
 const QUEST_ID_SET = new Set(QUEST_IDS);
+const MAIN_QUEST_ID_SET = new Set(MAIN_QUEST_IDS);
+const TIMED_QUEST_ID_SET = new Set(TIMED_QUEST_IDS);
 const STREAK_LIMIT = 16;
 const nonNegInt = (v) => (finite(v) ? clamp(Math.round(v), 0, 1e9) : 0);
 
@@ -268,8 +270,8 @@ export function sanitizeQuest(raw) {
   if (!isPlainObject(raw)) return null;
   const done = [...new Set((Array.isArray(raw.done) ? raw.done : []).filter((id) => QUEST_ID_SET.has(id)))];
   const doneSet = new Set(done);
-  // active ที่ไม่รู้จัก/ทำไปแล้ว → ข้อถัดไปที่ยังไม่ได้ทำ (null = ครบแล้ว)
-  const active = QUEST_ID_SET.has(raw.active) && !doneSet.has(raw.active) ? raw.active : nextQuestId(doneSet);
+  // active ต้องเป็นข้อสายหลักที่ยังไม่ทำ: ไม่รู้จัก/ทำไปแล้ว/เป็นข้อรอเวลา (เซฟก่อนแยกสาย) → ข้อสายหลักถัดไป (null = ครบแล้ว)
+  const active = MAIN_QUEST_ID_SET.has(raw.active) && !doneSet.has(raw.active) ? raw.active : nextQuestId(doneSet);
   const base = {};
   for (const key of QUEST_BASE_KEYS) base[key] = nonNegInt(raw.base?.[key]);
   const streak = {};
@@ -283,6 +285,15 @@ export function sanitizeQuest(raw) {
   // ความคืบหน้าที่ระบบนับไว้ล่าสุด (ให้ UI อ่านจาก state ได้ทันที) — ระบบนับใหม่ใน onReset อยู่แล้ว
   const pr = raw.progress;
   if (isPlainObject(pr) && finite(pr.cur) && finite(pr.max) && pr.max > 0) quest.progress = { cur: clamp(Math.round(pr.cur), 0, 1e9), max: Math.round(pr.max) };
+  // ความคืบหน้าข้อรอเวลา { [id]: { cur, max } } เฉพาะข้อรอเวลาที่รู้จักและยังไม่สำเร็จ
+  if (isPlainObject(raw.timed)) {
+    quest.timed = {};
+    for (const [id, p] of Object.entries(raw.timed)) {
+      if (TIMED_QUEST_ID_SET.has(id) && !doneSet.has(id) && isPlainObject(p) && finite(p.cur) && finite(p.max) && p.max > 0) {
+        quest.timed[id] = { cur: clamp(Math.round(p.cur), 0, 1e9), max: Math.round(p.max) };
+      }
+    }
+  }
   return quest;
 }
 

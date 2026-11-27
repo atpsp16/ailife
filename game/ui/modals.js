@@ -5,6 +5,7 @@
 // ข้อความทุกตัวผ่าน escapeHtml ก่อนใส่ HTML
 import { BUILDABLE_TYPES, BUILDING_BLUEPRINTS, TECH_TREE, RESOURCE_KEYS, RESOURCE_LABELS, buildingLabel, buildingLevel, buildingName, maxLevel } from '@/game/config/buildings';
 import { PROFESSIONS, getAgentRankTitle } from '@/game/config/professions';
+import * as professionsCfg from '@/game/config/professions';
 import { BALANCE } from '@/game/config/balance';
 import { formatClock, seasonOf } from '@/game/core/clock';
 import { gameState } from '@/game/core/state';
@@ -342,6 +343,27 @@ function wageSummary(k) {
   return `<div class="cluster">${pill(paidAll ? 'ok' : 'warn', `ค่าจ้างเมื่อคืน ทอง ${fmt(w.paid)}/${fmt(w.due)} (${w.workers} คน)`)}</div>${paidAll ? '' : `<p class="hint text-warn">จ่ายได้ ${pct}% — โบนัสอาชีพลดเหลือ ${pct}% จนกว่าจะจ่ายครบ (ค้าง ${w.unpaidDays ?? 1} วัน)</p>`}`;
 }
 
+/** ไอคอนของสายอาชีพ (config ไม่มีไอคอน) */
+const PROF_ICON = { fisherman: '🎣', herbalist: '🌿', chef: '🍳', builder_eng: '🛠️', doctor: '🩺', police: '👮', barista: '☕', office: '📊' };
+
+/** ป้ายอาชีพ+ยศ ตามที่ผู้ช้วย5/ผู้ช่วย2 ตกลง (professionLabel ใน config ถ้ามี — อ่านแบบ dynamic ไม่พังถ้ายังไม่ export) */
+const profLabel = (p, rank) => professionsCfg['professionLabel']?.(p.id, rank) ?? p.ranks?.[rank - 1] ?? p.title;
+
+/** ลำดับขั้น "ฝึกหัด → ชำนาญการ → ปรมาจารย์" (rankLabel ของผู้ช้วย5 ถ้ามี) */
+const RANK_LINE = () => [1, 2, 3].map((r) => professionsCfg['rankLabel']?.(r) ?? `Lv.${r}`).join(' → ');
+
+/** ผลต่อขั้นแบบสั้นจาก bonusDesc ("ต่อขั้น: A, B (Lv.2 …) • ค่าจ้าง …" → "A · B") */
+function profEffectLine(p) {
+  // ตัด "ต่อขั้น: " นำหน้า และวงเล็บ/ค่าจ้างท้ายประโยคออก (ไม่ผูกกับข้อความในวงเล็บ เผื่อ config เปลี่ยนคำ)
+  const desc = String(p.bonusDesc ?? p.note ?? '').replace(/^ต่อขั้น:\s*/, '');
+  const cut = desc.search(/ \(| • /);
+  return (cut > 0 ? desc.slice(0, cut) : desc).split(', ').join(' · ');
+}
+
+/**
+ * โรงเรียน & อาชีพ | tab = กลุ่มรายชื่อ todo (ยังไม่มีอาชีพ) / pro / kids / all
+ * การ์ดอาชีพ: ไอคอน + ชื่อสาย + ที่นั่งว่างหรืออาคารที่ต้องมี | ผล 1 บรรทัด | ลำดับขั้น (rankLabel) + ปุ่ม "ฝึก 1 คน" (ชาวบ้านว่างคนแรก) | คำอธิบายเต็มพับไว้
+ */
 function schoolModal(tab) {
   const { ctx, kId, k, canControl, world } = view();
   const hasSchool = hasBuilding(world, kId, 'school');
@@ -349,19 +371,8 @@ function schoolModal(tab) {
   const schoolBlock = hasSchool ? '' : !canControl ? notYours() : commandBlock(kId, 'build', { buildingType: 'school' }, 'สร้างโรงเรียนไม่ได้ตอนนี้');
   const citizens = people(world, kId);
   const profs = Object.values(PROFESSIONS).filter((p) => p.id !== 'villager');
-
-  // ที่นั่งต่ออาชีพคิดครั้งเดียว (เดิมคิดใหม่ทุกคน × ทุกอาชีพ = ช้าเมื่อเมืองใหญ่ 100+ คน)
-  const slotInfo = new Map(profs.map((p) => [p.id, { slots: professionSlots(ctx, kId, p.id), hasReq: !p.reqBuilding || hasBuilding(world, kId, p.reqBuilding) }]));
-  const profCards = profs.map((p) => {
-    const { slots, hasReq } = slotInfo.get(p.id);
-    return `
-      <div class="card card-row">
-        <div class="card-body">
-          <div class="card-title">${escapeHtml(p.title)} ${hasReq ? pill('ok', `ว่าง ${Math.max(0, slots.max - slots.used)}/${slots.max}`) : pill('muted', `ต้องมี${buildingName(p.reqBuilding)}`)}</div>
-          <div class="card-desc">${escapeHtml(p.bonusDesc ?? p.note ?? '')}</div>
-        </div>
-      </div>`;
-  }).join('');
+  const trainCost = BALANCE.economy?.professions?.trainingCost ?? {};
+  const wage = BALANCE.economy?.professions?.wagePerRank;
 
   // แท็บ: ผู้ใหญ่ที่ยังไม่มีอาชีพ (ที่ต้องจัดการ) / มีอาชีพแล้ว / เด็ก / ทั้งหมด — เมืองใหญ่จะได้ไม่ต้องเลื่อนหา 100+ คน
   const isChild = (a) => (a.age ?? 0) < adultAge();
@@ -374,6 +385,39 @@ function schoolModal(tab) {
   };
   const active = pickTab(tab, Object.keys(groups), groups.todo.length ? 'todo' : groups.pro.length ? 'pro' : 'all');
   const reopenId = `schoolModal:${active}`;
+  // ชาวบ้านว่างที่ฝึกได้ (ปุ่ม "ฝึก 1 คน" เลือกคนแรกตาม id — คนที่อยู่กิลด์ฝึกไม่ได้)
+  const trainee = groups.todo.find((a) => !a.inGuild) ?? null;
+
+  // ที่นั่งต่ออาชีพคิดครั้งเดียว (เดิมคิดใหม่ทุกคน × ทุกอาชีพ = ช้าเมื่อเมืองใหญ่ 100+ คน)
+  const slotInfo = new Map(profs.map((p) => [p.id, { slots: professionSlots(ctx, kId, p.id), hasReq: !p.reqBuilding || hasBuilding(world, kId, p.reqBuilding) }]));
+  const profCards = profs.map((p) => {
+    const { slots, hasReq } = slotInfo.get(p.id);
+    const free = Math.max(0, slots.max - slots.used);
+    const params = trainee ? { agentId: trainee.id, profession: p.id } : null;
+    const block = !canControl ? notYours()
+      : !hasSchool ? 'ต้องสร้างโรงเรียนก่อนจึงฝึกอาชีพได้'
+        : !trainee ? 'ไม่มีชาวบ้านว่างให้ฝึก (ผู้ใหญ่ที่ยังไม่มีอาชีพ)'
+          : commandBlock(kId, 'assignProfession', params, 'ฝึกอาชีพนี้ไม่ได้ตอนนี้');
+    const status = !hasReq ? pill('muted', `ต้องมี${buildingName(p.reqBuilding)}`) : pill(free > 0 ? 'ok' : 'warn', `ว่าง ${free}/${slots.max}`);
+    const tip = block || `ฝึก ${trainee?.name ?? ''} เป็น${profLabel(p, 1)}`;
+    const train = cmdButton('🎓 ฝึก 1 คน', 'assignProfession', params ?? {}, { small: true, tone: 'btn-primary', reopen: reopenId, disabled: Boolean(block), title: tip });
+    return {
+      ok: !block,
+      html: `
+      <div class="card build-card${block ? ' is-locked' : ''}">
+        <div class="build-card-head"><span class="build-icon">${PROF_ICON[p.id] ?? '🎓'}</span><strong class="card-title">${escapeHtml(p.title)}</strong> ${status}</div>
+        <p class="build-card-effect">ขั้นละ ${escapeHtml(profEffectLine(p))}</p>
+        <div class="build-card-foot">
+          <span class="card-meta">ขั้น: ${escapeHtml(RANK_LINE())}</span>
+          <span class="card-actions">${costChips(k, trainCost)}${train}</span>
+        </div>
+        ${moreBox(`<div class="card-desc">${escapeHtml(p.bonusDesc ?? '')}</div>`)}
+      </div>`,
+    };
+  });
+  // ฝึกได้ตอนนี้ขึ้นก่อน
+  const sortedProfs = [...profCards.filter((c) => c.ok), ...profCards.filter((c) => !c.ok)].map((c) => c.html).join('');
+
   const rows = groups[active].map((a) => {
     const child = isChild(a);
     const options = [{ value: 'villager', label: 'ชาวบ้านทั่วไป' }, ...profs.map((p) => {
@@ -383,12 +427,12 @@ function schoolModal(tab) {
       return { value: p.id, label: `${p.title}${!hasReq ? ` (ต้องมี${buildingName(p.reqBuilding)})` : full ? ' (เต็ม)' : ''}`, disabled: a.profession !== p.id && (!hasReq || full) };
     })];
     const disabled = !canControl || !hasSchool || child;
+    const progress = hasProf(a) ? ` • เลื่อนขั้น ${clampPercent(a.achProgress)}%` : '';
     return `
       <div class="card card-row">
         <div class="card-body">
-          <div class="card-title">${escapeHtml(a.name)} ${a.isSick ? pill('warn', 'ป่วย') : ''} ${child ? pill('muted', 'เด็ก') : ''}</div>
-          <div class="card-meta"><span class="text-gold">${escapeHtml(getAgentRankTitle(a))}</span> • อายุ ${Math.floor(a.age ?? 0)} ปี</div>
-          ${a.profession && a.profession !== 'villager' ? `<div class="card-desc">ความคืบหน้าเลื่อนขั้น ${clampPercent(a.achProgress)}%</div>${meter(a.achProgress, 'meter-ok')}` : ''}
+          <div class="card-title">${escapeHtml(a.name)} ${a.isSick ? pill('warn', 'ป่วย') : ''} ${child ? pill('muted', 'เด็ก') : ''} ${a.inGuild ? pill('info', 'กิลด์') : ''}</div>
+          <div class="card-meta"><span class="text-gold">${escapeHtml(getAgentRankTitle(a))}</span> • อายุ ${Math.floor(a.age ?? 0)} ปี${progress}</div>
         </div>
         <div class="card-actions">
           ${cmdSelect('assignProfession', { agentId: a.id }, 'profession', options, a.profession ?? 'villager', { disabled, label: `สายอาชีพของ ${a.name}`, reopen: reopenId })}
@@ -396,21 +440,21 @@ function schoolModal(tab) {
       </div>`;
   }).join('');
 
+  const schoolLine = hasSchool
+    ? pill('ok', 'เปิดสอนแล้ว')
+    : `${costChips(k, schoolCost)}${cmdButton('🏫 สร้างโรงเรียน', 'build', { buildingType: 'school' }, { small: true, tone: 'btn-primary', reopen: reopenId, disabled: Boolean(schoolBlock), title: schoolBlock || 'ต้องมีโรงเรียนก่อนจึงฝึกอาชีพได้' })}`;
   return {
     html: `
       ${controlNote(canControl)}
-      <div class="card card-row">
-        <div class="card-body">
-          <div class="card-title">🏫 โรงเรียนฝึกอาชีพของ ${escapeHtml(k.name)}</div>
-          <div class="card-desc">ต้องมีโรงเรียนก่อนจึงเลือกสายอาชีพได้ และต้องมีอาคารประจำอาชีพนั้น (จำนวนที่นั่งตามจำนวนอาคาร) เด็กยังเลือกอาชีพไม่ได้</div>
-          ${wageSummary(k)}
-        </div>
-        <div class="card-actions">
-          ${hasSchool ? pill('ok', 'เปิดสอนแล้ว') : cmdButton(`สร้างโรงเรียน (${formatCost(schoolCost)})`, 'build', { buildingType: 'school' }, { tone: 'btn-primary', reopen: reopenId, disabled: Boolean(schoolBlock), title: schoolBlock })}
-        </div>
+      <div class="card build-card">
+        <div class="build-card-head"><span class="build-icon">🏫</span><strong class="card-title">โรงเรียนฝึกอาชีพ</strong></div>
+        <p class="build-card-effect">ฝึกชาวบ้านเป็นมืออาชีพ ได้โบนัสตามสาย • ค่าฝึก ${escapeHtml(formatCost(trainCost))}/คน${Number.isFinite(wage) ? ` • ค่าจ้าง ทอง ${fmt2(wage)}/วัน ต่อขั้น` : ''}</p>
+        <div class="build-card-foot"><span class="card-meta">${hasSchool ? 'เลือกอาชีพได้จากการ์ดด้านล่าง หรือรายชื่อชาวเมือง' : 'ยังไม่มีโรงเรียน'}</span><span class="card-actions">${schoolLine}</span></div>
+        ${wageSummary(k)}
+        ${moreBox(hint(`ต้องมีโรงเรียนก่อนจึงเลือกสายอาชีพได้ และส่วนใหญ่ต้องมีอาคารประจำอาชีพนั้น (ที่นั่งตามจำนวนอาคาร) ${PROFESSIONS.office?.title ?? 'สายการคลัง'}ใช้ศาลากลางจึงฝึกได้ทันที | มืออาชีพเลื่อนขั้นเองเมื่อทำงาน (${RANK_LINE()} ผลคูณตามขั้น) | เด็กและสมาชิกกิลด์ฝึกอาชีพไม่ได้`))}
       </div>
-      ${sectionTitle('สายอาชีพ')}
-      <div class="stack">${profCards}</div>
+      ${sectionTitle('🎓 สายอาชีพ')}
+      <div class="build-grid">${sortedProfs}</div>
       ${sectionTitle(`ชาวเมือง (${citizens.length} คน)`)}
       ${tabBar('schoolModal', [['todo', `ยังไม่มีอาชีพ (${groups.todo.length})`], ['pro', `มีอาชีพแล้ว (${groups.pro.length})`], ['kids', `เด็ก (${groups.kids.length})`], ['all', `ทั้งหมด (${citizens.length})`]], active, 'กรองรายชื่อชาวเมือง')}
       ${rows ? `<div class="stack">${rows}</div>` : emptyState(citizens.length ? 'ไม่มีชาวเมืองในกลุ่มนี้' : 'ยังไม่มีชาวเมือง')}`,

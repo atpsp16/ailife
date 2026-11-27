@@ -8,6 +8,7 @@ import { Simulation } from '@/game/sim/Simulation';
 import { createKingdomObject, SAVE_VERSION } from '@/game/core/defaults';
 import { LEGACY_HOUSE_LEVEL, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { QUEST_IDS } from '@/game/config/quests';
 import {
   cleanupLegacyStorage, loadGameFromText, MAX_SAVE_BYTES, parseSaveText, saveFileName, serializeGame,
 } from '@/game/persistence/save';
@@ -560,6 +561,46 @@ describe('ใช้กับ simulation จริงที่ลงทะเบ�
     simulation.runMinutes(1440);
     expect(JSON.parse(serializeGame())).toEqual(JSON.parse(finalA));
   });
+
+  it('หยุดเกมแล้วสั่งผนวกที่ดิน → ภารกิจ "ขยายดินแดน" สำเร็จทันที (ไม่ต้องเดินเวลา) | เซฟ/โหลดแล้วผลเดิม', async () => {
+    const { registerAllSystems } = await import('@/game/sim/systems/index.js');
+    const { simulation } = await import('@/game/sim/Simulation');
+    const { executeCommand } = await import('@/game/commands');
+    const { MAIN_QUEST_IDS } = await import('@/game/config/quests');
+    const gen = await import('@/game/sim/world/generate.js');
+    registerAllSystems();
+    const world = emptyWorld();
+    simulation.attachWorld(world);
+    setGameState(baseState(40));
+    gameState.speed = 0; // หยุดเกม
+    gen.generateWorld(world, { seed: gameState.seed, mapSize: 40, kingdomIds: Object.keys(gameState.kingdoms), difficulty: 'normal' });
+    const K1 = gameState.kingdoms.K1;
+    Object.assign(K1.ai, { mode: 'advisor', enabled: false });
+    K1.resources.gold = 200;
+    simulation.reset();
+    // ทำสายหลักมาถึงข้อขยายดินแดน (ค่าตั้งต้นที่ดิน = ตอนนี้)
+    const idx = MAIN_QUEST_IDS.indexOf('expand_land');
+    K1.quest = { ...K1.quest, active: 'expand_land', done: MAIN_QUEST_IDS.slice(0, idx), base: { ...K1.quest.base } };
+    const minutes0 = gameState.minutes;
+    const toasts = [];
+    on('toast', (e) => toasts.push(e.message));
+
+    const res = executeCommand('K1', 'claimLand', {}, { source: 'player' });
+    expect(res.ok, res.reason).toBe(true);
+    expect(gameState.minutes).toBe(minutes0); // เวลาไม่เดิน
+    expect(K1.quest.done).toContain('expand_land');
+    expect(K1.quest.active).toBe('hunter');
+    expect(toasts.some((t) => t.includes('ภารกิจสำเร็จ: 🚩 ขยายดินแดน'))).toBe(true);
+    // AI สั่งเอง (source ai) ไม่ทำให้ภารกิจของเมืองผู้เล่นขยับ
+    const before = JSON.stringify(K1.quest);
+    executeCommand('K2', 'claimLand', {}, { source: 'ai' });
+    expect(JSON.stringify(K1.quest)).toBe(before);
+
+    const text = serializeGame();
+    expect(loadGameFromText(text).ok).toBe(true);
+    expect(gameState.kingdoms.K1.quest).toEqual(JSON.parse(text).gameState.kingdoms.K1.quest);
+    expect(JSON.parse(serializeGame())).toEqual(JSON.parse(text));
+  });
 });
 
 describe('บ้านอัปเกรด (ENGINE.md §18): v5 → v6 และ Building.level', () => {
@@ -715,11 +756,24 @@ describe('เซฟ v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือ�
     const ks = file.gameState.kingdoms;
     ks.K1.quest = { active: 'first_house', done: ['first_house', 'old_quest'], base: { houses: 2, tiles: 9 }, streak: {} };
     ks.K2.quest = { active: 'old_quest', done: ['food_source'], base: {}, streak: {} };
-    const all = ['first_house', 'food_source', 'well_fed', 'growing_town', 'first_research', 'first_professional', 'stone_house', 'market', 'neighbor', 'expand_land', 'hunter', 'first_winter'];
+    const all = [...QUEST_IDS];
     ks.K3.quest = { active: null, done: all, base: { houses: 1, tiles: 1 }, streak: {} };
     expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
     expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'food_source', done: ['first_house'] });
     expect(gameState.kingdoms.K2.quest).toMatchObject({ active: 'first_house', done: ['food_source'], base: { houses: 0, tiles: 0 } });
     expect(gameState.kingdoms.K3.quest).toMatchObject({ active: null, done: all });
+  });
+
+  it('ภารกิจหลังแยกสายหลัก/ข้อรอเวลา: เซฟ v7 รุ่นแรกที่ active = first_winter → ข้อสายหลักใหม่ถัดไป | timed เก็บเฉพาะข้อรอเวลาที่ยังไม่สำเร็จ', () => {
+    const file = validFile();
+    const early = ['first_house', 'food_source', 'well_fed', 'growing_town', 'first_research', 'first_professional', 'stone_house', 'market', 'neighbor', 'expand_land', 'hunter'];
+    const ks = file.gameState.kingdoms;
+    ks.K1.quest = { active: 'first_winter', done: early, base: { houses: 4, tiles: 120 }, streak: {}, progress: { cur: 9, max: 28 } };
+    ks.K2.quest = { active: 'town_20', done: ['first_house'], base: {}, streak: {}, timed: { first_winter: { cur: 6, max: 28 }, town_20: { cur: 1, max: 1 }, old: { cur: 1, max: 1 }, first_house: 'x' } };
+    ks.K3.quest = { active: 'town_20', done: ['first_winter'], base: {}, streak: {}, timed: { first_winter: { cur: 28, max: 28 } } };
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'warehouse', done: early });
+    expect(gameState.kingdoms.K2.quest.timed).toEqual({ first_winter: { cur: 6, max: 28 } });
+    expect(gameState.kingdoms.K3.quest.timed).toEqual({}); // สำเร็จแล้วไม่ต้องเก็บความคืบหน้า
   });
 });

@@ -43,8 +43,43 @@ export const AI = {
     expireHours: 48, // ชั่วโมงเกมก่อนคำแนะนำหมดอายุ (ความเร็ว 1 ≈ 3 นาทีจริง)
     rejectDays: 2, // ไม่รับ → ไม่เสนอเรื่องเดิม (key เดิม) อีกช่วงนี้
     policyUtility: 0.3, // คะแนนของคำแนะนำภาษี/ปันส่วน (เทียบกับทางเลือกหลัก)
+    policySlots: 1, // กันที่ในรายการให้คำแนะนำภาษี/ปันส่วนอย่างน้อยเท่านี้ (ถ้ามี)
     toastGapHours: 6, // แจ้ง "💡 ที่ปรึกษา" ได้ไม่ถี่กว่านี้ต่อเมือง (คำแนะนำใหม่ระหว่างนั้นเข้าบันทึกเมืองอย่างเดียว)
     reasonCount: 2, // เหตุผลที่ใส่ในคำแนะนำ
+    // ยังจ่ายไม่ไหวแต่สำคัญ: เสนอได้ไม่เกิน maxWaiting เรื่อง (ปุ่มรับปิดไว้ บอกว่าขาดอะไรและอีกราวกี่ชั่วโมงจะพอจากยอด 24 ชม.)
+    maxWaiting: 1,
+    maxWaitHours: 24, // คาดว่าต้องรอนานกว่านี้ (หรือของชนิดนั้นไม่เพิ่มขึ้นเลย) → ยังไม่เสนอ
+    // ปันส่วนของเมืองผู้เล่น (ไม่ยึดปันส่วนที่บุคลิกชอบ): อาหารพอ ≥ rationUpFoodDays วัน → เสนอ ปกติ | < rationDownFoodDays → เสนอลด
+    rationUpFoodDays: 5,
+    rationUpMaxFoodNeed: 0.5, // ความต้องการอาหารต้องต่ำกว่านี้ (เช่น ไม่ใช่ช่วงตุนก่อนหนาว)
+    rationDownFoodDays: 2.5, // ต่ำกว่า needs.foodDaysCritical = ลดเองทันที (งานจุกจิก)
+    // ภารกิจของเมืองผู้เล่น (kingdom.quest.active + ข้อรอเวลา) → เรื่องที่ตรงกับภารกิจได้ utility + questBonus และขึ้นเหตุผล ช่วยทำภารกิจ…
+    // ค่า = key ของทางเลือก (ลงท้าย ':' = ขึ้นต้นด้วย) | 'build:<ชนิด>' ที่ทางเลือกปกติไม่มี จะสร้างทางเลือกให้ (questBuildOption)
+    questBonus: 0.35,
+    questTimedShare: 0.5, // ภารกิจรอเวลา (นับคู่ขนานกับข้อหลัก) ได้น้ำหนักเพิ่มแค่สัดส่วนนี้
+    questSlots: 1, // กันที่ในรายการให้เรื่องที่ตรงกับภารกิจอย่างน้อยเท่านี้ (ถ้ามีเรื่องที่ทำได้/รอไม่นาน)
+    quests: {
+      first_house: ['build:house'],
+      food_source: ['build:farm', 'build:fishing_dock'],
+      well_fed: ['policy:ration'],
+      growing_town: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
+      first_research: ['research:'],
+      first_professional: ['assignProfession:'],
+      stone_house: ['upgrade:house'],
+      market: ['market:'],
+      neighbor: ['gift:', 'trade:'],
+      expand_land: ['claimLand', 'buyLand:'],
+      hunter: ['build:guild_hall', 'recruitGuild'],
+      warehouse: ['build:warehouse'],
+      town_20: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
+      three_techs: ['research:'],
+      skilled_worker: ['assignProfession:'],
+      brick_house: ['upgrade:house'],
+      winter_stock: ['build:farm', 'build:fishing_dock', 'market:buy:food'],
+      happy_day: ['holdFestival', 'policy:ration', 'policy:tax'],
+      town_30: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
+      first_winter: ['build:farm', 'build:fishing_dock', 'market:buy:food', 'build:warehouse'],
+    },
   },
 
   // คำสั่งที่ผู้เล่นกด (aiThink / aiChat) กันกดรัว

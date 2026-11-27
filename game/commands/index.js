@@ -33,6 +33,21 @@ export const listCommands = () => Object.keys(handlers);
  * @param {{ source?: 'player'|'ai', dryRun?: boolean }} [options]
  * @returns {{ ok: boolean, reason?: string, message?: string, sfx?: string, data?: any }}
  */
+const afterCommandHooks = [];
+
+/**
+ * ระบบที่ต้องตรวจทันทีหลังคำสั่งของผู้เล่นสำเร็จ (เช่น ภารกิจ — เกมหยุดอยู่ก็เห็นผล)
+ * fn(ctx, type, result) ห้ามสุ่มนอก ctx.rng และต้องได้ผลเดิมทุกเครื่อง (server รันคำสั่งเดียวกัน) | ลงทะเบียนซ้ำ = ไม่เพิ่ม
+ * @returns {() => void} ยกเลิกการลงทะเบียน
+ */
+export function onAfterCommand(fn) {
+  if (typeof fn === 'function' && !afterCommandHooks.includes(fn)) afterCommandHooks.push(fn);
+  return () => {
+    const i = afterCommandHooks.indexOf(fn);
+    if (i >= 0) afterCommandHooks.splice(i, 1);
+  };
+}
+
 export function executeCommand(kingdomId, type, params = {}, options = {}) {
   const { source = 'player', dryRun = false } = options;
   const handler = handlers[type];
@@ -59,6 +74,17 @@ export function executeCommand(kingdomId, type, params = {}, options = {}) {
     if (message) emit(EVENTS.TOAST, { message, tone: result.ok ? 'ok' : 'warn', kingdomId });
   }
   if (result.ok && result.sfx) emit(EVENTS.SFX, { kind: result.sfx });
+  // ตรวจต่อทันที (ภารกิจ ฯลฯ) เฉพาะคำสั่งจากผู้เล่น/ที่ปรึกษา — คำสั่งของ AI รอรอบ tick ตามปกติ
+  if (result.ok && source !== 'ai' && afterCommandHooks.length) {
+    for (const fn of afterCommandHooks) {
+      try {
+        fn(ctx, type, result);
+      } catch (err) {
+        console.error(`after-command hook (${type}) error`, err);
+      }
+    }
+    gameState.rngState = simulation.rng.getState();
+  }
   return result;
 }
 

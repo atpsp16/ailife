@@ -79,11 +79,15 @@ const rationName = (ctx, key) => ctx.balance.economy?.rations?.[key]?.label ?? R
  * @returns {Array<{ type, params, label, memo: object, chore: boolean, adviceKey: string, reason?: string }>}
  *   memo = สิ่งที่ต้องจำลง ai.memory.policy เมื่อทำสำเร็จ
  */
-export function policyActions(ctx, s, needs, k, mem) {
+export function policyActions(ctx, s, needs, k, mem, { advisor = false } = {}) {
   const P = ctx.balance.ai.policy;
   const pol = mem.policy;
   const manual = manualOf(k);
   const out = [];
+  const rationAction = (ration, chore, reason) => ({
+    type: 'setRation', params: { key: ration }, label: `เปลี่ยนการปันส่วนอาหารเป็นแบบ${rationName(ctx, ration)}`, memo: { rationAt: ctx.minutes, prevRation: k.rationKey },
+    chore, adviceKey: 'policy:ration', reason,
+  });
 
   if (!manual.tax) {
     const tax = targetTax(ctx, s, needs);
@@ -97,18 +101,22 @@ export function policyActions(ctx, s, needs, k, mem) {
     }
   }
 
-  if (!manual.ration) {
+  if (advisor) {
+    // ที่ปรึกษา (เมืองผู้เล่น) ไม่ยึดปันส่วนที่บุคลิกชอบ: อาหารพอ → เสนอปกติ (ประหยัดทำให้ความสุขต่ำ คนเกิดช้า) | ใกล้หมด → เสนอกลับเป็นประหยัด
+    // วิกฤตจริง (< foodDaysCritical) ลดเอง | ผู้เล่นตั้งปันส่วนเอง → ไม่ลดเองและไม่เสนอเพิ่ม แต่ยังเตือนให้ลดตอนอาหารใกล้หมด
+    const r = advisorRation(ctx, s, needs, k);
+    if (r && (!manual.ration || r.down) && (r.emergency || !recentlyChanged(ctx, pol.rationAt, P.cooldownDays))) {
+      out.push(rationAction(r.key, r.emergency && !manual.ration, r.reason));
+    }
+  } else if (!manual.ration) {
     const ration = targetRation(ctx, s, needs);
     if (ration !== k.rationKey) {
       const emergency = s.foodDays < ctx.balance.ai.needs.foodDaysCritical;
       const reverting = ration === pol.prevRation && recentlyChanged(ctx, pol.rationAt, P.revertDays);
       if (emergency || (!reverting && !recentlyChanged(ctx, pol.rationAt, P.cooldownDays))) {
         const down = RATION_ORDER.indexOf(ration) < RATION_ORDER.indexOf(k.rationKey);
-        out.push({
-          type: 'setRation', params: { key: ration }, label: `เปลี่ยนการปันส่วนอาหารเป็นแบบ${rationName(ctx, ration)}`, memo: { rationAt: ctx.minutes, prevRation: k.rationKey },
-          chore: emergency && down, adviceKey: 'policy:ration',
-          reason: down ? `อาหารพอกินอีกราว ${Math.max(0, Math.floor(s.foodDays))} วัน` : `อาหารพอกินอีกราว ${Math.floor(s.foodDays)} วัน ชาวเมืองจะได้กินอิ่มขึ้น`,
-        });
+        out.push(rationAction(ration, emergency && down,
+          down ? `อาหารพอกินอีกราว ${Math.max(0, Math.floor(s.foodDays))} วัน` : `อาหารพอกินอีกราว ${Math.floor(s.foodDays)} วัน ชาวเมืองจะได้กินอิ่มขึ้น`));
       }
     }
   }
@@ -128,6 +136,27 @@ export function policyActions(ctx, s, needs, k, mem) {
     else if (s.huntMode && safety <= P.huntOff) out.push({ type: 'toggleHunt', params: { on: false }, label: 'ปิดโหมดล่ามอนสเตอร์', memo: { huntAt: ctx.minutes }, chore: true, adviceKey: 'policy:hunt' });
   }
   return out;
+}
+
+/**
+ * ปันส่วนที่ที่ปรึกษาเสนอ (ทีละขั้น ไม่เกิน "ปกติ") → { key, down, emergency, reason } | null = ดีอยู่แล้ว
+ * ขึ้น: ประหยัด + อาหารพอ ≥ advisor.rationUpFoodDays และไม่ขาดอาหาร | ลง: อาหารพอ < advisor.rationDownFoodDays (วิกฤต < needs.foodDaysCritical)
+ */
+export function advisorRation(ctx, s, needs, k) {
+  const A = ctx.balance.ai.advisor;
+  const cur = Math.max(0, RATION_ORDER.indexOf(k.rationKey));
+  const days = num(s.foodDays);
+  if (cur > 0 && days < A.rationDownFoodDays) {
+    const emergency = days < ctx.balance.ai.needs.foodDaysCritical;
+    return { key: RATION_ORDER[cur - 1], down: true, emergency, reason: `อาหารพอกินอีกราว ${Math.max(0, Math.floor(days))} วัน ลดปันส่วนก่อนอาหารหมด` };
+  }
+  const up = RATION_ORDER.indexOf('normal');
+  if (cur < up && days >= A.rationUpFoodDays && (needs.food ?? 0) < A.rationUpMaxFoodNeed) {
+    const gain = num(ctx.balance.economy?.rations?.normal?.happiness) - num(ctx.balance.economy?.rations?.[k.rationKey]?.happiness);
+    const why = gain > 0 ? ` ชาวเมืองจะมีความสุขขึ้น (+${Math.round(gain)}) และมีลูกง่ายขึ้น` : ' ชาวเมืองจะได้กินอิ่มขึ้น';
+    return { key: RATION_ORDER[up], down: false, emergency: false, reason: `อาหารพอกินอีกราว ${Math.floor(days)} วัน${why}` };
+  }
+  return null;
 }
 
 /** เหตุผลสั้นๆ ของคำแนะนำปรับภาษี (ภาษาไทยล้วน) */

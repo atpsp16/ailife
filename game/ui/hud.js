@@ -12,6 +12,7 @@ import { isOnline } from '@/game/client/dispatch';
 import { renderChatFeed, syncChatComposer } from '@/game/ui/chat';
 import { renderRightColumn } from '@/game/ui/rightcol';
 import { renderInspectCard } from '@/game/ui/inspect';
+import { isAutoPaused } from '@/game/ui/autopause';
 import { AI_MODE_LABELS, aiModeOf, controlBlockReason, isViewingOther, manualList, myKingdom } from '@/game/ui/control';
 import { actionAttr, escapeHtml, kColorStyle, setHtmlIfChanged, setTone } from '@/game/utils/dom';
 import { isoWorld } from '@/game/world/IsometricWorld';
@@ -319,6 +320,20 @@ function renderViewBanner(k) {
   setText('viewBannerMine', mine?.name ?? '');
 }
 
+/**
+ * ความสูงของแถวบน (เวลา + ทรัพยากร + แถบสถานะ/ปุ่มเมืองของฉัน) → CSS var --hud-top-h
+ * ลิ้นชัก/sheet เว้นที่ด้านบนเท่านี้ ไม่บังแถวบน (มือถือแถวบนสูงไม่คงที่: ตารางทรัพยากร 2 แถว, แถบออนไลน์โผล่/หาย)
+ */
+let lastTopH = -1;
+function syncHudTopHeight() {
+  const top = document.querySelector('.hud-top');
+  if (!top) return;
+  const h = Math.round(top.getBoundingClientRect().bottom);
+  if (h === lastTopH || h <= 0) return;
+  lastTopH = h;
+  document.documentElement.style.setProperty('--hud-top-h', `${h}px`);
+}
+
 /** ปุ่ม "กลับเมืองของฉัน" */
 export function returnToMyKingdom() {
   const mine = myKingdom();
@@ -340,11 +355,16 @@ export function updateUI() {
   // แถบบน — ออนไลน์ความเร็วมาจาก tick ของ server (admin เปลี่ยนได้) ทุกคนต้องเห็นว่าโลกหยุดอยู่หรือไม่
   setText('clockText', formatClock(minutes));
   setText('dayPhaseBadge', getDayPhaseInfo(minutes).label);
-  const speedText = Number(gameState.speed) === 0 ? 'หยุด' : `${gameState.speed}x`;
+  const autoPaused = !isOnline() && isAutoPaused();
+  const speedText = autoPaused ? '⏸ หยุด (เมนู)' : Number(gameState.speed) === 0 ? 'หยุด' : `${gameState.speed}x`;
   const speedEl = setText('speedLabel', isOnline() ? `ออนไลน์ • ${speedText}` : speedText);
   if (speedEl) {
     setTone(speedEl, Number(gameState.speed) === 0 ? 'warn' : 'muted');
-    setTitle(speedEl, isOnline() ? 'ความเร็วของโลกออนไลน์ (ผู้ดูแลโลกเป็นคนตั้ง)' : 'ความเร็วปัจจุบัน');
+    setTitle(speedEl, isOnline()
+      ? 'ความเร็วของโลกออนไลน์ (ผู้ดูแลโลกเป็นคนตั้ง)'
+      : autoPaused
+        ? 'เวลาหยุดระหว่างเปิดเมนู/หน้าต่าง ปิดแล้วเดินต่อเอง (ปิดตัวเลือกนี้ได้ที่ เมนู › ตั้งค่าเมือง › ขั้นสูง)'
+        : 'ความเร็วปัจจุบัน');
   }
   syncSpeedButtons();
   setText('topDay', dayNumber(minutes));
@@ -362,6 +382,7 @@ export function updateUI() {
   renderAiPanel(k);
   renderChatFeed(document.getElementById('liveAiChatFeed'), gameState.aiChatLogs, 30);
   syncChatComposer();
+  syncHudTopHeight();
   renderInboxBadge();
 }
 

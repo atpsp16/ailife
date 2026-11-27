@@ -13,6 +13,7 @@ import { onInspect } from '@/game/engine/input';
 import { onPlacementChange } from '@/game/render/placement';
 import { onFollowChange } from '@/game/render/camera';
 import { controlBlockReason, myKingdom } from '@/game/ui/control';
+import { announceSheet } from '@/game/ui/drawer';
 import { actionAttr, escapeHtml, kColorStyle, setHtmlIfChanged } from '@/game/utils/dom';
 import { isoWorld } from '@/game/world/IsometricWorld';
 
@@ -180,7 +181,12 @@ export function initInspectCard() {
     if (following && following !== key) isoWorld.follow(null);
     selected = { kind, id: key };
     renderInspectCard();
+    announceSheet('inspect');
     return true;
+  });
+  // จอแคบ: ลิ้นชัก/คอลัมน์ขวาเปิด → ปิดการ์ดข้อมูล (ทับกันเป็น sheet เหนือแถบหมวด)
+  document.addEventListener('hud:sheet', (e) => {
+    if (e.detail !== 'inspect' && selected) closeInspect();
   });
   // ตามอยู่แล้วผู้เล่นลากแผนที่/กดกลับเมือง/คนหายไป → ปุ่มกลับเป็น "ให้กล้องตาม" เอง
   onFollowChange(({ id }) => {

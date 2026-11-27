@@ -107,6 +107,22 @@ function buildingOption(ctx, s, type, bpRaw, workers) {
   };
 }
 
+/**
+ * ทางเลือกสร้างอาคารเปล่าๆ สำหรับภารกิจของเมืองผู้เล่น (ที่ปรึกษา §19) — ใช้เมื่อทางเลือกปกติไม่มีชนิดนี้
+ * (เช่น อาหารยังพอ → ไม่มีทางเลือกแปลงเกษตร แต่ภารกิจให้สร้าง) | ไม่มี contrib: utility มาจาก base ที่ aiSystem ใส่ให้
+ */
+export function questBuildOption(ctx, s, type) {
+  const bpRaw = BUILDING_BLUEPRINTS[type];
+  if (!bpRaw || bpRaw.legacy || type === 'townhall') return null;
+  const bp = withBaseLevel(bpRaw);
+  if ((s.buildings[type] || 0) >= enoughOf(ctx, s, type)) return null;
+  return {
+    type: 'build', params: { buildingType: type }, key: `build:${type}`, label: `สร้าง${buildingName(type)}`,
+    contrib: {}, cost: buildingCost(ctx, s.id, type) ?? bp.cost, tags: ['build'],
+    announce: { intent: 'announce_build', slots: { building: type } },
+  };
+}
+
 function buildOptions(ctx, s) {
   const workers = freeWorkers(ctx, s);
   const list = [];

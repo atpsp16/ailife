@@ -21,7 +21,7 @@ import {
   removeResource, spend, townKeepOutRadius,
 } from '@/game/sim/systems/economy';
 import { bestPromotionCandidate, promoteAgent } from '@/game/sim/systems/professions';
-import { getAgentRankTitle } from '@/game/config/professions';
+import { PROFESSIONS, getAgentRankTitle } from '@/game/config/professions';
 
 const round2 = (v) => Math.round(v * 100) / 100;
 const TIERS = ['small', 'medium', 'rare'];
@@ -620,7 +620,7 @@ function recruitGuild(ctx, params) {
   if (ctx.dryRun) return { ok: true };
   spend(ctx, kingdomId, cost, 'guild');
   agent.inGuild = true;
-  const note = agent.profession !== 'villager' ? ` (หยุดงาน${getAgentRankTitle(agent)}ระหว่างอยู่กิลด์)` : '';
+  const note = agent.profession !== 'villager' ? ` (หยุดงาน${PROFESSIONS[agent.profession]?.title ?? ''}ระหว่างอยู่กิลด์)` : '';
   return { ok: true, message: `⚔️ [${k.name}] ${agent.name} เข้าร่วมกิลด์นักผจญภัย${note}`, sfx: 'build', data: { agentId: agent.id } };
 }
 

@@ -32,8 +32,13 @@ export function initCameraControls(signal) {
   let dragDistance = 0;
   let lastMouse = { x: 0, y: 0 };
   let lastTouchDist = null;
+  // เบราว์เซอร์มือถือยิง mousedown/mouseup จำลองตามหลังการแตะ → ไม่สนเมาส์ช่วงสั้นๆ หลังแตะ
+  // (ไม่งั้นแตะเลือกช่องในโหมดวาง = วางทันทีโดยไม่ผ่านปุ่มยืนยัน และแตะดูข้อมูลทำงานซ้ำสองรอบ)
+  let lastTouchAt = -Infinity;
+  const emulatedMouse = () => performance.now() - lastTouchAt < 800;
 
   canvas.addEventListener('mousedown', (e) => {
+    if (emulatedMouse()) return;
     isDragging = true;
     dragDistance = 0;
     lastMouse = { x: e.clientX, y: e.clientY };
@@ -54,6 +59,7 @@ export function initCameraControls(signal) {
   }, { signal });
 
   window.addEventListener('mouseup', (e) => {
+    if (emulatedMouse()) return;
     const click = isDragging && dragDistance < 5 && e.target === canvas;
     isDragging = false;
     if (!click) return;
@@ -77,6 +83,7 @@ export function initCameraControls(signal) {
   }, { passive: false, signal });
 
   canvas.addEventListener('touchstart', (e) => {
+    lastTouchAt = performance.now();
     if (e.touches.length === 1) {
       isDragging = true;
       dragDistance = 0;
@@ -112,6 +119,7 @@ export function initCameraControls(signal) {
   }, { passive: true, signal });
 
   canvas.addEventListener('touchend', (e) => {
+    lastTouchAt = performance.now();
     // แตะเบาๆ (ไม่ได้ลาก) = ดูข้อมูล เหมือนคลิก | โหมดวางอาคาร = เลือกช่อง แล้วกดยืนยันที่แถบด้านล่าง
     if (isDragging && dragDistance < 8 && e.changedTouches.length === 1) {
       const t = e.changedTouches[0];
@@ -366,23 +374,54 @@ function confirmPick(gx, gy) {
   cb?.onPick?.({ gx, gy, buildingType: type });
 }
 
-// แถบล่างจอ: ชื่ออาคาร + สถานะช่อง + ปุ่ม (DOM ล้วน ไม่พึ่ง CSS ของหน้า)
+// แถบสถานะโหมดวาง: ชื่ออาคาร + สถานะช่อง + ปุ่ม (DOM ล้วน ไม่พึ่ง CSS ของหน้า)
+// วางเหนือแถบหมวดล่าง (.bottom-toolbar / data-map-inset="bottom") และกึ่งกลางพื้นที่ที่คอลัมน์ขวาไม่บัง (isoWorld.viewInsets)
+// จอแคบ: ข้อความขึ้นได้ 2 บรรทัด ปุ่มใหญ่พอให้นิ้วแตะ (≥ 40px)
+const isTouchUi = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+const BAR_GAP = 10;
+
+function positionBar() {
+  if (!bar || bar.style.display === 'none') return;
+  const w = window.innerWidth;
+  const ins = typeof isoWorld.viewInsets === 'function' ? isoWorld.viewInsets() : { left: 0, right: 0, bottom: 0 };
+  const left = ins.left || 0, right = ins.right || 0;
+  const avail = Math.max(200, w - left - right);
+  bar.style.left = `${left + avail / 2}px`;
+  bar.style.maxWidth = `${Math.min(720, avail - 24)}px`;
+  // วัดของที่บังด้านล่างเอง (ไม่ใช้ค่าที่ viewInsets จำกัดไว้ 40% — แผ่นข้อมูลบนมือถือสูงกว่านั้นได้)
+  const h = window.innerHeight;
+  let cover = 0;
+  for (const el of document.querySelectorAll('.bottom-toolbar, [data-map-inset]')) {
+    if (el.classList.contains('hidden') || el.classList.contains('collapsed-drawer')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.top < h * 0.3) continue; // คอลัมน์ขวาบนเดสก์ท็อปเริ่มจากขอบบน: ไม่นับ
+    const barL = left + avail / 2 - Math.min(720, avail - 24) / 2, barR = barL + Math.min(720, avail - 24);
+    if (r.right <= barL || r.left >= barR) continue; // ไม่ได้อยู่ใต้แนวแถบ
+    cover = Math.max(cover, h - r.top);
+  }
+  const bottom = cover ? cover + BAR_GAP : 16;
+  bar.style.bottom = `${Math.min(bottom, Math.max(16, h - (bar.offsetHeight || 60) - 8))}px`;
+}
+
 function showBar() {
   if (!bar) {
     bar = document.createElement('div');
     bar.id = 'placementBar';
     bar.setAttribute('role', 'status');
     Object.assign(bar.style, {
-      position: 'fixed', left: '50%', bottom: '16px', transform: 'translateX(-50%)', zIndex: '60',
-      display: 'flex', alignItems: 'center', gap: '10px', maxWidth: 'calc(100vw - 32px)', padding: '8px 10px 8px 14px',
-      borderRadius: '14px', background: 'rgba(15, 23, 42, 0.92)', color: '#f8fafc', font: "600 14px system-ui, 'Leelawadee UI', sans-serif",
+      position: 'fixed', left: '50%', bottom: '16px', transform: 'translateX(-50%)', zIndex: '60', boxSizing: 'border-box',
+      display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: '10px', rowGap: '6px',
+      width: 'max-content', maxWidth: 'calc(100vw - 24px)', padding: '8px 10px 8px 14px',
+      borderRadius: '14px', background: 'rgba(15, 23, 42, 0.94)', color: '#f8fafc', font: "600 14px/1.35 system-ui, 'Leelawadee UI', sans-serif",
       boxShadow: '0 6px 24px rgba(0,0,0,0.35)', pointerEvents: 'auto',
     });
-    const btn = 'border:0;border-radius:10px;padding:8px 12px;color:#fff;font:inherit;cursor:pointer;flex:none';
-    bar.innerHTML = '<span data-k="title" style="flex:none"></span>'
-      + '<span data-k="msg" style="font-weight:500;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0"></span>'
+    const btn = 'border:0;border-radius:10px;padding:0 14px;min-height:40px;color:#fff;font:inherit;cursor:pointer;flex:none';
+    bar.innerHTML = '<span data-k="title" style="flex:none;white-space:nowrap"></span>'
+      + '<span data-k="msg" style="flex:1 1 220px;min-width:0;font-weight:500;color:#cbd5e1;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2"></span>'
+      + '<span style="display:flex;gap:8px;flex:none">'
       + `<button data-k="ok" type="button" style="display:none;background:#16a34a;${btn}">✓ วางที่นี่</button>`
-      + `<button data-k="cancel" type="button" style="background:#334155;${btn}">✕ ยกเลิก</button>`;
+      + `<button data-k="cancel" type="button" style="background:#334155;${btn}">✕ ยกเลิก</button>`
+      + '</span>';
     bar.querySelector('[data-k="cancel"]').addEventListener('click', () => cancelPlacement());
     bar.querySelector('[data-k="ok"]').addEventListener('click', () => {
       const p = placement.picked;
@@ -390,11 +429,13 @@ function showBar() {
     });
     // คลิกในแถบไม่ให้ไปถึง canvas
     for (const ev of ['mousedown', 'mouseup', 'touchstart', 'touchend']) bar.addEventListener(ev, (e) => e.stopPropagation());
+    window.addEventListener('resize', positionBar);
     document.body.appendChild(bar);
   }
   bar.querySelector('[data-k="title"]').textContent = `🏗️ วาง${buildingLabel(placement.type)}`;
   bar.style.display = 'flex';
-  updateBar(null, 'ชี้/แตะช่องสีเขียวเพื่อเลือกที่วาง • Esc หรือคลิกขวา = ยกเลิก');
+  positionBar();
+  updateBar(null, isTouchUi() ? 'แตะช่องสีเขียวเพื่อเลือกที่วาง' : 'คลิกช่องสีเขียวเพื่อวาง • Esc / คลิกขวา = ยกเลิก');
 }
 
 function updateBar(ok, reason, picked = false) {
@@ -406,6 +447,8 @@ function updateBar(ok, reason, picked = false) {
   okBtn.style.display = picked ? 'inline-block' : 'none';
   okBtn.disabled = !ok;
   okBtn.style.opacity = ok ? '1' : '0.45';
+  // แถบหมวด/คอลัมน์ขวาอาจเปลี่ยนขนาด (พับ/กาง หมุนจอ) — วัดใหม่ทุกครั้งที่ข้อความเปลี่ยน (ถูก: getBoundingClientRect ไม่กี่ตัว)
+  positionBar();
 }
 
 function hideBar() {

@@ -50,7 +50,9 @@ function hudInsets() {
   for (const el of document.querySelectorAll('[data-map-inset]')) {
     const r = box(el);
     if (!r) continue;
-    const side = el.getAttribute('data-map-inset');
+    let side = el.getAttribute('data-map-inset');
+    // จอแคบ: คอลัมน์ขวากลายเป็นแผ่นเต็มกว้างด้านล่าง (layout-a.css ≤900px) → นับเป็นที่บังด้านล่างแทน
+    if ((side === 'right' || side === 'left') && r.width > w * 0.6) side = r.top > h / 2 ? 'bottom' : 'top';
     if (side === 'right') out.right = Math.max(out.right, Math.min(w * 0.4, w - r.left));
     else if (side === 'left') out.left = Math.max(out.left, Math.min(w * 0.4, r.right));
     else if (side === 'top') out.top = Math.max(out.top, Math.min(h * 0.4, r.bottom));

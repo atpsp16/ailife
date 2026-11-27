@@ -7,8 +7,9 @@ import { isOnline } from '@/game/client/dispatch';
 import { isWorldAdmin, setWorldSpeed, subscribeSession } from '@/game/client/session';
 import { loadGameFromText, MAX_SAVE_BYTES, saveFileName, serializeGame } from '@/game/persistence/save';
 import { returnToMyKingdom, syncSpeedButtons, updateUI, updateZoomBadge } from '@/game/ui/hud';
-import { initDrawers } from '@/game/ui/drawer';
-import { initInspectCard } from '@/game/ui/inspect';
+import { bindSwipeClose, closeDrawers, initDrawers, toggleRightColumn } from '@/game/ui/drawer';
+import { closeInspect, initInspectCard } from '@/game/ui/inspect';
+import { autoPauseEnabled, isAutoPaused, markAutoPaused, setAutoPauseEnabled, takeAutoPaused } from '@/game/ui/autopause';
 import {
   createNewWorld, onAiWhenOfflineChange, openNewWorldModal, openSettingsModal, renderNewWorldKingdomRows, renderSession, saveSettings,
 } from '@/game/ui/settings';
@@ -65,6 +66,17 @@ export function initEvents() {
   if (countSel) countSel.onchange = () => renderNewWorldKingdomRows(Number(countSel.value) || 3);
   const offlineToggle = $('aiWhenOfflineToggle');
   if (offlineToggle) offlineToggle.onchange = () => onAiWhenOfflineChange(offlineToggle.checked);
+  // หยุดเวลาขณะเปิดเมนู (คนเดียว) — ค่าส่วนตัวในเบราว์เซอร์ มีผลทันทีไม่ต้องกดบันทึก
+  const pauseToggle = $('autoPauseToggle');
+  if (pauseToggle) {
+    pauseToggle.checked = autoPauseEnabled();
+    pauseToggle.onchange = () => {
+      setAutoPauseEnabled(pauseToggle.checked);
+      showToast(pauseToggle.checked ? '⏸ เวลาจะหยุดระหว่างเปิดเมนู/หน้าต่าง' : '▶️ เวลาเดินต่อแม้เปิดเมนู/หน้าต่าง', 'info');
+      // ปิดตัวเลือกระหว่างที่หยุดอยู่ → เดินต่อทันทีแม้หน้าตั้งค่ายังเปิด
+      syncAutoPause();
+    };
+  }
 
   // เซฟ/โหลด (API ของผู้ช่วย2: game/persistence/save.js)
   bind('btnSaveGame', saveToFile);
@@ -113,6 +125,13 @@ export function initEvents() {
     initModalKeyboard();
     initDrawers();
     initInspectCard();
+    initAutoPause();
+    // มือถือ: ปัดลงที่หัว sheet = ปิด
+    bindSwipeClose([
+      ['.modal-backdrop.is-drawer .modal-header', closeDrawers],
+      ['#rightColumn.is-open .sheet-handle', () => toggleRightColumn(false)],
+      ['#inspectCard .inspect-head', closeInspect],
+    ]);
     // โลกใหม่/โหลดเซฟ/รับ snapshot ออนไลน์: ปุ่มความเร็ว/overlay ต้องตรงกับ state ใหม่ (QA ผู้ช่วย3 ข้อ 7)
     on(EVENTS.WORLD_RESET, () => {
       syncControls();
@@ -244,9 +263,37 @@ export function setSpeed(speed) {
     if (isWorldAdmin()) setWorldSpeed(speed);
     return;
   }
+  // ผู้เล่นกดความเร็วเองระหว่างหยุดอัตโนมัติ = เลือกเอง ปิดเมนูแล้วไม่คืนค่าเดิมทับ
+  if (isAutoPaused()) takeAutoPaused();
   gameState.speed = speed;
   syncControls();
   updateUI();
+}
+
+// ---------------------------------------------------------------------------
+// หยุดเวลาอัตโนมัติขณะเปิดลิ้นชัก/หน้าต่าง (เล่นคนเดียว, ตัวเลือกใน ตั้งค่าเมือง › ขั้นสูง — ค่าเริ่มต้นเปิด)
+// ---------------------------------------------------------------------------
+const anyModalOpen = () => [...document.querySelectorAll('.modal-backdrop')].some((b) => !b.classList.contains('hidden'));
+
+function syncAutoPause() {
+  const want = !isOnline() && autoPauseEnabled() && anyModalOpen();
+  if (want && !isAutoPaused() && Number(gameState.speed) > 0) {
+    markAutoPaused(Number(gameState.speed));
+    gameState.speed = 0;
+    syncControls();
+    updateUI();
+  } else if (!want && isAutoPaused()) {
+    const prev = takeAutoPaused();
+    // โลกใหม่/โหลดเซฟระหว่างหยุด: state ใหม่มีความเร็วของตัวเองแล้ว ไม่ทับ
+    if (Number(gameState.speed) === 0 && SPEEDS.includes(prev)) gameState.speed = prev;
+    syncControls();
+    updateUI();
+  }
+}
+
+function initAutoPause() {
+  const observer = new MutationObserver(() => syncAutoPause());
+  document.querySelectorAll('.modal-backdrop').forEach((b) => observer.observe(b, { attributes: true, attributeFilter: ['class'] }));
 }
 
 // ---------------------------------------------------------------------------

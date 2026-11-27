@@ -40,6 +40,13 @@ export const CATEGORIES = {
 };
 
 const baseOf = (id) => String(id ?? '').split(':')[0];
+
+// จอแคบ (≤900px): ลิ้นชัก / คอลัมน์ขวา / การ์ดข้อมูล เป็น sheet เหนือแถบหมวดที่ทับกัน → เปิดอันหนึ่งแล้วปิดอันอื่น
+// แจ้งกันผ่าน event "hud:sheet" (detail = 'drawer' | 'column' | 'inspect') ไม่ต้อง import กันไปมา
+export const isSmallScreen = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches;
+export function announceSheet(kind) {
+  if (typeof document !== 'undefined' && isSmallScreen()) document.dispatchEvent(new CustomEvent('hud:sheet', { detail: kind }));
+}
 const $ = (id) => (typeof document === 'undefined' ? null : document.getElementById(id));
 const isShown = (el) => Boolean(el && !el.classList.contains('hidden'));
 
@@ -152,6 +159,7 @@ export function openCategory(cat, tabKey) {
     d?.classList.remove('hidden');
   }
   syncBar();
+  announceSheet('drawer');
 }
 
 /** ปิดลิ้นชักทั้งหมด */
@@ -207,9 +215,11 @@ export function toggleRightColumn(force) {
   const col = $('rightColumn');
   if (!col) return;
   const open = typeof force === 'boolean' ? force : !col.classList.contains('is-open');
+  if (col.classList.contains('is-open') === open) return;
   col.classList.toggle('is-open', open);
   const btn = $('btnToggleRightColumn');
   btn?.setAttribute('aria-expanded', String(open));
+  if (open) announceSheet('column');
 }
 
 let watching = false;
@@ -241,4 +251,31 @@ export function initDrawers() {
   // modals.js เขียนชื่อหน้าต่างใหม่ทุกครั้งที่วาดซ้ำ (refreshOpenModal / เปลี่ยนเมืองที่ดู) → คืนเป็นชื่อหมวด
   const title = $('genericModalTitle');
   if (title) new MutationObserver(applyDrawerTitle).observe(title, { childList: true, characterData: true, subtree: true });
+  // จอแคบ: sheet อื่นเปิด → ปิดของตัวเอง
+  document.addEventListener('hud:sheet', (e) => {
+    if (e.detail !== 'column') toggleRightColumn(false);
+    if (e.detail !== 'drawer' && current) closeDrawers();
+  });
+}
+
+/**
+ * ปัดลงเพื่อปิด sheet บนจอสัมผัส: หัวลิ้นชัก / ขีดจับของคอลัมน์ขวา / หัวการ์ดข้อมูล
+ * @param {Array<[string, () => void]>} targets [selector ของส่วนที่จับ, ฟังก์ชันปิด]
+ */
+export function bindSwipeClose(targets) {
+  if (typeof document === 'undefined') return;
+  let start = null;
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !(e.target instanceof Element)) return;
+    const hit = targets.find(([sel]) => e.target.closest(sel));
+    start = hit ? { y: e.touches[0].clientY, x: e.touches[0].clientX, close: hit[1] } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dy = t.clientY - start.y;
+    const dx = Math.abs(t.clientX - start.x);
+    if (dy > 60 && dy > dx * 1.5) start.close();
+    start = null;
+  }, { passive: true });
 }

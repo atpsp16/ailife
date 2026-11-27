@@ -11,6 +11,7 @@ import { EVENTS } from '@/game/core/events';
 import { nextId } from '@/game/core/ids';
 import { pushAiLog, pushChat, pushKingdomLog } from '@/game/core/logs';
 import { RESOURCE_KEYS } from '@/game/config/buildings';
+import { QUEST_BY_ID } from '@/game/config/quests';
 import { canExecute, executeCommand } from '@/game/commands';
 import { aiModeOf, isAutoAi, manualOf } from '@/game/ai/mode';
 import { simulation } from '@/game/sim/Simulation';
@@ -19,7 +20,7 @@ import { composeThought, replyToMessage, replyToTopic } from '@/game/ai/dialogue
 import { adjustRelation, cooldownLeft, setCooldown } from '@/game/sim/systems/diplomacy';
 import { perceive, daysToWinter } from '@/game/ai/perception';
 import { computeNeeds, needReason } from '@/game/ai/needs';
-import { generateOptions } from '@/game/ai/options';
+import { generateOptions, questBuildOption } from '@/game/ai/options';
 import { policyActions } from '@/game/ai/policy';
 import { actionBias, getPersonality, needWeight } from '@/game/ai/personalities';
 import { dialogueContext, speak } from '@/game/ai/speech';
@@ -167,7 +168,7 @@ function pruneMemory(ctx, mem) {
 /** นโยบายประจำ | advise (โหมดที่ปรึกษา) = เรื่องที่ไม่ใช่งานจุกจิก (ภาษี/ปันส่วนปกติ) ใส่ลงรายการคำแนะนำแทนการลงมือ */
 function runPolicy(ctx, kId, s, needs, k, mem, advise = null) {
   const done = [];
-  for (const act of policyActions(ctx, s, needs, k, mem)) {
+  for (const act of policyActions(ctx, s, needs, k, mem, { advisor: Boolean(advise) })) {
     if (advise && mem.cooldowns[act.adviceKey] > ctx.minutes) continue; // ผู้เล่นเพิ่งไม่รับเรื่องนี้
     const check = canExecute(kId, act.type, act.params);
     if (!check.ok) continue;
@@ -220,15 +221,27 @@ export function thinkFor(baseCtx, kId) {
   const candidates = []; // คำแนะนำรอบนี้ (โหมดที่ปรึกษา) เรียงตาม utility
   const policyDone = runPolicy(ctx, kId, s, needs, k, mem, advisor ? candidates : null);
   const policyAdvice = candidates.length; // คำแนะนำภาษี/ปันส่วน ไม่กินโควตาเรื่องใหญ่ (คัดรวมกันตาม utility ทีหลัง)
+  let waiting = 0; // คำแนะนำที่ยังจ่ายไม่ไหว (≤ advisor.maxWaiting)
+  let questFound = false; // ได้เรื่องของภารกิจแล้ว
 
   // 2) ทางเลือกหลัก
   const scored = [];
-  for (const opt of generateOptions(ctx, s, needs)) {
+  const options = generateOptions(ctx, s, needs);
+  const quest = advisor ? questFocus(ctx, k) : null; // ภารกิจของเมืองผู้เล่น → ดันเรื่องที่ตรงกับภารกิจ
+  if (quest) options.push(...questExtraOptions(ctx, s, quest, options));
+  for (const opt of options) {
     if (mem.cooldowns[opt.key] > ctx.minutes) continue;
     const { utility, drivers } = scoreOption(ctx, s, needs, opt, mem);
-    scored.push({ opt, utility, drivers });
+    const forQuest = quest ? quest.questOf(opt.key) : null;
+    scored.push({ opt, utility: forQuest ? round3(utility + questBonusOf(A, forQuest)) : utility, drivers, quest: forQuest });
   }
   scored.sort((a, b) => b.utility - a.utility || (a.opt.key < b.opt.key ? -1 : a.opt.key > b.opt.key ? 1 : 0));
+  if (quest) {
+    for (const c of candidates) {
+      const forQuest = c.policy ? quest.questOf(c.policy.adviceKey) : null;
+      if (forQuest) Object.assign(c, { utility: round3(c.utility + questBonusOf(A, forQuest)), quest: forQuest });
+    }
+  }
 
   const done = [];
   const usedAgents = new Set();
@@ -239,8 +252,10 @@ export function thinkFor(baseCtx, kId) {
       // ที่ปรึกษา: งานจุกจิกลงมือเอง (≤ maxActionsPerThink) | เรื่องใหญ่ที่ทำได้ตอนนี้ → คำแนะนำ (≤ maxAdvice)
       const chore = isChore(ctx, item.opt, s, needs);
       const bigCount = candidates.length - policyAdvice;
-      if (chore ? done.length >= T.maxActionsPerThink : bigCount >= A.maxAdvice) {
-        if (done.length >= T.maxActionsPerThink && bigCount >= A.maxAdvice) break;
+      // รายการเต็มแล้วยังหาต่อเฉพาะเรื่องของภารกิจ (กันที่ไว้ questSlots ช่องใน refreshAdvice)
+      const bigFull = bigCount >= A.maxAdvice && (questFound || !item.quest);
+      if (chore ? done.length >= T.maxActionsPerThink : bigFull) {
+        if (done.length >= T.maxActionsPerThink && bigCount >= A.maxAdvice && (questFound || !quest)) break;
         continue;
       }
       if (!chore) {
@@ -248,11 +263,22 @@ export function thinkFor(baseCtx, kId) {
         if (opt.params?.agentId && usedAgents.has(opt.params.agentId)) continue;
         const found = findFeasible(kId, opt);
         if (!found.params) {
-          if (opt.type === 'build' && (!opt.cost || canAfford(k, opt.cost)) && s.freeSlots < ctx.balance.ai.needs.freeSlotsComfort) mem.landBlockedAt = ctx.minutes;
+          const affordable = !opt.cost || canAfford(k, opt.cost);
+          if (opt.type === 'build' && affordable && s.freeSlots < ctx.balance.ai.needs.freeSlotsComfort) mem.landBlockedAt = ctx.minutes;
+          // สำคัญแต่ยังจ่ายไม่ไหว: เสนอได้ไม่เกิน maxWaiting เรื่อง ถ้าคาดว่ารอไม่นาน (ปุ่มรับปิด บอกว่าขาดอะไร อีกราวกี่ชั่วโมงจะพอ)
+          if (!affordable && waiting < A.maxWaiting && WAIT_TYPES.has(opt.type) && (opt.type !== 'build' || s.freeSlots > 0)) {
+            const info = waitInfo(k, opt.cost);
+            if (info && info.etaHours !== null && info.etaHours <= A.maxWaitHours) {
+              waiting++;
+              candidates.push({ ...item, params: opt.variants?.[0] ?? opt.params, check: null, waiting: true });
+              if (item.quest) questFound = true;
+            }
+          }
           continue;
         }
         if (found.params?.agentId) usedAgents.add(found.params.agentId);
         candidates.push({ ...item, params: found.params, check: found.check });
+        if (item.quest) questFound = true;
         continue;
       }
     } else {
@@ -400,6 +426,111 @@ function isChore(ctx, opt, s, needs) {
   return false;
 }
 
+/**
+ * ภารกิจที่เมืองผู้เล่นกำลังทำ (kingdom.quest.active + ข้อรอเวลา) → { ids, title, matches(key) } | null
+ * อ่าน state ของเมืองนั้นเอง (ไม่อ่าน playerKingdom) | key ที่ตรงตั้งใน balance.ai.advisor.quests
+ */
+function questFocus(ctx, k) {
+  const map = ctx.balance.ai.advisor.quests || {};
+  const ids = [...new Set([k.quest?.active, ...Object.keys(k.quest?.timed || {})])].filter((id) => typeof id === 'string' && Array.isArray(map[id]));
+  if (!ids.length) return null;
+  const keys = [...new Set(ids.flatMap((id) => map[id]))];
+  const hit = (patterns, key) => patterns.some((p) => (p.endsWith(':') ? key.startsWith(p) : key === p));
+  /** ภารกิจข้อแรกที่ key นี้ช่วยได้ (ข้อหลักก่อน แล้วข้อรอเวลา) → { id, title, main } | null */
+  const questOf = (key) => {
+    if (typeof key !== 'string') return null;
+    const id = ids.find((q) => hit(map[q], key));
+    return id ? { id, title: QUEST_BY_ID.get(id)?.title ?? null, main: id === k.quest?.active } : null;
+  };
+  return { ids, keys, questOf };
+}
+
+/** ภารกิจหลักได้ questBonus เต็ม | ข้อรอเวลา (นับคู่ขนาน) ได้ × questTimedShare — ไม่ให้แย่งข้อหลักที่ผู้เล่นกำลังทำ */
+const questBonusOf = (A, q) => A.questBonus * (q.main ? 1 : A.questTimedShare);
+
+/** ทางเลือกสร้างอาคารที่ภารกิจต้องการแต่ทางเลือกปกติไม่มี (เช่น อาหารยังพอ → ไม่มีแปลงเกษตร) */
+function questExtraOptions(ctx, s, quest, options) {
+  const have = new Set(options.map((o) => o.key));
+  const out = [];
+  for (const key of quest.keys) {
+    if (!key.startsWith('build:') || have.has(key)) continue;
+    const opt = questBuildOption(ctx, s, key.slice('build:'.length));
+    if (opt) out.push(opt);
+  }
+  return out;
+}
+
+// เรื่องที่ที่ปรึกษาเสนอล่วงหน้าได้ตอนยังจ่ายไม่ไหว (ปกติติดแค่ทรัพยากร)
+const WAIT_TYPES = new Set(['build', 'upgradeBuilding', 'research']);
+const WAIT_MARK = ' — ยังขาด';
+
+/**
+ * ของที่ยังขาดสำหรับราคานี้ → { waitingFor: { wood: 12 }, etaHours } | null = จ่ายไหวแล้ว
+ * etaHours จากยอดสุทธิ 24 ชม. ล่าสุด (kingdom.rates ต่อวัน) | ของชนิดที่ขาดไม่เพิ่มขึ้นเลย → null
+ */
+function waitInfo(k, cost) {
+  const missing = missingResources(k, cost);
+  const keys = Object.keys(missing);
+  if (!keys.length) return null;
+  const waitingFor = {};
+  let etaHours = 0;
+  const stuck = [];
+  for (const key of keys) {
+    const need = Math.ceil(missing[key]);
+    waitingFor[key] = need;
+    const perHour = num(k.rates?.[key]) / 24;
+    if (!(perHour > 0)) stuck.push(key);
+    else etaHours = Math.max(etaHours, Math.ceil(need / perHour));
+  }
+  return { waitingFor, etaHours: stuck.length ? null : Math.max(1, etaHours), stuck };
+}
+
+const hoursText = (h) => (h < 24 ? `${h} ชั่วโมง` : `${Math.round(h / 24)} วัน`);
+
+/** "ยังขาดไม้ 12 (อีกราว 5 ชั่วโมงจะพอ)" — เหตุผลที่กดรับไม่ได้ */
+function waitReason(info) {
+  const when = info.etaHours !== null ? `อีกราว ${hoursText(info.etaHours)}จะพอ` : `ตอนนี้${info.stuck.map(resName).join('และ')}ไม่เพิ่มขึ้นเลย`;
+  return `ยังขาด${formatCost(info.waitingFor)} (${when})`;
+}
+
+/** ต่อท้ายเหตุผลของคำแนะนำ (ขึ้นต้นด้วย WAIT_MARK เสมอ → ตัดออกได้ตอนอัปเดต) */
+const waitText = (info) => ` — ${waitReason(info)}`;
+
+/** ใส่/ล้างสถานะ "ยังขาดของ" ของคำแนะนำตามคลังตอนนี้ (waitingFor, etaHours, ท้ายเหตุผล) */
+function applyWaiting(advice, info) {
+  advice.reason = String(advice.reason ?? '').split(WAIT_MARK)[0] + (info ? waitText(info) : '');
+  if (info) {
+    advice.waitingFor = { ...info.waitingFor };
+    advice.etaHours = info.etaHours;
+  } else {
+    delete advice.waitingFor;
+    delete advice.etaHours;
+  }
+  return advice;
+}
+
+/**
+ * ตรวจคำแนะนำทุกชั่วโมงเกม (คลัง/เมืองเปลี่ยนระหว่างรอบคิด เช่น ผู้เล่นสร้าง/ฝึกเองไปแล้ว):
+ * หมดอายุ → ทิ้ง | จ่ายไหว แต่ canExecute ไม่ผ่าน (ทำไปแล้ว/ไม่มีเป้าแล้ว) → ทิ้ง
+ * | ยังขาดของ → อัปเดต waitingFor/etaHours ถ้ารอไม่เกิน maxWaitHours (เก็บไว้ไม่เกิน maxWaiting เรื่อง) ไม่งั้นทิ้ง
+ */
+function reviewAdvice(ctx, kId, k) {
+  const A = ctx.balance.ai.advisor;
+  let waiting = 0;
+  k.ai.memory.advice = k.ai.memory.advice.filter((a) => {
+    if (!(a.expiresAt > ctx.minutes)) return false;
+    const info = waitInfo(k, a.cost);
+    if (!info) {
+      applyWaiting(a, null);
+      return canExecute(kId, a.command, a.params).ok;
+    }
+    if (info.etaHours === null || info.etaHours > A.maxWaitHours || waiting >= A.maxWaiting) return false;
+    waiting++;
+    applyWaiting(a, info);
+    return true;
+  });
+}
+
 const kingdomName = (ctx, id) => ctx.state.kingdoms[id]?.name ?? 'อาณาจักรอื่น';
 const TITLE_HAS_COST = new Set(['trade', 'gift', 'market']);
 
@@ -439,24 +570,29 @@ function adviceFrom(ctx, kId, s, c) {
   if (c.policy) {
     const act = c.policy;
     const cost = {};
-    return { key: act.adviceKey, command: act.type, params: { ...act.params }, title: act.label, reason: act.reason || 'ปรับนโยบายให้เข้ากับสภาพเมืองตอนนี้', cost };
+    const why = act.reason || 'ปรับนโยบายให้เข้ากับสภาพเมืองตอนนี้';
+    return { key: act.adviceKey, command: act.type, params: { ...act.params }, title: act.label, reason: c.quest?.title ? `${why} และช่วยทำภารกิจ "${c.quest.title}"` : why, cost };
   }
   const { opt, params, check } = c;
-  const reasons = [...new Set(c.drivers.slice(0, A.reasonCount).map(([need]) => needReason(need, s, ctx)).filter(Boolean))];
+  const reasons = [...new Set([
+    ...(c.quest?.title ? [`ช่วยทำภารกิจ "${c.quest.title}"`] : []),
+    ...c.drivers.slice(0, A.reasonCount).map(([need]) => needReason(need, s, ctx)).filter(Boolean),
+  ])].slice(0, A.reasonCount);
   const cost = adviceCost(cctx, opt.type, params, opt, check);
   // reason = เหตุผลล้วน (การ์ดแสดง cost แยกบรรทัดเอง) — ราคาต่อท้ายเฉพาะในบันทึกเมือง (adviceLogText)
-  return {
+  // ยังจ่ายไม่ไหว → + waitingFor/etaHours และท้ายเหตุผล "— ยังขาด… (อีกราว N ชั่วโมงจะพอ)"
+  return applyWaiting({
     key: opt.key,
     command: opt.type,
     params: structuredClone(params),
     title: adviceTitle(ctx, opt.type, params, opt.label),
     reason: reasons.length ? reasons.join(' และ') : 'ช่วยให้เมืองเติบโต',
     cost,
-  };
+  }, waitInfo(ctx.state.kingdoms[kId], cost));
 }
 
 /**
- * อัปเดตคำแนะนำของเมือง = เรื่องที่คุ้มที่สุด ≤ maxAdvice ของรอบคิดนี้ (ทำได้จริงตอนนี้ทุกเรื่อง)
+ * อัปเดตคำแนะนำของเมือง = เรื่องที่คุ้มที่สุด ≤ maxAdvice ของรอบคิดนี้ (จ่ายไหวตอนนี้ + ยังขาดของไม่เกิน maxWaiting เรื่อง)
  * เรื่องเดิม (key เดิม ยังไม่หมดอายุ) คง id/เวลาเดิมแต่อัปเดตรายละเอียด → การ์ดบนจอไม่กระโดด | เรื่องที่ตกอันดับ/ทำไม่ได้แล้วหายไป
  * (ไม่ค้างเรื่องเก่าจนเรื่องสำคัญกว่าเข้าไม่ได้ เช่น เตียงเต็มแต่รายการเต็มด้วยเรื่องอื่น)
  * แจ้งผู้เล่น: เรื่องใหม่เข้าบันทึกเมือง + toast ownerOnly ไม่ถี่กว่า toastGapHours
@@ -468,11 +604,21 @@ function refreshAdvice(ctx, kId, s, mem, candidates) {
   const prev = mem.advice;
   const fresh = [];
   const list = [];
-  candidates.sort((a, b) => b.utility - a.utility || (adviceKeyOf(a) < adviceKeyOf(b) ? -1 : adviceKeyOf(a) > adviceKeyOf(b) ? 1 : 0));
-  for (const c of candidates.slice(0, A.maxAdvice)) {
+  const byUtility = (a, b) => b.utility - a.utility || (adviceKeyOf(a) < adviceKeyOf(b) ? -1 : adviceKeyOf(a) > adviceKeyOf(b) ? 1 : 0);
+  candidates.sort(byUtility);
+  // กันที่ให้ภาษี/ปันส่วน policySlots ช่อง (ไม่งั้นเรื่องสร้าง/วิจัยคะแนนสูงกว่าเสมอ ผู้เล่นไม่เคยเห็นคำแนะนำนโยบาย)
+  // + กันที่ให้เรื่องที่ตรงกับภารกิจปัจจุบัน questSlots ช่อง (ไม่งั้นเรื่องด่วนอื่นเบียดจนผู้เล่นไม่เห็นทางทำภารกิจ)
+  const picked = candidates.filter((c) => c.policy).slice(0, A.policySlots);
+  const questFirst = candidates.filter((x) => x.quest && !picked.includes(x)).sort((x, y) => (y.quest.main ? 1 : 0) - (x.quest.main ? 1 : 0)); // ข้อหลักก่อน
+  for (const c of questFirst.slice(0, A.questSlots)) if (picked.length < A.maxAdvice) picked.push(c);
+  for (const c of candidates) if (picked.length < A.maxAdvice && !picked.includes(c)) picked.push(c);
+  picked.sort((a, b) => (a.waiting ? 1 : 0) - (b.waiting ? 1 : 0) || byUtility(a, b)); // จ่ายไหวขึ้นก่อน ยังขาดของไว้ท้าย
+  for (const c of picked) {
     const item = adviceFrom(ctx, kId, s, c);
     const same = prev.find((a) => a.key === item.key && a.expiresAt > ctx.minutes);
     if (same) {
+      delete same.waitingFor;
+      delete same.etaHours;
       list.push(Object.assign(same, item));
       continue;
     }
@@ -563,6 +709,11 @@ function respondAdviceCommand(ctx, params) {
     return { ok: true, data: { adviceId: id, accepted: false } };
   }
 
+  // ของยังไม่พอ → บอกตรงๆ ว่าขาดอะไรและอีกราวกี่ชั่วโมงจะพอ (เหมือนกันทั้ง dryRun และกดจริง)
+  const info = waitInfo(k, advice.cost);
+  if (info) {
+    return { ok: false, reason: waitReason(info), data: { adviceId: id, waitingFor: info.waitingFor, etaHours: info.etaHours } };
+  }
   if (ctx.dryRun) {
     const check = canExecute(kId, advice.command, advice.params);
     return check.ok ? { ok: true, data: { adviceId: id, accepted: true, command: advice.command } } : { ok: false, reason: check.reason || 'ทำตามคำแนะนำนี้ไม่ได้แล้ว' };
@@ -802,8 +953,8 @@ export const aiSystem = {
       const mode = aiModeOf(k);
       if (mode !== 'advisor') {
         if (ai.memory.advice.length) ai.memory.advice = []; // เลิกใช้ที่ปรึกษา → คำแนะนำค้างไม่มีความหมายแล้ว
-      } else if (ai.memory.advice.some((a) => !(a.expiresAt > ctx.minutes))) {
-        ai.memory.advice = ai.memory.advice.filter((a) => a.expiresAt > ctx.minutes);
+      } else if (ai.memory.advice.length) {
+        reviewAdvice(ctx, kId, k);
       }
       if (mode !== 'auto') {
         // ผู้เล่นคุมเมือง: off = ไม่ทำอะไร | advisor = คิดตามรอบเพื่อทำงานจุกจิกและเสนอเรื่องใหญ่ (ไม่ตอบแชทแทนผู้เล่น)
@@ -872,13 +1023,18 @@ export const aiCommands = {
   respondAdvice: respondAdviceCommand,
 };
 
-/** คำแนะนำที่ค้างของเมือง (อ่านอย่างเดียว ให้ UI) — เรียงตามที่ที่ปรึกษาเสนอ */
+/**
+ * คำแนะนำที่ค้างของเมือง (อ่านอย่างเดียว ให้ UI) — เรียงตามที่ที่ปรึกษาเสนอ
+ * มี waitingFor { wood: 12 } + etaHours (null = ของชนิดนั้นไม่เพิ่มขึ้น) เมื่อยังจ่ายไม่ไหว → ปิดปุ่มรับ (เหตุผล: canExecute respondAdvice)
+ */
 export function adviceList(state, kingdomId) {
   const k = state?.kingdoms?.[kingdomId];
   const list = k?.ai?.memory?.advice;
   if (!Array.isArray(list) || aiModeOf(k) !== 'advisor') return [];
   const now = state.minutes;
-  return list.filter((a) => isAdvice(a) && a.expiresAt > now).map((a) => ({ ...a, params: structuredClone(a.params), cost: { ...(a.cost || {}) } }));
+  return list.filter((a) => isAdvice(a) && a.expiresAt > now).map((a) => ({
+    ...a, params: structuredClone(a.params), cost: { ...(a.cost || {}) }, ...(a.waitingFor ? { waitingFor: { ...a.waitingFor } } : {}),
+  }));
 }
 
 /** ปุ่ม ⚡ คิดทันที (ไม่มี cooldown ใช้ในเทสต์/ดีบัก): เมืองที่ระบุ หรือทุกเมืองที่เปิด AI */
