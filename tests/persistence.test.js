@@ -5,8 +5,8 @@ import { clearListeners, on } from '@/game/core/events';
 import { MAP_SIZE } from '@/game/core/map';
 import { pushAiLog, pushChat, pushEventLog } from '@/game/core/logs';
 import { Simulation } from '@/game/sim/Simulation';
-import { SAVE_VERSION } from '@/game/core/defaults';
-import { LEGACY_HOUSE_LEVEL, migrateV5toV6 } from '@/game/persistence/migrate';
+import { createKingdomObject, SAVE_VERSION } from '@/game/core/defaults';
+import { LEGACY_HOUSE_LEVEL, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import {
   cleanupLegacyStorage, loadGameFromText, MAX_SAVE_BYTES, parseSaveText, saveFileName, serializeGame,
@@ -177,7 +177,7 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     expect(res.ok).toBe(true);
     const { K1, K2 } = gameState.kingdoms;
     expect(K1.name).toBe('minimal');
-    expect(K1.resources).toEqual({ food: 40, wood: 45, stone: 25, gold: 15, herbs: 5 });
+    expect(K1.resources).toEqual(createKingdomObject('K1').resources); // ค่าตั้งต้นจาก core/defaults (ผู้ช้วย5 ปรับตัวเลขได้)
     expect(K1.rates.food).toBe(0);
     expect(K1.ai).toMatchObject({ enabled: true, manualPolicy: false });
     expect(K2.name).toBe('Solis');
@@ -209,6 +209,16 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
       ai: { enabled: 'yes', nextThinkAt: 'soon', memory: [1], custom: 7 },
     });
     gs.kingdoms.K2.tax = 99;
+    // ฟิลด์ v7 (§19) ที่ผิด
+    const goodAdvice = { id: 'adv_1', key: 'build:farm', command: 'build', params: { buildingType: 'farm' }, title: 'สร้างแปลงเกษตร‮', reason: 'อาหารเหลือน้อย', cost: { wood: 20, gold: -5, mana: 3 }, createdAt: 400, expiresAt: 1840, extra: 'x' };
+    gs.kingdoms.K2.ai = {
+      mode: 'god', enabled: false, manual: { tax: 'yes', ration: true }, playerMode: 'auto', nextThinkAt: 5,
+      memory: { recent: [1], advice: [goodAdvice, { id: 'adv_2', command: 'rm -rf', title: 'x', expiresAt: 1 }, { ...goodAdvice }, 'bad', { ...goodAdvice, id: 'adv_3' }, { ...goodAdvice, id: 'adv_4' }, { ...goodAdvice, id: 'adv_5' }] },
+    };
+    gs.kingdoms.K2.quest = { active: 'nope', done: ['first_house', 'zzz', 'first_house'], base: { houses: -3, tiles: 'x' }, streak: { economy: 2.6, 'BAD KEY': 1 }, progress: { cur: 'x', max: 1 } };
+    gs.kingdoms.K3.quest = 'broken';
+    gs.playerKingdom = 'K9';
+    gs.victory = { kingdomId: 'K9', kind: 'economy', day: 3 };
     Object.assign(gs.kingdoms.K3, { rationKey: 'generous', ration: 'ฟุ่มเฟือย, คนละ 2 อาหาร' }); // ป้ายเก่า → ป้ายใหม่
     gs.relations = { 'K2-K1': 500, 'K1-K3': 'x', 'K1-K9': 3 };
     gs.activeKingdom = 'K4';
@@ -230,7 +240,8 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     w.grid[7][7].owner = 'K5';
     w.grid[8][8].building = { type: 'house', kingdom: 'K2', door: { gx: -1, gy: 3 } };
     w.agents.push(
-      { id: 'agent_11', name: 'ซ้ำ', kingdom: 'K1', gx: 1, gy: 1 },
+      { id: 'agent_11', name: 'ซ้ำ', kingdom: 'K1', gx: 1, gy: 1, activity: '<script>' },
+      { id: 'agent_12', name: 'คนตัดไม้', kingdom: 'K1', gx: 1, gy: 2, activity: 'gather:oak', danger: { gx: 3, gy: 3, until: 900 } },
       { id: '<b>bad</b>', name: 'x', kingdom: 'K1', gx: 999, gy: -5, dir: 'UP', skinTone: 'red;x', profession: 'wizard', rank: 9 },
       { id: 'agent_900', name: 'ไม่มีเมือง', kingdom: 'K9', gx: 1, gy: 1 },
       { id: 'agent_901', name: 'ไม่มีตำแหน่ง', kingdom: 'K1' },
@@ -246,7 +257,20 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     expect(k1).toMatchObject({ tax: 13, happiness: 100, unrest: 0, rationKey: 'frugal' });
     expect(k1.resources).toEqual({ food: 0, wood: 45, stone: 1e9, gold: 7, herbs: 5 });
     expect(k1.techs).toEqual(['agriculture']);
-    expect(k1.ai).toEqual({ enabled: true, manualPolicy: false, nextThinkAt: 0, memory: {}, custom: 7 });
+    // ไม่มี mode + enabled ไม่ใช่ boolean → ค่าตั้งต้น (auto) | ฟิลด์ภายในอื่นของ AI ส่งต่อ
+    expect(k1.ai).toEqual({ mode: 'auto', enabled: true, manualPolicy: false, manual: { tax: false, ration: false, labor: false, hunt: false }, nextThinkAt: 0, memory: {}, custom: 7 });
+    const ai2 = gameState.kingdoms.K2.ai;
+    // mode ผิด → ดูจาก enabled (false = off) | manual ที่ไม่ใช่ boolean → false | playerMode 'auto' ไม่ใช่โหมดของผู้เล่น → ตัด
+    expect(ai2).toMatchObject({ mode: 'off', enabled: false, manual: { tax: false, ration: true, labor: false, hunt: false }, nextThinkAt: 5 });
+    expect(ai2).not.toHaveProperty('playerMode');
+    expect(ai2.memory.recent).toEqual([1]);
+    expect(ai2.memory.advice.map((a) => a.id)).toEqual(['adv_1', 'adv_3', 'adv_4']); // ผิดรูปแบบ/id ซ้ำตัดทิ้ง เก็บไม่เกิน 3
+    expect(ai2.memory.advice[0]).toEqual({ id: 'adv_1', key: 'build:farm', command: 'build', params: { buildingType: 'farm' }, title: 'สร้างแปลงเกษตร', reason: 'อาหารเหลือน้อย', cost: { wood: 20 }, createdAt: 400, expiresAt: 1840 });
+    expect(gameState.kingdoms.K2.quest).toEqual({ active: 'food_source', done: ['first_house'], base: { houses: 0, tiles: 0 }, streak: { economy: 3 } });
+    expect(gameState.kingdoms.K3.quest).toBeNull();
+    expect(gameState.kingdoms.K1).not.toHaveProperty('quest');
+    expect(gameState.playerKingdom).toBe('K1');
+    expect(gameState.victory).toBeNull();
     expect(gameState.kingdoms.K2.tax).toBe(30);
     expect(gameState.kingdoms.K3).toMatchObject({ rationKey: 'generous', ration: 'อิ่มหนำ (คนละ 2 หน่วย/วัน)' });
     expect(gameState.relations).toEqual({ 'K1-K2': 100, 'K1-K3': 0, 'K2-K3': 0 });
@@ -278,6 +302,9 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     const weird = agents.find((a) => a.name === 'x');
     expect(weird).toMatchObject({ gx: 23, gy: 0, dir: 'SE', skinTone: '#ffedd5', profession: 'villager', rank: 3 });
     expect(weird.id).toMatch(/^agent_\d+$/);
+    expect(weird).not.toHaveProperty('activity'); // ไม่มีในไฟล์ → ไม่ใส่ (ระบบตั้งให้)
+    expect(agents.find((a) => a.name === 'ซ้ำ').activity).toBe('idle'); // รหัสผิดรูปแบบ → idle
+    expect(agents.find((a) => a.name === 'คนตัดไม้')).toMatchObject({ activity: 'gather:oak', danger: { gx: 3, gy: 3, until: 900 } }); // danger ส่งต่อ (ฟิลด์ภายในของผู้ช่วย3)
     for (const id of ids) {
       const n = Number(/_(\d+)$/.exec(id)?.[1] ?? 0);
       expect(gameState.nextId).toBeGreaterThan(n);
@@ -508,6 +535,31 @@ describe('ใช้กับ simulation จริงที่ลงทะเบ�
     expect(JSON.parse(finalB)).toEqual(JSON.parse(finalA));
     expect(parseSaveText(finalB).ok).toBe(true);
   });
+
+  it('มีเมืองผู้เล่น (ภารกิจทำงาน): เซฟกลางทาง → โหลด → เดินต่อ ได้ state เท่ากับเดินรวดเดียว', async () => {
+    const { registerAllSystems } = await import('@/game/sim/systems/index.js');
+    const { simulation } = await import('@/game/sim/Simulation');
+    const gen = await import('@/game/sim/world/generate.js');
+    registerAllSystems();
+    const world = emptyWorld();
+    simulation.attachWorld(world);
+    setGameState(baseState(40));
+    gen.generateWorld(world, { seed: gameState.seed, mapSize: 40, kingdomIds: Object.keys(gameState.kingdoms), difficulty: 'normal' });
+    Object.assign(gameState.kingdoms.K1.ai, { mode: 'off', enabled: false }); // ผู้เล่นคุม K1 (AI ไม่ช่วย)
+    simulation.reset();
+    expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'first_house', done: [] });
+    expect(gameState.kingdoms.K2).not.toHaveProperty('quest'); // เมือง AI ไม่มีภารกิจ
+    simulation.runMinutes(600);
+
+    const mid = serializeGame();
+    simulation.runMinutes(1440);
+    const finalA = serializeGame();
+    expect(finalA).not.toMatch(/NaN|Infinity/);
+
+    expect(loadGameFromText(mid).ok).toBe(true);
+    simulation.runMinutes(1440);
+    expect(JSON.parse(serializeGame())).toEqual(JSON.parse(finalA));
+  });
 });
 
 describe('บ้านอัปเกรด (ENGINE.md §18): v5 → v6 และ Building.level', () => {
@@ -568,7 +620,7 @@ describe('บ้านอัปเกรด (ENGINE.md §18): v5 → v6 แล�
     expect(loadedWorld.grid[7][7].building).toMatchObject({ type: 'house', level: 4 });
   });
 
-  it('เซฟ v6 ที่มีบ้านระดับ 3 → โหลดกลับได้ระดับเดิม ไม่แปลงซ้ำ และไม่มีข้อความแปลงบ้าน', () => {
+  it('เซฟเวอร์ชันปัจจุบันที่มีบ้านระดับ 3 → โหลดกลับได้ระดับเดิม ไม่แปลงซ้ำ และไม่มีข้อความแปลงบ้าน', () => {
     const w = makeWorld();
     w.grid[5][5].building = { id: 'bld_60', type: 'house', level: 3, kingdom: 'K1', door: { gx: 5, gy: 6 }, gx: 5, gy: 5 };
     gameState.nextId = 100; // สูงกว่า id ทุกตัวอยู่แล้ว ตัวกันชน id จึงไม่ต้องขยับ
@@ -578,5 +630,96 @@ describe('บ้านอัปเกรด (ENGINE.md §18): v5 → v6 แล�
     expect(res.message).not.toContain('บ้านเดิม');
     expect(loadedWorld.grid[5][5].building).toMatchObject({ id: 'bld_60', type: 'house', level: 3 });
     expect(JSON.parse(serializeGame({ world: loadedWorld }))).toEqual(JSON.parse(text));
+  });
+});
+
+describe('เซฟ v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือง + ภารกิจ', () => {
+  /** ไฟล์ v6 แบบที่เกมรุ่นก่อนเขียน: ai = { enabled, manualPolicy, ... } ไม่มี mode/manual/quest/playerKingdom/victory */
+  function v6File({ offIds = [], manualIds = [] } = {}) {
+    setGameState(baseState());
+    const file = JSON.parse(serializeGame({ world: makeWorld() }));
+    file.version = 6;
+    file.gameState.version = 6;
+    delete file.gameState.playerKingdom;
+    delete file.gameState.victory;
+    for (const [id, k] of Object.entries(file.gameState.kingdoms)) {
+      k.ai = { enabled: !offIds.includes(id), manualPolicy: manualIds.includes(id), nextThinkAt: 120, memory: { recent: ['x'] } };
+      delete k.quest;
+    }
+    return file;
+  }
+
+  it('migrateV6toV7: enabled → mode, manualPolicy → manual ภาษี+ปันส่วน, quest/victory = null, เมืองผู้เล่น = เมืองแรกที่ปิด AI | ไม่แก้ object เดิม', () => {
+    const v6 = v6File({ offIds: ['K3', 'K2'], manualIds: ['K2'] });
+    const before = JSON.stringify(v6);
+    const { raw, playerKingdom } = migrateV6toV7(v6);
+    expect(JSON.stringify(v6)).toBe(before);
+    expect(raw.version).toBe(7);
+    expect(playerKingdom).toBe('K2');
+    expect(raw.gameState).toMatchObject({ playerKingdom: 'K2', victory: null });
+    const { K1, K2, K3 } = raw.gameState.kingdoms;
+    expect(K1.ai).toEqual({ enabled: true, manualPolicy: false, nextThinkAt: 120, memory: { recent: ['x'] }, mode: 'auto', manual: { tax: false, ration: false, labor: false, hunt: false } });
+    expect(K2.ai).toMatchObject({ mode: 'off', enabled: false, manual: { tax: true, ration: true, labor: false, hunt: false } });
+    expect(K3.ai.mode).toBe('off');
+    for (const k of [K1, K2, K3]) expect(k.quest).toBeNull();
+    // ไม่มีเมืองไหนปิด AI (ผู้เล่นดูอย่างเดียว) → K1
+    expect(migrateV6toV7(v6File()).playerKingdom).toBe('K1');
+  });
+
+  it('โหลดเซฟ v6 (และ snapshot ออนไลน์ v6) ได้ v7 ครบ พร้อมบอกเมืองของผู้เล่นในข้อความ', () => {
+    const res = loadGameFromText(JSON.stringify(v6File({ offIds: ['K2'] })), { sim: simWith(emptyWorld()) });
+    expect(res).toMatchObject({ ok: true, fromVersion: 6 });
+    expect(res.message).toContain('เมืองของคุณคือ Solis');
+    expect(gameState.version).toBe(SAVE_VERSION);
+    expect(gameState.playerKingdom).toBe('K2');
+    expect(gameState.victory).toBeNull();
+    expect(gameState.kingdoms.K2.ai).toMatchObject({ mode: 'off', enabled: false });
+    expect(gameState.kingdoms.K1.ai).toMatchObject({ mode: 'auto', enabled: true, nextThinkAt: 120, memory: { recent: ['x'] } });
+    expect(gameState.kingdoms.K1.quest).toBeNull(); // ระบบภารกิจเริ่มให้เมืองผู้เล่นเองใน onReset
+  });
+
+  it('ไฟล์ v5 และ v4 แปลงต่อจนถึง v7 ได้', () => {
+    setGameState(baseState());
+    const v5 = JSON.parse(serializeGame({ world: makeWorld() }));
+    v5.version = 5;
+    v5.gameState.version = 5;
+    delete v5.gameState.playerKingdom;
+    for (const k of Object.values(v5.gameState.kingdoms)) k.ai = { enabled: true, manualPolicy: true, nextThinkAt: 0, memory: {} };
+    const res = loadGameFromText(JSON.stringify(v5), { sim: simWith(emptyWorld()) });
+    expect(res).toMatchObject({ ok: true, fromVersion: 5 });
+    expect(gameState.playerKingdom).toBe('K1');
+    expect(gameState.kingdoms.K1.ai).toMatchObject({ mode: 'auto', manual: { tax: true, ration: true, labor: false, hunt: false } });
+  });
+
+  it('เซฟ → โหลด → เซฟ: ภารกิจ คำแนะนำ โหมด AI กิจกรรมชาวเมือง และ victory อยู่ครบเหมือนเดิม', () => {
+    const w = makeWorld();
+    w.agents[0].activity = 'work:farm';
+    w.agents[1].activity = 'sleep';
+    gameState.playerKingdom = 'K2';
+    gameState.victory = null;
+    const K2 = gameState.kingdoms.K2;
+    Object.assign(K2.ai, { mode: 'advisor', enabled: false, playerMode: 'advisor', manual: { tax: true, ration: false, labor: true, hunt: false } });
+    K2.ai.memory = { advice: [{ id: 'adv_9', key: 'research:agriculture', command: 'research', params: { techId: 'agriculture' }, title: 'วิจัยเกษตรกรรมขั้นสูง', reason: 'อาหารต่อวันติดลบ', cost: { gold: 30, wood: 20 }, createdAt: 500, expiresAt: 2000 }] };
+    K2.quest = { active: 'well_fed', done: ['first_house', 'food_source'], base: { houses: 3, tiles: 140 }, streak: { economy: 2 }, progress: { cur: 41, max: 80 } };
+    const text = serializeGame({ world: w });
+    const res = loadGameFromText(text, { sim: simWith(emptyWorld()) });
+    expect(res).toMatchObject({ ok: true, fromVersion: SAVE_VERSION });
+    expect(gameState.kingdoms.K2.quest).toEqual(K2.quest);
+    expect(gameState.kingdoms.K2.ai.memory.advice).toEqual(K2.ai.memory.advice);
+    expect(loadedWorld.agents[0].activity).toBe('work:farm');
+    expect(JSON.parse(serializeGame({ world: loadedWorld }))).toEqual(JSON.parse(text));
+  });
+
+  it('ภารกิจ: id ที่ไม่รู้จัก (เลิกใช้แล้ว) ถูกตัด, active ที่ทำไปแล้ว → ข้อถัดไป, ทำครบ → null', () => {
+    const file = validFile();
+    const ks = file.gameState.kingdoms;
+    ks.K1.quest = { active: 'first_house', done: ['first_house', 'old_quest'], base: { houses: 2, tiles: 9 }, streak: {} };
+    ks.K2.quest = { active: 'old_quest', done: ['food_source'], base: {}, streak: {} };
+    const all = ['first_house', 'food_source', 'well_fed', 'growing_town', 'first_research', 'first_professional', 'stone_house', 'market', 'neighbor', 'expand_land', 'hunter', 'first_winter'];
+    ks.K3.quest = { active: null, done: all, base: { houses: 1, tiles: 1 }, streak: {} };
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'food_source', done: ['first_house'] });
+    expect(gameState.kingdoms.K2.quest).toMatchObject({ active: 'first_house', done: ['food_source'], base: { houses: 0, tiles: 0 } });
+    expect(gameState.kingdoms.K3.quest).toMatchObject({ active: null, done: all });
   });
 });

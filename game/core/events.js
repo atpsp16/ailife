@@ -10,6 +10,7 @@ export const EVENTS = Object.freeze({
   WORLD_RESET: 'world:reset', // {} สร้างโลกใหม่/โหลดเซฟเสร็จ
   KINGDOM_LOG: 'kingdom:log', // { entry } บันทึกที่เข้าเฉพาะบันทึกของอาณาจักรนั้น (ไม่อยู่ในบันทึกรวมทั้งโลก)
   WORLD_TICK: 'world:tick',   // { minutes } (ออนไลน์เท่านั้น) client รับ tick จาก server แล้วใส่ลง gameState/world เสร็จ
+  QUEST: 'quest',             // { kingdomId, questId, kind: 'start'|'done' } ภารกิจของเมืองผู้เล่นเริ่ม/สำเร็จ (§19, game/sim/systems/quests.js)
 });
 
 const listeners = new Map();

@@ -7,9 +7,11 @@
 // คำสั่งเกมทุกตัวไปทาง runCommand → dispatchCommand (ใช้ได้ทั้งโหมดคนเดียวและออนไลน์) ห้ามเรียก executeCommand ตรงๆ
 import * as modals from '@/game/ui/modals';
 import * as commands from '@/game/ui/commands';
-import { selectKingdomTab, showAiExplanation, togglePanelCollapse } from '@/game/ui/hud';
+import { returnToMyKingdom, selectKingdomTab, showAiExplanation, togglePanelCollapse } from '@/game/ui/hud';
 import { openClaimModal, resetManualPolicy } from '@/game/ui/settings';
 import { sendPlayerChat } from '@/game/ui/chat';
+import { closeDrawers, menuOpen, openCategory, openPanel, toggleRightColumn } from '@/game/ui/drawer';
+import { closeInspect, toggleFollow } from '@/game/ui/inspect';
 import { claimKingdom } from '@/game/client/session';
 
 // หน้าต่างและตัวส่งคำสั่งของผู้ช่วย3 เรียกผ่าน namespace (ถ้าฟังก์ชันยังไม่มีจะเตือนแทนที่จะทำให้ทั้งโมดูลโหลดไม่ขึ้น)
@@ -23,16 +25,27 @@ const fromModule = (mod, name) => (...args) => {
 };
 
 export const actionRegistry = {
-  // หน้าต่าง (game/ui/modals.js)
-  openModal: fromModule(modals, 'openModal'),
+  // หน้าต่าง (game/ui/modals.js) — openModal ผ่าน drawer.js: ถ้าลิ้นชักของแถบหมวดเปิดอยู่ จะแสดงในลิ้นชักต่อ
+  openModal: openPanel,
   closeModal: fromModule(modals, 'closeModal'),
+  // แถบหมวดล่าง + ลิ้นชัก (UI แบบ A)
+  openCategory,
+  closeDrawers,
+  menuOpen,
+  toggleRightColumn,
+  // การ์ดข้อมูลสิ่งที่คลิก (game/ui/inspect.js)
+  closeInspect,
+  toggleFollow,
   // คำสั่งเกม (game/ui/commands.js → dispatchCommand)
   runCommand: fromModule(commands, 'runCommand'),
   runCommandWithValue: fromModule(commands, 'runCommandWithValue'),
   sendChatTopic: fromModule(commands, 'sendChatTopic'),
+  // ปุ่ม "📍 เลือกที่วาง" ในหน้าต่างอาคาร: ปิดหน้าต่างแล้วเข้าโหมดวางอาคาร (startPlacement ของผู้ช่วย4)
+  pickBuildSite: fromModule(commands, 'pickBuildSite'),
   // HUD
   togglePanelCollapse,
   selectKingdomTab,
+  returnToMyKingdom,
   explainAi: showAiExplanation,
   // แชทผู้เล่น (คำสั่ง say)
   sendPlayerChat,

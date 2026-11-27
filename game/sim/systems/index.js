@@ -15,6 +15,7 @@ import { diplomacySystem, diplomacyCommands } from '@/game/sim/systems/diplomacy
 import { worldEventsSystem, worldEventsCommands } from '@/game/sim/systems/worldEvents';
 import { aiSystem, aiCommands } from '@/game/ai/aiSystem';
 import { historySystem, historyCommands } from '@/game/sim/systems/history';
+import { questsSystem, questsCommands } from '@/game/sim/systems/quests';
 import { kingdomCommands } from '@/game/commands/kingdom';
 
 const MODULES = [
@@ -30,6 +31,7 @@ const MODULES = [
   [diplomacySystem, diplomacyCommands],       // onDay: ความสัมพันธ์ค่อยๆ กลับหาค่ากลาง
   [worldEventsSystem, worldEventsCommands],
   [aiSystem, aiCommands],                     // onHour: แต่ละเมืองคิดเมื่อถึงเวลา
+  [questsSystem, questsCommands],             // onTick ทุก 10 นาที: ภารกิจของเมืองผู้เล่น (§19, ผู้ช่วย2)
   [historySystem, historyCommands],           // onDay: เก็บสถิติท้ายสุด
 ];
 

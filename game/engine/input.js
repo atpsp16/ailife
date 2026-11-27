@@ -1,6 +1,14 @@
 // เมาส์/นิ้ว: ลาก = เลื่อนกล้อง, ล้อ/pinch = ซูม, คลิก = ดูข้อมูลสิ่งที่อยู่ใต้เมาส์, มินิแมพ = ย้ายกล้อง
 // ใช้ขนาด CSS (window.innerWidth/innerHeight) เป็นพิกัดจอ ให้ตรงกับตัววาดและ hitTest
+// โหมดวางอาคาร (docs/ENGINE.md §19, ผู้ช่วย4): startPlacement(type, { onPick, onCancel }) — ดูท้ายไฟล์
+// คลิกสิ่งของ: onInspect(handler) ให้ UI (การ์ดชาวเมืองของผู้ช่วย1) รับไปแสดงเองแทน toast
 import { buildingLabel } from '@/game/config/buildings';
+import { myKingdomId } from '@/game/client/dispatch';
+import { canExecute } from '@/game/commands';
+import { clearPlacement, placement, setPlacement } from '@/game/render/placement';
+import * as construction from '@/game/sim/systems/construction';
+import * as placementWorld from '@/game/sim/world/placement';
+import { simulation } from '@/game/sim/Simulation';
 import { getAgentRankTitle } from '@/game/config/professions';
 import { TILE_H } from '@/game/config/constants';
 import { MAP_SIZE } from '@/game/core/map';
@@ -40,12 +48,25 @@ export function initCameraControls(signal) {
       lastMouse = { x: e.clientX, y: e.clientY };
     }
     isoWorld.hoveredTile = isoWorld.screenToGrid(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
+    if (placement.active && e.target === canvas) placementHover(isoWorld.hoveredTile.gx, isoWorld.hoveredTile.gy);
   }, { signal });
 
   window.addEventListener('mouseup', (e) => {
-    if (isDragging && dragDistance < 5 && e.target === canvas) inspectAt(e.clientX, e.clientY);
+    const click = isDragging && dragDistance < 5 && e.target === canvas;
     isDragging = false;
+    if (!click) return;
+    if (placement.active) {
+      if (e.button === 2) cancelPlacement();
+      else placementClick(e.clientX, e.clientY, false);
+      return;
+    }
+    if (e.button === 0) inspectAt(e.clientX, e.clientY);
   }, { signal });
+
+  // โหมดวางอาคาร: คลิกขวา / Esc = ยกเลิก
+  canvas.addEventListener('contextmenu', (e) => { if (placement.active) e.preventDefault(); }, { signal });
+  window.addEventListener('keydown', (e) => { if (placement.active && e.key === 'Escape') cancelPlacement(); }, { signal });
+  signal?.addEventListener?.('abort', () => { if (placement.active) cancelPlacement(); });
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -88,8 +109,12 @@ export function initCameraControls(signal) {
   }, { passive: true, signal });
 
   canvas.addEventListener('touchend', (e) => {
-    // แตะเบาๆ (ไม่ได้ลาก) = ดูข้อมูล เหมือนคลิก
-    if (isDragging && dragDistance < 8 && e.changedTouches.length === 1) inspectAt(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    // แตะเบาๆ (ไม่ได้ลาก) = ดูข้อมูล เหมือนคลิก | โหมดวางอาคาร = เลือกช่อง แล้วกดยืนยันที่แถบด้านล่าง
+    if (isDragging && dragDistance < 8 && e.changedTouches.length === 1) {
+      const t = e.changedTouches[0];
+      if (placement.active) placementClick(t.clientX, t.clientY, true);
+      else inspectAt(t.clientX, t.clientY);
+    }
     isDragging = false;
     lastTouchDist = null;
   }, { signal });
@@ -112,9 +137,26 @@ export function initCameraControls(signal) {
   window.addEventListener('mouseup', () => { minimapDragging = false; }, { signal });
 }
 
+// ผู้รับการคลิกสิ่งของ (เช่น การ์ดชาวเมือง): handler({ kind, ref, id, gx, gy }) คืน true = แสดงเองแล้ว ไม่ต้อง toast
+const inspectHandlers = new Set();
+/** UI สมัครรับการคลิก: onInspect(fn) → ฟังก์ชันยกเลิก | kind = 'agent' | 'monster' | 'building' | 'object' */
+export function onInspect(handler) {
+  inspectHandlers.add(handler);
+  return () => inspectHandlers.delete(handler);
+}
+
+function notifyInspect(hit) {
+  let handled = false;
+  for (const h of [...inspectHandlers]) {
+    try { if (h({ kind: hit.kind, ref: hit.ref, id: hit.ref?.id ?? null, gx: hit.gx, gy: hit.gy }) === true) handled = true; } catch (err) { console.error('inspect handler error', err); }
+  }
+  return handled;
+}
+
 /** ดูข้อมูลสิ่งที่อยู่ใต้จุดบนจอ: ใช้กรอบรูปที่วาดจริง (หัว/หลังคา/พุ่มไม้) ก่อน ไม่โดนอะไรค่อยดูช่องพื้น */
 export function inspectAt(sx, sy) {
   const hit = hitTest(isoWorld, sx, sy, window.innerWidth, window.innerHeight);
+  if (hit && notifyInspect(hit)) return;
   if (hit) {
     if (hit.kind === 'agent') return showToast(describeAgent(hit.ref));
     if (hit.kind === 'monster') return showToast(describeMonster(hit.ref));
@@ -155,4 +197,213 @@ function describeObject(o, gx, gy) {
   const name = OBJECT_NAMES[o.type] || o.type;
   const amount = Number.isFinite(o.amount) && Number.isFinite(o.maxAmount) && o.type !== 'fish_spot' ? ` เหลือ ${Math.round(o.amount)}/${o.maxAmount}` : '';
   return `${name} (${gx}, ${gy})${amount}`;
+}
+
+// ============================================================================
+// โหมดวางอาคาร (docs/ENGINE.md §19)
+// startPlacement('shop', { onPick: ({ gx, gy, buildingType }) => dispatch build, onCancel })
+// - ช่องเขียว = วางได้ (listBuildSites ของผู้ช่วย3 ถ้ามี ไม่งั้นตรวจ canExecute('build', {gx, gy}) ทีละช่องในเขตเมือง)
+// - เมาส์: ชี้ = เงาอาคาร + เหตุผลที่แถบล่าง, คลิกช่องเขียว = วาง, คลิกขวา/Esc/ปุ่มยกเลิก = ยกเลิก, ลาก = เลื่อนกล้องตามปกติ
+// - มือถือ: แตะช่อง = เลือก (เงาอาคาร) แล้วกด "วางที่นี่" ที่แถบล่างเพื่อยืนยัน
+// ============================================================================
+const LIST_SITES = ['list', 'BuildSites'].join('');
+let placeCb = null;
+let reasonCache = new Map();
+let bar = null;
+let refreshTimer = null;
+// ช่องที่วางได้เปลี่ยนเมื่อตัดต้นไม้/งอกใหม่/ได้ที่ดิน → คิดใหม่ทุก 1 วินาทีจริงระหว่างอยู่ในโหมด (ไม่ใช่ทุกเฟรม)
+const SITES_REFRESH_MS = 1000;
+
+function computeZone(kId, sites) {
+  const N = isoWorld.grid.length;
+  const zone = new Set();
+  for (let gx = 0; gx < N; gx++) {
+    for (let gy = 0; gy < N; gy++) {
+      const t = isoWorld.grid[gx][gy];
+      if (t.owner === kId && t.terrain !== 'water' && !t.building && !sites.has(gx * N + gy)) zone.add(gx * N + gy);
+    }
+  }
+  return zone;
+}
+
+function refreshSites() {
+  if (!placement.active) return;
+  reasonCache = new Map();
+  const sites = buildSitesFor(placement.kingdom, placement.type);
+  const patch = { sites, zone: computeZone(placement.kingdom, sites) };
+  // เหตุผลของช่องที่ชี้/เลือกไว้อาจเปลี่ยน (เช่น ได้ทรัพยากรพอแล้ว)
+  const N = placement.N;
+  for (const k of ['hover', 'picked']) {
+    const t = placement[k];
+    if (t) patch[k] = { gx: t.gx, gy: t.gy, ...tileReason(placement.kingdom, placement.type, t.gx, t.gy, sites.has(t.gx * N + t.gy)) };
+  }
+  setPlacement(patch);
+  const t = patch.picked || patch.hover;
+  if (t) updateBar(t.ok, t.reason, !!patch.picked);
+}
+
+function buildSitesFor(kId, type) {
+  const N = isoWorld.grid.length;
+  // ชื่อ export เป็นตัวแปร: ผู้ช่วย3 ยังทำอยู่ — bundler จะไม่ฟ้องว่าไม่มี export ตอน build ก่อนงานนั้นเสร็จ
+  const fn = [construction, placementWorld].map((m) => m[LIST_SITES]).find((f) => typeof f === 'function');
+  if (typeof fn === 'function') {
+    // ผู้ช่วย3: listBuildSites(state, kId, type, world?) (construction.js) — ส่งโลกที่วาดอยู่ (ออนไลน์ = สำเนาจาก server)
+    for (const arg of [gameState, simulation.context?.()]) {
+      try {
+        const r = fn(arg, kId, type, isoWorld);
+        if (Array.isArray(r)) return new Set(r.map((p) => p.gx * N + p.gy));
+      } catch { /* ลองรูปแบบอาร์กิวเมนต์ถัดไป */ }
+    }
+  }
+  // สำรอง: ช่องว่างในเขตเมือง ตรวจคำสั่งสร้างแบบไม่ทำจริงทีละช่อง
+  const out = new Set();
+  for (let gx = 0; gx < N; gx++) {
+    for (let gy = 0; gy < N; gy++) {
+      const t = isoWorld.grid[gx][gy];
+      if (t.owner !== kId || t.terrain !== 'grass' || t.building || t.object || t.reserved) continue;
+      if (siteCheck(kId, type, gx, gy).ok) out.add(gx * N + gy);
+    }
+  }
+  return out;
+}
+
+function siteCheck(kId, type, gx, gy) {
+  const key = gx * 100000 + gy;
+  let r = reasonCache.get(key);
+  if (!r) {
+    const res = canExecute(kId, 'build', { buildingType: type, gx, gy }) || {};
+    r = { ok: !!res.ok, reason: res.reason || '' };
+    reasonCache.set(key, r);
+  }
+  return r;
+}
+
+/** วางช่องนี้ได้ไหม + เหตุผลภาษาไทย — เหตุผลจากคำสั่งก่อน ไม่มีค่อยดูจากช่อง */
+function tileReason(kId, type, gx, gy, inSites) {
+  const t = isoWorld.grid[gx]?.[gy];
+  if (!t) return { ok: false, reason: 'นอกแผนที่' };
+  const r = siteCheck(kId, type, gx, gy);
+  if (inSites) return r.ok ? { ok: true, reason: '' } : r; // ที่วางได้ แต่อาจขาดทรัพยากร
+  if (!r.ok && r.reason) return r;
+  if (t.owner !== kId) return { ok: false, reason: 'อยู่นอกเขตอาณาจักรของคุณ' };
+  if (t.terrain === 'water') return { ok: false, reason: 'สร้างบนน้ำไม่ได้' };
+  if (t.terrain === 'mountain') return { ok: false, reason: 'สร้างบนภูเขาไม่ได้' };
+  if (t.building) return { ok: false, reason: 'มีอาคารอยู่แล้ว' };
+  if (t.reserved === 'plaza') return { ok: false, reason: 'ลานศาลากลาง ห้ามสร้าง' };
+  if (t.object) return { ok: false, reason: 'มีต้นไม้/หิน/พืชอยู่ ให้ชาวเมืองเก็บก่อน' };
+  return { ok: false, reason: 'ช่องนี้วางไม่ได้ (จะกีดขวางทางเดินหรือทางเข้าอาคาร)' };
+}
+
+/** เริ่มโหมดวางอาคาร | คืน false ถ้าเริ่มไม่ได้ (ไม่มีเมืองของผู้เล่น/ไม่มีโลก) */
+export function startPlacement(buildingType, { onPick, onCancel } = {}) {
+  const kId = myKingdomId();
+  if (!kId || !isoWorld.grid?.length) return false;
+  if (placement.active) cancelPlacement();
+  reasonCache = new Map();
+  const N = isoWorld.grid.length;
+  const sites = buildSitesFor(kId, buildingType);
+  const zone = computeZone(kId, sites);
+  placeCb = { onPick, onCancel, kId };
+  setPlacement({ active: true, type: buildingType, kingdom: kId, N, sites, zone, hover: null, picked: null });
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(refreshSites, SITES_REFRESH_MS);
+  showBar();
+  if (sites.size === 0) updateBar(null, 'ไม่มีช่องว่างที่วางได้ในเขตเมือง — ขยายเขตแดนหรือเก็บต้นไม้/หินก่อน');
+  return true;
+}
+
+export function cancelPlacement() {
+  if (!placement.active) return;
+  const cb = placeCb;
+  placeCb = null;
+  clearInterval(refreshTimer);
+  clearPlacement();
+  hideBar();
+  cb?.onCancel?.();
+}
+
+function placementHover(gx, gy) {
+  const N = placement.N;
+  if (gx < 0 || gy < 0 || gx >= N || gy >= N) {
+    if (placement.hover) setPlacement({ hover: null });
+    return;
+  }
+  if (placement.hover && placement.hover.gx === gx && placement.hover.gy === gy) return;
+  const r = tileReason(placement.kingdom, placement.type, gx, gy, placement.sites.has(gx * N + gy));
+  setPlacement({ hover: { gx, gy, ok: r.ok, reason: r.reason } });
+  if (!placement.picked) updateBar(r.ok, r.reason);
+}
+
+function placementClick(sx, sy, touch) {
+  const g = isoWorld.screenToGrid(sx, sy, window.innerWidth, window.innerHeight);
+  const N = placement.N;
+  if (g.gx < 0 || g.gy < 0 || g.gx >= N || g.gy >= N) return;
+  const r = tileReason(placement.kingdom, placement.type, g.gx, g.gy, placement.sites.has(g.gx * N + g.gy));
+  if (touch) {
+    // มือถือ: แตะ = เลือก รอยืนยัน
+    setPlacement({ picked: { gx: g.gx, gy: g.gy, ok: r.ok, reason: r.reason }, hover: null });
+    updateBar(r.ok, r.reason, true);
+    return;
+  }
+  if (!r.ok) {
+    showToast(`⚠️ ${r.reason}`, 'warn');
+    return;
+  }
+  confirmPick(g.gx, g.gy);
+}
+
+function confirmPick(gx, gy) {
+  const cb = placeCb;
+  const type = placement.type;
+  placeCb = null;
+  clearInterval(refreshTimer);
+  clearPlacement();
+  hideBar();
+  cb?.onPick?.({ gx, gy, buildingType: type });
+}
+
+// แถบล่างจอ: ชื่ออาคาร + สถานะช่อง + ปุ่ม (DOM ล้วน ไม่พึ่ง CSS ของหน้า)
+function showBar() {
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'placementBar';
+    bar.setAttribute('role', 'status');
+    Object.assign(bar.style, {
+      position: 'fixed', left: '50%', bottom: '16px', transform: 'translateX(-50%)', zIndex: '60',
+      display: 'flex', alignItems: 'center', gap: '10px', maxWidth: 'calc(100vw - 32px)', padding: '8px 10px 8px 14px',
+      borderRadius: '14px', background: 'rgba(15, 23, 42, 0.92)', color: '#f8fafc', font: "600 14px system-ui, 'Leelawadee UI', sans-serif",
+      boxShadow: '0 6px 24px rgba(0,0,0,0.35)', pointerEvents: 'auto',
+    });
+    const btn = 'border:0;border-radius:10px;padding:8px 12px;color:#fff;font:inherit;cursor:pointer;flex:none';
+    bar.innerHTML = '<span data-k="title" style="flex:none"></span>'
+      + '<span data-k="msg" style="font-weight:500;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0"></span>'
+      + `<button data-k="ok" type="button" style="display:none;background:#16a34a;${btn}">✓ วางที่นี่</button>`
+      + `<button data-k="cancel" type="button" style="background:#334155;${btn}">✕ ยกเลิก</button>`;
+    bar.querySelector('[data-k="cancel"]').addEventListener('click', () => cancelPlacement());
+    bar.querySelector('[data-k="ok"]').addEventListener('click', () => {
+      const p = placement.picked;
+      if (p?.ok) confirmPick(p.gx, p.gy);
+    });
+    // คลิกในแถบไม่ให้ไปถึง canvas
+    for (const ev of ['mousedown', 'mouseup', 'touchstart', 'touchend']) bar.addEventListener(ev, (e) => e.stopPropagation());
+    document.body.appendChild(bar);
+  }
+  bar.querySelector('[data-k="title"]').textContent = `🏗️ วาง${buildingLabel(placement.type)}`;
+  bar.style.display = 'flex';
+  updateBar(null, 'ชี้/แตะช่องสีเขียวเพื่อเลือกที่วาง • Esc หรือคลิกขวา = ยกเลิก');
+}
+
+function updateBar(ok, reason, picked = false) {
+  if (!bar) return;
+  const msg = bar.querySelector('[data-k="msg"]');
+  msg.textContent = ok === true ? (picked ? 'วางที่นี่ได้ — กดยืนยัน' : 'วางที่นี่ได้ — คลิกเพื่อสร้าง') : ok === false ? `✗ ${reason}` : reason;
+  msg.style.color = ok === true ? '#86efac' : ok === false ? '#fca5a5' : '#cbd5e1';
+  const okBtn = bar.querySelector('[data-k="ok"]');
+  okBtn.style.display = picked ? 'inline-block' : 'none';
+  okBtn.disabled = !ok;
+  okBtn.style.opacity = ok ? '1' : '0.45';
+}
+
+function hideBar() {
+  if (bar) bar.style.display = 'none';
 }

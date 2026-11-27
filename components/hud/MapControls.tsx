@@ -11,8 +11,8 @@ export default function MapControls() {
       <button className="zoom-btn" id="btnZoomOut" title="ย่อแผนที่ (-)" aria-label="ย่อแผนที่">
         <Icon name="minus" />
       </button>
-      <button className="zoom-btn" id="btnFocusCity" title="ย้ายกล้องไปอาณาจักรที่เลือก" aria-label="ย้ายกล้องไปอาณาจักรที่เลือก">
-        <Icon name="crosshair" />
+      <button className="zoom-btn" id="btnFocusCity" title="กลับเมืองของฉัน" aria-label="กลับไปเมืองของฉัน">
+        <Icon name="target" />
       </button>
       <button className="zoom-btn" id="btnFitMap" title="ย่อดูภาพรวมทั้งแผนที่" aria-label="ดูภาพรวมทั้งแผนที่">
         <Icon name="maximize" />

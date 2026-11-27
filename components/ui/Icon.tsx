@@ -239,6 +239,33 @@ const PATHS = {
       <path d="M12 9V3l4 1.5L12 6" />
     </>
   ),
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  build: (
+    <>
+      <path d="M3 21h18" />
+      <path d="M5 21V10l7-5 7 5v11" />
+      <path d="M10 21v-6h4v6" />
+    </>
+  ),
+  scroll: (
+    <>
+      <path d="M7 4h10v16l-5-3-5 3z" />
+      <path d="M10 9h4M10 12h4" />
+    </>
+  ),
+  handshake: (
+    <>
+      <path d="M3 12l4-4 4 3 3-3 7 6" />
+      <path d="M7 14l3 3 2-1 3 2 4-4" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

@@ -160,17 +160,17 @@ describe('ของขวัญ (QA giftOverCap)', () => {
     on('toast', (t) => toasts.push(t));
     K('K1').resources.food = 100;
     K('K2').resources.food = 0;
-    K('K2').ai.enabled = false;
+    K('K2').ai.mode = 'off';
     executeCommand('K1', 'gift', { to: 'K2', resource: 'food', amount: 10 }, { source: 'ai' });
     expect(toasts.find((t) => t.kingdomId === 'K2')?.message).toMatch(/ให้เมืองคุณ — ความสัมพันธ์ \+\d+/);
     toasts.length = 0;
-    K('K2').ai.enabled = true;
+    K('K2').ai.mode = 'auto';
     executeCommand('K1', 'gift', { to: 'K2', resource: 'food', amount: 10 }, { source: 'ai' });
     expect(toasts.some((t) => t.kingdomId === 'K2')).toBe(false);
   });
 
   it('สภาเมืองตัดสินแทนเมื่อผู้เล่นไม่ตอบในเวลา แล้วลงบันทึกของเมืองนั้น (เจ้าของออฟไลน์เห็นตอนกลับมา)', () => {
-    K('K2').ai.enabled = false;
+    K('K2').ai.mode = 'off';
     K('K1').resources.wood = 100;
     K('K2').resources.gold = 100;
     executeCommand('K1', 'trade', { to: 'K2', give: { resource: 'wood', amount: 5 }, get: { resource: 'gold', amount: 50 } }, { source: 'player' });
@@ -346,7 +346,7 @@ describe('คิวข้อเสนอถึงเมืองที่ผู�
   let toasts;
   beforeEach(() => {
     setup({ relation: 40 });
-    K('K2').ai.enabled = false; // ผู้เล่นคุม K2 อยู่
+    K('K2').ai.mode = 'off'; // ผู้เล่นคุม K2 อยู่
     toasts = [];
     on('toast', (t) => toasts.push(t));
   });
@@ -376,9 +376,31 @@ describe('คิวข้อเสนอถึงเมืองที่ผู�
     expect(toasts.some((t) => t.kingdomId === 'K2' && t.ownerOnly)).toBe(true);
   });
 
+  it('เมือง AI ยื่นข้อเสนอการค้าถึงผู้เล่นคนเดิมได้ ≤ 1 ครั้งต่อ aiTradeGapDays (§19) | ผู้เล่นยื่นเองไม่ติดเงื่อนไขนี้', () => {
+    K('K1').resources.wood = 100;
+    K('K2').resources.gold = 100;
+    expect(offerTrade().ok).toBe(true);
+    const again = offerTrade({ resource: 'wood', amount: 30 });
+    expect(again.ok).toBe(false);
+    expect(again.reason).toMatch(/เพิ่งยื่นข้อเสนอการค้าถึง .+ รออีก/);
+    expect(K('K2').diplo.inbox).toHaveLength(1);
+    expect(K('K2').diplo.inbox[0].terms.give.amount).toBe(20);
+    // ครบกำหนดแล้วยื่นใหม่ได้ (แทนที่ของเดิมถ้ายังค้าง) — เลื่อนนาฬิกาตรงๆ ไม่ให้ AI ของ K1 คิดเองระหว่างรอ
+    gameState.minutes += Math.round(D.offers.aiTradeGapDays * 1440) - 1;
+    expect(offerTrade().ok).toBe(false);
+    gameState.minutes += 1;
+    expect(offerTrade({ resource: 'wood', amount: 30 }).ok).toBe(true);
+    expect(K('K2').diplo.inbox).toHaveLength(1);
+    // เมืองผู้เล่นยื่นถึงเมืองผู้เล่น (ออนไลน์) ไม่ติดช่วงห่าง
+    K('K1').ai.mode = 'advisor';
+    expect(offerTrade({ resource: 'wood', amount: 25 }).ok).toBe(true);
+    expect(K('K2').diplo.inbox[0].terms.give.amount).toBe(25);
+  });
+
   it('ผู้เสนอ+ชนิดเดิมซ้ำ = แทนที่ของเก่า | คิวเต็มแล้วข้อเสนอใหม่ถูกปฏิเสธ', () => {
     K('K1').resources.wood = 100;
     K('K2').resources.gold = 100;
+    K('K1').ai.mode = 'advisor'; // ผู้เล่นยื่นเอง (เมือง AI ติดช่วงห่าง aiTradeGapDays — ดูเทสต์ก่อนหน้า)
     offerTrade();
     offerTrade({ resource: 'wood', amount: 30 });
     expect(K('K2').diplo.inbox).toHaveLength(1);
@@ -467,7 +489,7 @@ describe('คิวข้อเสนอถึงเมืองที่ผู�
     expect(gameState.kingdomLogs.K2[0].text).toMatch(/สภาเมือง \[.+\] ตัดสินแทน/);
     // ข้อเสนอใหม่ แล้ว AI รับช่วงเมือง K2 (เจ้าของออฟไลน์และเปิด AI ดูแล) → ตัดสินในชั่วโมงถัดไปเลย
     offerTrade({ resource: 'wood', amount: 20 }, { resource: 'gold', amount: 5 });
-    K('K2').ai.enabled = true;
+    K('K2').ai.mode = 'auto';
     diplomacySystem.onHour(ctx());
     expect(K('K2').diplo.inbox).toHaveLength(0);
     expect(gameState.eventLogs[0].text).toMatch(/AI ดูแลเมือง/);

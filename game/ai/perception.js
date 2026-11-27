@@ -8,6 +8,7 @@ import { buildingCounts, isBuildingActive, storageCap } from '@/game/sim/systems
 import { NEIGHBORS4, bedsOf, borderTiles, chebyshev, freeBuildSlots, frontierTiles, getTile, kingdomBuildings, territoryCount, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
 import { cooldownLeft, getRelation, pendingOffer } from '@/game/sim/systems/diplomacy';
 import { militaryStrength, warOutlook } from '@/game/sim/systems/territory';
+import { aiModeOf, isAutoAi } from '@/game/ai/mode';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
@@ -83,7 +84,7 @@ function neighborView(ctx, kId, otherId) {
     id: otherId,
     name: other.name,
     personality: other.personality,
-    aiEnabled: Boolean(other.ai?.enabled),
+    aiEnabled: isAutoAi(other), // AI เล่นเมืองนั้นเอง (false = ผู้เล่นคุม: ข้อเสนอเข้าคิวรอผู้เล่นตอบ)
     relation: getRelation(ctx.state, kId, otherId),
     touching: theirBorder.length > 0,
     sellableBorder: theirBorder.filter((t) => !t.building && !t.reserved).length,
@@ -99,6 +100,8 @@ function neighborView(ctx, kId, otherId) {
     // ข้อเสนอของเราที่ยังค้างในคิวของเมืองนั้น (ผู้เล่นยังไม่ตอบ) → ไม่ส่งซ้ำ
     pendingTrade: Boolean(pendingOffer(ctx.state, otherId, kId, 'trade')),
     pendingLand: Boolean(pendingOffer(ctx.state, otherId, kId, 'land')),
+    // เพิ่งยื่นข้อเสนอการค้าถึงเมืองผู้เล่นนั้น → รอให้ครบ offers.aiTradeGapDays ก่อน (นาทีที่เหลือ)
+    tradeOfferWait: cooldownLeft(ctx, kId, 'tradeOffer', otherId),
   };
 }
 
@@ -152,6 +155,7 @@ export function perceive(ctx, kId) {
     id: kId,
     name: k.name,
     personality: getPersonality(ctx, k),
+    mode: aiModeOf(k), // auto | advisor | off (§19)
     aiMemory: k.ai?.memory || {},
     pop,
     adults,

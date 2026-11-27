@@ -6,7 +6,9 @@ import { gameState } from '@/game/core/state';
 import { isOnline } from '@/game/client/dispatch';
 import { isWorldAdmin, setWorldSpeed, subscribeSession } from '@/game/client/session';
 import { loadGameFromText, MAX_SAVE_BYTES, saveFileName, serializeGame } from '@/game/persistence/save';
-import { syncSpeedButtons, updateUI, updateZoomBadge } from '@/game/ui/hud';
+import { returnToMyKingdom, syncSpeedButtons, updateUI, updateZoomBadge } from '@/game/ui/hud';
+import { initDrawers } from '@/game/ui/drawer';
+import { initInspectCard } from '@/game/ui/inspect';
 import {
   createNewWorld, onAiWhenOfflineChange, openNewWorldModal, openSettingsModal, renderNewWorldKingdomRows, renderSession, saveSettings,
 } from '@/game/ui/settings';
@@ -96,12 +98,11 @@ export function initEvents() {
     $('btnHideUi')?.focus();
   });
 
-  // แถบข้าง + กล้อง
-  bind('btnToggleLeftSidebar', () => toggleDrawer('left'));
-  bind('btnToggleRightSidebar', () => toggleDrawer('right'));
+  // กล้อง: ปุ่มเป้า = กลับเมืองของฉัน (ดูเมืองอื่นอยู่ก็กลับมาเป็นเมืองที่สั่งงานได้) + ย้ายกล้องไปศาลากลาง
   bind('btnZoomIn', () => isoWorld.zoomAt(1.2));
   bind('btnZoomOut', () => isoWorld.zoomAt(0.82));
   bind('btnFocusCity', () => {
+    returnToMyKingdom();
     isoWorld.focusKingdom(gameState.activeKingdom);
     updateZoomBadge();
   });
@@ -110,6 +111,8 @@ export function initEvents() {
   if (!subscribed) {
     subscribed = true;
     initModalKeyboard();
+    initDrawers();
+    initInspectCard();
     // โลกใหม่/โหลดเซฟ/รับ snapshot ออนไลน์: ปุ่มความเร็ว/overlay ต้องตรงกับ state ใหม่ (QA ผู้ช่วย3 ข้อ 7)
     on(EVENTS.WORLD_RESET, () => {
       syncControls();
@@ -287,31 +290,8 @@ async function loadFromInput(input) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// แถบข้าง (ข้อความใน .btn-label ไม่มีลูกศร เพราะไอคอน chevron อยู่นอก label และหมุนด้วย CSS)
-// ---------------------------------------------------------------------------
-const DRAWERS = {
-  left: { panelId: 'leftSidebar', buttonId: 'btnToggleLeftSidebar', shown: 'ซ่อนแถบซ้าย', hidden: 'แสดงแถบซ้าย' },
-  right: { panelId: 'rightSidebar', buttonId: 'btnToggleRightSidebar', shown: 'ซ่อนแถบขวา', hidden: 'แสดงแถบขวา' },
-};
-
-function setDrawerHidden(side, hidden) {
-  const d = DRAWERS[side];
-  $(d.panelId)?.classList.toggle('collapsed-drawer', hidden);
-  const btn = $(d.buttonId);
-  if (btn) {
-    setButtonLabel(btn, hidden ? d.hidden : d.shown);
-    btn.setAttribute('aria-expanded', String(!hidden));
-  }
-}
-
-function toggleDrawer(side) {
-  setDrawerHidden(side, !$(DRAWERS[side].panelId)?.classList.contains('collapsed-drawer'));
-}
-
-/** จอ ≤900px แผงข้างเป็น drawer ที่ทับแผนที่ จึงพับทั้งสองข้างไว้ก่อนตอนเริ่มเกม */
-export function collapseDrawersOnSmallScreen() {
-  if (!window.matchMedia('(max-width: 900px)').matches) return;
-  setDrawerHidden('left', true);
-  setDrawerHidden('right', true);
-}
+/**
+ * game/index.js เรียกตอนเริ่มเกม — UI แบบ A ไม่มีแผงข้างแล้ว: คอลัมน์ขวาบนจอแคบซ่อนเป็นค่าเริ่มต้นด้วย CSS
+ * (เปิดด้วยปุ่ม #btnToggleRightColumn) จึงไม่ต้องทำอะไร คงชื่อไว้ให้ game/index.js เรียกได้เหมือนเดิม
+ */
+export function collapseDrawersOnSmallScreen() {}

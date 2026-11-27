@@ -19,6 +19,18 @@ import { targetFocus, targetTax } from '@/game/ai/policy';
 import { relationTarget } from '@/game/sim/systems/diplomacy';
 import { BALANCE } from '@/game/config/balance';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { aiCommands, adviceList } from '@/game/ai/aiSystem';
+import { aiModeOf, manualOf } from '@/game/ai/mode';
+import { agentsCommands } from '@/game/sim/systems/agents';
+import { guildCommands } from '@/game/sim/systems/guild';
+import { constructionCommands } from '@/game/sim/systems/construction';
+import { economyCommands } from '@/game/sim/systems/economy';
+import { populationCommands } from '@/game/sim/systems/population';
+import { healthCommands } from '@/game/sim/systems/health';
+import { professionsCommands } from '@/game/sim/systems/professions';
+import { researchCommands } from '@/game/sim/systems/research';
+import { territoryCommands } from '@/game/sim/systems/territory';
+import { diplomacyCommands } from '@/game/sim/systems/diplomacy';
 
 const DUMP = process.env.AI_DUMP;
 const DAY = 1440;
@@ -58,7 +70,21 @@ function stateHash() {
   return JSON.stringify({ k, ai: gameState.aiLogs.map((l) => `${l.minutes}${l.kingdomId}${l.action}${l.thought}`), rel: gameState.relations, rng: gameState.rngState });
 }
 
-const RAW_COMMAND = /\b(build|setTax|setRation|research|assignProfession|recruitGuild|toggleHunt|exchangeCrystal|gift|trade|buyLand|conquer|claimLand|inviteImmigrant|holdFestival|healSick|setLaborFocus|aiThink|aiChat|upgradeBuilding|respondOffer)\b|[A-Z]{2,}_[A-Z]{2,}/;
+const RAW_COMMAND = /\b(build|setTax|setRation|research|assignProfession|recruitGuild|toggleHunt|exchangeCrystal|gift|trade|buyLand|conquer|claimLand|inviteImmigrant|holdFestival|healSick|setLaborFocus|aiThink|aiChat|upgradeBuilding|respondOffer|respondAdvice|market)\b|[A-Z]{2,}_[A-Z]{2,}|undefined|NaN/;
+
+// จดทุกคำสั่งที่สำเร็จจริง (ไม่นับ dryRun) แล้วคืนของเดิมเมื่อจบ — ใช้ตรวจว่าใครสั่งอะไรด้วย source ไหน
+const COMMAND_MAPS = [agentsCommands, guildCommands, constructionCommands, economyCommands, populationCommands, healthCommands, professionsCommands, researchCommands, territoryCommands, diplomacyCommands, aiCommands];
+function recordCommands() {
+  const log = [];
+  for (const map of COMMAND_MAPS) {
+    registerCommands(Object.fromEntries(Object.entries(map).map(([type, fn]) => [type, (ctx, params) => {
+      const r = fn(ctx, params);
+      if (!ctx.dryRun && r?.ok) log.push({ kingdomId: ctx.kingdomId, type, source: ctx.source, params });
+      return r;
+    }])));
+  }
+  return { log, restore: () => COMMAND_MAPS.forEach((map) => registerCommands(map)) };
+}
 
 describe('รอบคิดของ AI (ENGINE §9, QA ข้อ 3)', () => {
   beforeEach(() => start());
@@ -91,18 +117,18 @@ describe('รอบคิดของ AI (ENGINE §9, QA ข้อ 3)', () => {
 
   it('AI รับช่วงจากผู้เล่น (เจ้าของออฟไลน์) → สถานะไม่ค้าง "ผู้เล่นควบคุม" และคิดภายในชั่วโมงถัดไป', () => {
     const k = gameState.kingdoms.K2;
-    k.ai.enabled = false;
+    k.ai.mode = 'off';
     simulation.runMinutes(DAY);
     expect(k.statusText).toBe(PLAYER_STATUS);
     const before = logsOf('K2').length;
-    k.ai.enabled = true; // server เปิดให้ตอนเจ้าของออฟไลน์
+    k.ai.mode = 'auto'; // server เปิดให้ตอนเจ้าของออฟไลน์
     simulation.runMinutes(61);
     expect(k.statusText).not.toBe(PLAYER_STATUS);
     expect(logsOf('K2').length).toBeGreaterThan(before);
   });
 
   it('เมืองที่ปิด AI ไม่คิดเอง', () => {
-    gameState.kingdoms.K2.ai.enabled = false;
+    gameState.kingdoms.K2.ai.mode = 'off';
     simulation.runMinutes(2 * DAY);
     expect(logsOf('K2')).toHaveLength(0);
     expect(gameState.kingdoms.K2.statusText).toContain('ผู้เล่น');
@@ -116,7 +142,7 @@ describe('นโยบาย (QA ข้อ 5: AI เขียนทับนโ�
   it('ผู้เล่นตั้งภาษี/ปันส่วนแล้ว AI ไม่แตะจนกว่าจะคืนสิทธิ์', () => {
     expect(executeCommand('K1', 'setTax', { rate: 0 }, { source: 'player' }).ok).toBe(true);
     expect(executeCommand('K1', 'setRation', { key: 'generous' }, { source: 'player' }).ok).toBe(true);
-    expect(gameState.kingdoms.K1.ai.manualPolicy).toBe(true);
+    expect(manualOf(gameState.kingdoms.K1)).toMatchObject({ tax: true, ration: true, labor: false, hunt: false }); // §19 แทน manualPolicy
     simulation.runMinutes(4 * DAY);
     expect(gameState.kingdoms.K1.tax).toBe(0);
     expect(gameState.kingdoms.K1.rationKey).toBe('generous');
@@ -400,6 +426,8 @@ describe('บุคลิก', () => {
 
   it('เมืองเล็กต้นเกม: เตียงเต็มสำคัญกว่าโรงเรียน และเตียงว่างค้าง (ความสุขต่ำกว่าเกณฑ์เกิด) → อยากเชิญคน', () => {
     start();
+    // อาหารพอกิน (ความต้องการอาหารอ่านจากคลังจริง — ต้นเกมคน 7 อาหาร 40 ≈ 6 วัน จะกดเรื่องบ้านจนเทสต์นี้ไม่ได้วัดเรื่องเตียง)
+    gameState.kingdoms.K1.resources.food = 160;
     const ctx = simulation.context();
     const s = perceive(ctx, 'K1');
     const adults = 7;
@@ -444,12 +472,12 @@ describe('คำสั่ง aiThink / aiChat (มัลติเพลเยอ
     expect(logsOf('K1').length).toBe(1);
     const r2 = executeCommand('K1', 'aiThink', {}, { source: 'player' });
     expect(r2.ok).toBe(false);
-    gameState.kingdoms.K2.ai.enabled = false;
+    gameState.kingdoms.K2.ai.mode = 'off';
     expect(executeCommand('K2', 'aiThink', {}, { source: 'player' }).ok).toBe(false);
   });
 
   it('aiChat: ทุกเมืองที่เปิด AI พูด หัวข้อถูกตัดไม่เกิน 200 ตัวอักษร มี cooldown', () => {
-    gameState.kingdoms.K1.ai.enabled = false; // ผู้เล่นคุม K1 แล้วโยนหัวข้อ
+    gameState.kingdoms.K1.ai.mode = 'off'; // ผู้เล่นคุม K1 แล้วโยนหัวข้อ
     const before = gameState.aiChatLogs.length;
     const res = executeCommand('K1', 'aiChat', { topic: 'ค้าขาย'.repeat(100) }, { source: 'player' });
     expect(res.ok).toBe(true);
@@ -470,7 +498,7 @@ describe('คำสั่ง aiThink / aiChat (มัลติเพลเยอ
 describe('แชทผู้เล่น (คำสั่ง say — ENGINE §17)', () => {
   beforeEach(() => {
     start();
-    gameState.kingdoms.K1.ai.enabled = false; // ผู้เล่นคุม K1
+    gameState.kingdoms.K1.ai.mode = 'off'; // ผู้เล่นคุม K1
     gameState.kingdoms.K1.owner = { name: 'ผู้เล่นทดสอบ' };
   });
   const P = BALANCE.ai.playerChat;
@@ -507,7 +535,7 @@ describe('แชทผู้เล่น (คำสั่ง say — ENGINE §17
     gameState.minutes += P.cooldownMinutes;
     gameState.relations['K1-K3'] = 90;
     expect(say({ text: 'สวัสดีทุกคน' }).data.responder).toBe('K3');
-    gameState.kingdoms.K2.ai.enabled = false;
+    gameState.kingdoms.K2.ai.mode = 'off';
     gameState.minutes += P.cooldownMinutes;
     expect(say({ text: 'hi', to: 'K2' }).data.responder).toBeNull();
   });
@@ -530,7 +558,7 @@ describe('AI กับคิวข้อเสนอ (ENGINE §17)', () => {
   it('มีข้อเสนอของเราค้างในคิวของเมืองผู้เล่น → ไม่ยื่นซ้ำ | ยื่นข้อเสนอที่สภาเมืองมองว่าคุ้ม', () => {
     start({ kingdomIds: ['K1', 'K2'] });
     const ctx = simulation.context();
-    gameState.kingdoms.K2.ai.enabled = false;
+    gameState.kingdoms.K2.ai.mode = 'off';
     const s = perceive(ctx, 'K1');
     const nb = { ...s.neighbors[0], aiEnabled: false, surplus: { ...s.neighbors[0].surplus, stone: 60 } };
     const base = { ...s, neighbors: [nb], surplus: { ...s.surplus, wood: 80 }, res: { ...s.res, wood: 200 } };
@@ -727,6 +755,175 @@ describe('ตลาดกลาง (AI)', () => {
     const market = opts.find((o) => o.key === 'market:buy:food');
     expect(trade).toBeTruthy();
     expect(trade.utility).toBeGreaterThan(market.utility);
+  });
+});
+
+describe('โหมดที่ปรึกษา + ai.manual (ENGINE §19)', () => {
+  const A = BALANCE.ai.advisor;
+  const K1 = () => gameState.kingdoms.K1;
+  const CHORES = new Set(['setLaborFocus', 'toggleHunt', 'setRation', 'healSick', 'market']);
+  /** เมืองผู้เล่น K1 โหมดที่ปรึกษา มีของพอให้ที่ปรึกษามีเรื่องเสนอ */
+  function advisorWorld(seed = 4242) {
+    const world = start({ seed });
+    K1().ai.mode = 'advisor';
+    Object.assign(K1().resources, { food: 150, wood: 150, stone: 120, gold: 120, herbs: 20 });
+    return world;
+  }
+  const firstWithCost = () => adviceList(gameState, 'K1').find((a) => Object.keys(a.cost).length > 0);
+  const kingdomSnap = () => JSON.stringify({ k: gameState.kingdoms, n: gameState.nextId, rng: simulation.rng.getState(), logs: gameState.eventLogs.length });
+
+  it('ที่ปรึกษาลงมือเองเฉพาะงานจุกจิก เรื่องใหญ่เก็บเป็นคำแนะนำ ≤ maxAdvice ตาม shape (ไทยล้วน) และเมืองผู้เล่นไม่พูดเอง', () => {
+    advisorWorld();
+    const rec = recordCommands();
+    const seen = new Map();
+    let maxLen = 0;
+    try {
+      for (let h = 0; h < 72; h++) {
+        simulation.runMinutes(60);
+        const list = K1().ai.memory.advice;
+        maxLen = Math.max(maxLen, list.length);
+        expect(new Set(list.map((a) => a.key)).size).toBe(list.length);
+        for (const a of list) seen.set(a.id, structuredClone(a));
+      }
+    } finally {
+      rec.restore();
+    }
+    const mine = rec.log.filter((c) => c.kingdomId === 'K1' && c.source === 'ai');
+    for (const c of mine) expect(CHORES.has(c.type), `${c.type} ${JSON.stringify(c.params)}`).toBe(true);
+    for (const c of mine.filter((x) => x.type === 'market')) expect(c.params).toMatchObject({ side: 'buy', resource: 'food' });
+    expect(rec.log.some((c) => c.kingdomId !== 'K1' && c.source === 'ai' && c.type === 'build')).toBe(true); // เมืองคู่แข่งยังเล่นเอง
+    expect(seen.size).toBeGreaterThan(0);
+    expect(maxLen).toBeLessThanOrEqual(A.maxAdvice);
+    for (const a of seen.values()) {
+      expect(a).toMatchObject({ id: expect.any(String), key: expect.any(String), command: expect.any(String), params: expect.any(Object), title: expect.any(String), reason: expect.any(String), cost: expect.any(Object) });
+      expect(a.expiresAt - a.createdAt).toBe(A.expireHours * 60);
+      expect(a.title, a.title).not.toMatch(RAW_COMMAND);
+      expect(a.reason, a.reason).not.toMatch(RAW_COMMAND);
+      expect(a.reason, a.reason).not.toMatch(/— ใช้|\(ใช้/); // ราคาอยู่ใน cost (การ์ดแสดงแยกบรรทัด) ไม่ซ้ำใน reason
+      expect(CHORES.has(a.command) && a.command !== 'setRation' && a.command !== 'market', a.command).toBe(false);
+      for (const v of Object.values(a.cost)) expect(Number.isInteger(v) && v > 0).toBe(true);
+    }
+    expect(gameState.aiChatLogs.filter((c) => c.kingdomId === 'K1')).toHaveLength(0);
+    expect(K1().statusText).toBe(PLAYER_STATUS);
+    expect(aiModeOf(K1())).toBe('advisor');
+    for (const l of logsOf('K1')) expect(l.action, l.action).not.toMatch(RAW_COMMAND);
+  });
+
+  it('respondAdvice รับ = ทำตามจริง (source advice) บันทึกครั้งเดียว ไม่นับเป็น manual และไม่เร่งรอบคิด', () => {
+    advisorWorld();
+    thinkNow('K1');
+    const list = adviceList(gameState, 'K1');
+    expect(list.length).toBeGreaterThan(0);
+    const a = list.find((x) => x.command === 'build') ?? list[0];
+    const thinkAt = K1().ai.nextThinkAt;
+    const before = kingdomSnap();
+    expect(canExecute('K1', 'respondAdvice', { adviceId: a.id, accept: true }).ok).toBe(true);
+    expect(kingdomSnap()).toBe(before); // dryRun ไม่แก้ state
+    const rec = recordCommands();
+    let res;
+    try {
+      res = executeCommand('K1', 'respondAdvice', { adviceId: a.id, accept: true }, { source: 'player' });
+    } finally {
+      rec.restore();
+    }
+    expect(res.ok, res.reason).toBe(true);
+    expect(res.data).toMatchObject({ adviceId: a.id, accepted: true, command: a.command });
+    expect(rec.log.find((c) => c.type === a.command)).toMatchObject({ kingdomId: 'K1', source: 'advice', params: a.params });
+    expect(res.message).toBeTruthy();
+    expect(gameState.eventLogs.filter((l) => l.text === res.message)).toHaveLength(1);
+    expect(adviceList(gameState, 'K1').some((x) => x.id === a.id)).toBe(false);
+    expect(manualOf(K1())).toEqual({ tax: false, ration: false, labor: false, hunt: false });
+    expect(K1().ai.memory.recent[0]).toMatchObject({ key: a.key, type: a.command });
+    expect(K1().ai.nextThinkAt).toBe(thinkAt); // รับทุกเรื่องทันทีต้องไม่ได้คำสั่งต่อวันมากกว่า AI ทั่วไป
+    // ตอบซ้ำ = ไม่พบแล้ว
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: a.id, accept: true }).reason).toMatch(/ไม่พบคำแนะนำนี้/);
+  });
+
+  it('respondAdvice ไม่รับ = ลบ + ไม่เสนอเรื่องเดิมอีก rejectDays | ทำไม่ได้แล้ว = ok:false พร้อมเหตุผล คำแนะนำยังอยู่ | ตรวจค่า', () => {
+    advisorWorld();
+    thinkNow('K1');
+    const a = adviceList(gameState, 'K1')[0];
+    expect(a).toBeTruthy();
+    const before = kingdomSnap();
+    expect(canExecute('K1', 'respondAdvice', { adviceId: a.id, accept: false }).ok).toBe(true);
+    expect(kingdomSnap()).toBe(before);
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: a.id, accept: false }).ok).toBe(true);
+    expect(adviceList(gameState, 'K1').some((x) => x.id === a.id)).toBe(false);
+    expect(K1().ai.memory.cooldowns[a.key]).toBe(gameState.minutes + Math.round(A.rejectDays * DAY));
+    expect(gameState.kingdomLogs.K1.some((l) => l.text === `🙅 [${K1().name}] ไม่รับคำแนะนำ: ${a.title} (ที่ปรึกษาจะไม่เสนอเรื่องนี้อีก ${A.rejectDays >= 1 ? `${Math.round(A.rejectDays)} วัน` : `${Math.round(A.rejectDays * 24)} ชั่วโมง`})`)).toBe(true);
+    expect(K1().ai.nextThinkAt).toBeLessThanOrEqual(gameState.minutes + 60); // ไม่รับ → มีเรื่องอื่นมาแทนเร็ว
+    thinkNow('K1');
+    expect(adviceList(gameState, 'K1').some((x) => x.key === a.key)).toBe(false);
+
+    const b = firstWithCost();
+    expect(b).toBeTruthy();
+    for (const key of Object.keys(K1().resources)) K1().resources[key] = 0;
+    const fail = executeCommand('K1', 'respondAdvice', { adviceId: b.id, accept: true });
+    expect(fail.ok).toBe(false);
+    expect(typeof fail.reason).toBe('string');
+    expect(fail.reason.length).toBeGreaterThan(0);
+    expect(K1().ai.memory.advice.some((x) => x.id === b.id)).toBe(true);
+
+    expect(executeCommand('K1', 'respondAdvice', {}).reason).toMatch(/ไม่พบคำแนะนำนี้/);
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: 'advice_x', accept: true }).reason).toMatch(/ไม่พบคำแนะนำนี้/);
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: b.id, accept: 'yes' }).reason).toMatch(/ต้องเลือกรับหรือไม่รับ/);
+    // หมดเวลาแล้ว = ไม่พบ
+    gameState.minutes = b.expiresAt;
+    expect(executeCommand('K1', 'respondAdvice', { adviceId: b.id, accept: false }).reason).toMatch(/ไม่พบคำแนะนำนี้/);
+  });
+
+  it('แจ้ง "💡 ที่ปรึกษา" แบบ ownerOnly ไม่ถี่กว่า toastGapHours + บันทึกเมืองทุกเรื่องใหม่', () => {
+    advisorWorld();
+    const toasts = [];
+    on(EVENTS.TOAST, (t) => { if (/💡 ที่ปรึกษา/.test(t.message)) toasts.push({ ...t, minutes: gameState.minutes }); });
+    simulation.runMinutes(3 * DAY);
+    expect(toasts.length).toBeGreaterThan(0);
+    for (const t of toasts) expect(t).toMatchObject({ kingdomId: 'K1', ownerOnly: true, tone: 'info' });
+    for (let i = 1; i < toasts.length; i++) expect(toasts[i].minutes - toasts[i - 1].minutes).toBeGreaterThanOrEqual(A.toastGapHours * 60);
+    expect(gameState.kingdomLogs.K1.some((l) => /💡 \[.+\] ที่ปรึกษาแนะนำ: /.test(l.text))).toBe(true);
+  });
+
+  it('โหมด off ไม่คิดเลย | เปลี่ยนจากที่ปรึกษาเป็น auto → คำแนะนำหายและ AI รับช่วงทันที', () => {
+    advisorWorld();
+    K1().ai.mode = 'off';
+    simulation.runMinutes(2 * DAY);
+    expect(logsOf('K1')).toHaveLength(0);
+    expect(K1().ai.memory.advice).toHaveLength(0);
+    expect(executeCommand('K1', 'aiThink', {}).ok).toBe(false);
+    K1().ai.mode = 'advisor';
+    simulation.runMinutes(DAY);
+    expect(K1().ai.memory.advice.length).toBeGreaterThan(0);
+    K1().ai.mode = 'auto';
+    simulation.runMinutes(61);
+    expect(K1().ai.memory.advice).toHaveLength(0);
+    expect(K1().statusText).not.toBe(PLAYER_STATUS);
+  });
+
+  it('ผู้เล่นตั้งจุดเน้นแรงงานเอง → AI ไม่ทับ (ทั้ง auto และที่ปรึกษา) จนกว่า configureKingdom { resetManual }', () => {
+    for (const mode of ['auto', 'advisor']) {
+      start({ seed: 101 });
+      K1().ai.mode = mode;
+      simulation.runMinutes(DAY);
+      const pick = K1().society?.laborFocus === 'stone' ? 'wood' : 'stone';
+      expect(executeCommand('K1', 'setLaborFocus', { focus: pick }, { source: 'player' }).ok).toBe(true);
+      expect(manualOf(K1()).labor).toBe(true);
+      expect(canExecute('K1', 'setLaborFocus', { focus: 'balanced' }).ok).toBe(true); // dryRun ไม่ตั้ง manual เพิ่ม
+      simulation.runMinutes(4 * DAY);
+      expect(K1().society.laborFocus, mode).toBe(pick);
+      // AI ตั้งเอง/รับคำแนะนำ ไม่นับเป็นสิทธิ์ของผู้เล่น
+      expect(manualOf(K1())).toEqual({ tax: false, ration: false, labor: true, hunt: false });
+      expect(executeCommand('K1', 'configureKingdom', { resetManual: true }).ok).toBe(true);
+      expect(manualOf(K1()).labor).toBe(false);
+    }
+  });
+
+  it('เล่นซ้ำได้ผลเดิมในโหมดที่ปรึกษา (คำแนะนำ/id เหมือนเดิม)', () => {
+    const run = () => {
+      advisorWorld(7);
+      simulation.runMinutes(3 * DAY);
+      return JSON.stringify({ h: stateHash(), advice: K1().ai.memory.advice, logs: gameState.kingdomLogs.K1 });
+    };
+    expect(run()).toBe(run());
   });
 });
 

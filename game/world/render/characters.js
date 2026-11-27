@@ -1,5 +1,5 @@
 import { characterFlip, characterSprite, drawSprite, monsterSprite, spriteFrame } from '@/game/render/assets';
-import { agentPose, CARRY_DROP_NO_TAG, hasAgentTag } from '@/game/render/agentPose';
+import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 
 // ภาพตัวละครตอนป่วย: ย้อมเขียวซีดเล็กน้อย (มีป้าย '🤒 ป่วย' ด้วย)
@@ -156,27 +156,9 @@ export class CharacterRenderer {
       ctx.textAlign = 'left';
     }
 
-    if (agent.carrying) {
-      const cy = dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG);
-      if (agent.carrying.startsWith('crystal_')) {
-        const r = agent.carrying.split('_')[1];
-        const cCol = r === 'rare' ? '#facc15' : r === 'medium' ? '#c084fc' : '#38bdf8';
-        ctx.fillStyle = '#334155';
-        ctx.beginPath(); ctx.moveTo(x, y - 35 - bob + cy); ctx.lineTo(x + 5, y - 29 - bob + cy); ctx.lineTo(x, y - 23 - bob + cy); ctx.lineTo(x - 5, y - 29 - bob + cy); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = cCol;
-        ctx.beginPath(); ctx.moveTo(x, y - 33.5 - bob + cy); ctx.lineTo(x + 3.5, y - 29 - bob + cy); ctx.lineTo(x, y - 24.5 - bob + cy); ctx.lineTo(x - 3.5, y - 29 - bob + cy); ctx.closePath(); ctx.fill();
-      } else {
-        const itemCol = agent.carrying === 'fish' ? '#38bdf8'
-                      : agent.carrying === 'herb' ? '#10b981'
-                      : agent.carrying.includes('tree') ? '#a16207'
-                      : agent.carrying === 'gold_ore' ? '#facc15'
-                      : agent.carrying === 'stone' ? '#94a3b8' : '#fb7185';
-        ctx.fillStyle = itemCol;
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(x - 5, y - 33 - bob + cy, 10, 7, 3); ctx.fill(); ctx.stroke();
-      }
-    }
+    // ไอคอนเหนือหัว (agentPose.js): หนีมอน "!" / ของที่ถือ — ไม่มีป้ายให้ชิดหัว
+    const icon = agentIcon(agent);
+    if (icon) drawAgentIcon(ctx, x, y + AGENT_ICON_Y - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG), icon);
   }
 
   drawPixelMonster(ctx, x, y, mon, gx = mon.gx, gy = mon.gy) {

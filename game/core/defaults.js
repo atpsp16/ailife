@@ -4,7 +4,10 @@
 import { KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { START_MINUTES, dayFloat } from '@/game/core/clock';
 
-export const SAVE_VERSION = 6; // 6 = บ้านชนิดเดียวอัปเกรดได้ (house + level) — migrate v5→v6 ใน persistence/migrate.js
+export const SAVE_VERSION = 7; // 7 = 1 ผู้เล่น 1 เมือง (playerKingdom, ai.mode/manual/advice, quest, victory — §19) — migrate v6→v7 ใน persistence/migrate.js
+
+/** โหมด AI ของแต่ละเมือง (docs/ENGINE.md §19) */
+export const AI_MODES = Object.freeze(['auto', 'advisor', 'off']);
 export const MAX_KINGDOM_NAME = 40;
 
 export function createKingdomObject(kId, custom = {}) {
@@ -31,7 +34,7 @@ export function createKingdomObject(kId, custom = {}) {
     rationKey: 'frugal',
     ration: 'ประหยัด (คนละ 1 หน่วย/วัน)',
 
-    resources: { food: 40, wood: 45, stone: 25, gold: 15, herbs: 5, ...(custom.resources || {}) },
+    resources: { food: 40, wood: 45, stone: 25, gold: 30, herbs: 5, ...(custom.resources || {}) }, // ทองเริ่ม 30 (§19: วิจัยแรกได้ตั้งแต่ต้น) — ตรงกับ START_RESOURCES.normal ใน client/local.js
     rates: { food: 0, wood: 0, stone: 0, gold: 0, herbs: 0 },
     techs: [],
     crystals: { small: 0, medium: 0, rare: 0 },
@@ -41,7 +44,12 @@ export function createKingdomObject(kId, custom = {}) {
     econ: {},
     society: {},
     diplo: {},
-    ai: { enabled: custom.aiEnabled ?? true, manualPolicy: false, nextThinkAt: 0, memory: {} },
+    // ai.mode (docs/ENGINE.md §19): auto = AI เล่นเอง | advisor = เมืองผู้เล่น (AI ทำงานจุกจิก + เสนอเรื่องใหญ่) | off = ไม่ทำอะไร
+    // enabled/manualPolicy = ฟิลด์เดิม เก็บให้ตรงกับ mode ระหว่างย้ายระบบ (enabled = mode === 'auto')
+    ai: (() => {
+      const mode = AI_MODES.includes(custom.aiMode) ? custom.aiMode : custom.aiEnabled === false ? 'off' : 'auto';
+      return { mode, enabled: mode === 'auto', manualPolicy: false, manual: { tax: false, ration: false, labor: false, hunt: false }, nextThinkAt: 0, memory: {} };
+    })(),
 
     // ข้อความที่ UI แสดงในแผงความคิด AI
     statusText: 'พร้อม',
@@ -57,7 +65,9 @@ export const DEFAULT_STATE = {
   minutes: START_MINUTES,
   day: dayFloat(START_MINUTES),
   speed: 1,
-  activeKingdom: 'K1',
+  activeKingdom: 'K1', // เมืองที่ "กำลังดู" (UI เท่านั้น)
+  playerKingdom: 'K1', // โหมดคนเดียว: เมืองของผู้เล่น — คำสั่งของผู้เล่นลงที่นี่เสมอ (sim/ai ห้ามอ่าน)
+  victory: null, // ผู้ชนะของโลก { kingdomId, kind, day } — จองไว้ให้รอบ C (§19)
   overlays: { territory: true, grid: true, fog: false, sfx: true },
   relations: {
     'K1-K2': 25,

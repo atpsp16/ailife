@@ -1,10 +1,12 @@
-import { autoDetectRenderer, CanvasSource, Container, Sprite, Texture, Ticker } from 'pixi.js';
+import { autoDetectRenderer, CanvasSource, Container, Graphics, Sprite, Texture, Ticker } from 'pixi.js';
 import { TILE_H, TILE_W } from '@/game/config/constants';
 import { isWinter as isWinterAt } from '@/game/core/clock';
 import { gameState } from '@/game/core/state';
 import { getDayPhaseInfo } from '@/game/core/time';
 import { positionSmoother } from '@/game/render/interp';
 import { isRaisedMountain } from '@/game/render/iso';
+import { spritesVersion } from '@/game/render/assets';
+import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 import { ChatLayer } from '@/game/render/pixi/ChatLayer';
 import { css } from '@/game/render/pixi/colors';
 import { GroundLayer } from '@/game/render/pixi/GroundLayer';
@@ -33,6 +35,18 @@ const RASTER_BUDGET_MS = 6;
 
 function hoverSpec(world) {
   return spec(-33, -1, 66, 34, ctx => world.drawFlatDiamond(ctx, 0, 0, 'rgba(250, 204, 21, 0.35)', '#facc15'));
+}
+
+// เงาอาคารในโหมดวางอาคาร (ภาพเดียวกับอาคารจริง กรอบกว้างพอทุกชนิด)
+function ghostSpec(a) {
+  const { world, b, isWinter } = a;
+  return spec(-72, -112, 144, 152, ctx => world.drawBuilding(ctx, 0, 0, b, isWinter, false));
+}
+
+function zAfter(depths, v) {
+  let lo = 0, hi = depths.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (depths[mid] <= v) lo = mid + 1; else hi = mid; }
+  return lo - 0.5;
 }
 
 function glowSpec(r) {
@@ -155,6 +169,13 @@ class PixiWorldScene {
     this.hoverLayer.addChild(this.hover);
     this.objects = new ObjectLayer(this.cache);
     // กรอบ hover ของช่องภูเขาที่ยกสูง: วาดบนยอดเขาหลังวัตถุ (ตัวบังภูเขาจะทับกรอบที่ระดับพื้น)
+    // โหมดวางอาคาร: สีช่อง (วาดใหม่เมื่อ placement.version เปลี่ยน) + เงาอาคารในชั้นวัตถุ (เรียงความลึกเหมือนอาคารจริง)
+    this.placeG = new Graphics();
+    this.placeVer = -1;
+    this.hoverLayer.addChild(this.placeG);
+    this.ghost = new Sprite(Texture.EMPTY);
+    this.ghost.visible = false;
+    this.ghost.roundPixels = true;
     this.hoverTopLayer = new Container();
     this.hoverTop = new Sprite(Texture.EMPTY);
     this.hoverTop.roundPixels = true;
@@ -201,6 +222,7 @@ class PixiWorldScene {
     this.sky.update(width, height, phase, t);
     this.ground.update(world, overlays, isWinter, t);
     this.updateHover(world, overlays);
+    this.updatePlacement(world, isWinter);
     // ส่วนของโลกที่อยู่บนจอ (พิกัดโลก) ใช้ตัดวัตถุ/ตัวละคร/แสงไฟที่อยู่นอกจอ
     const view = { x0: (-width / 2 - cam.x) / zoom, y0: -cam.y / zoom, x1: (width / 2 - cam.x) / zoom, y1: (height - cam.y) / zoom };
     positionSmoother.beginFrame(now);
@@ -247,14 +269,51 @@ class PixiWorldScene {
     }
   }
 
+  updatePlacement(world, isWinter) {
+    if (placement.version !== this.placeVer) {
+      this.placeVer = placement.version;
+      const g = this.placeG;
+      g.clear();
+      if (placement.active) {
+        const N = placement.N;
+        const C = PLACEMENT_COLORS;
+        // k = ย่อรอบกลางช่อง (ขอบด้านในของช่อง ไม่ทับเส้นกริดเดิม)
+        const diamond = (gx, gy, k = 1) => { const x = (gx - gy) * HW, y = (gx + gy) * HH + HH; return [x, y - HH * k, x + HW * k, y, x, y + HH * k, x - HW * k, y]; };
+        for (const [set, fill, edge] of [[placement.sites, css(C.ok), css(C.okEdge)], [placement.zone, css(C.bad), css(C.badEdge)]]) {
+          for (const i of set) {
+            const gx = (i / N) | 0, gy = i % N;
+            g.poly(diamond(gx, gy), true).fill(fill);
+            g.poly(diamond(gx, gy, 0.86), true).stroke({ width: 1.2, color: edge.color, alpha: edge.alpha });
+          }
+        }
+        const gh = placement.picked || placement.hover;
+        if (gh) {
+          const f = css(gh.ok ? C.hoverOk : C.hoverBad), s = css(gh.ok ? C.okStroke : C.badStroke);
+          g.poly(diamond(gh.gx, gh.gy), true).fill(f).stroke({ width: 2.4, color: s.color, alpha: s.alpha });
+        }
+      }
+    }
+    const ghost = placementGhost();
+    this.ghost.visible = !!ghost;
+    if (!ghost) return;
+    if (this.ghost.parent !== this.objects.root) this.objects.root.addChild(this.ghost);
+    const b = ghost.building;
+    const key = `PG|${b.type}|${b.kingdom}|${isWinter ? 1 : 0}|${spritesVersion()}`;
+    const entry = this.cache.find(key) || this.cache.get(key, ghostSpec, { world, b, isWinter });
+    place(this.ghost, entry, (ghost.gx - ghost.gy) * HW, (ghost.gx + ghost.gy) * HH);
+    this.ghost.alpha = ghost.ok ? 0.72 : 0.45;
+    this.ghost.zIndex = zAfter(this.objects.staticDepths, ghost.gx + ghost.gy + 0.01);
+  }
+
   updateHover(world, overlays) {
     const ht = world.hoveredTile;
     const N = world.grid.length;
     const tile = ht && ht.gx >= 0 && ht.gy >= 0 && ht.gx < N && ht.gy < N ? world.grid[ht.gx][ht.gy] : null;
     const onMountain = !!tile && isRaisedMountain(tile, overlays.fog) && !tile.hasWaterfall;
-    this.hover.visible = !!tile && !onMountain;
-    this.hoverTop.visible = onMountain;
-    if (!tile) return;
+    // โหมดวางอาคารมีกรอบช่องของตัวเอง (updatePlacement)
+    this.hover.visible = !!tile && !onMountain && !placement.active;
+    this.hoverTop.visible = onMountain && !placement.active;
+    if (!tile || placement.active) return;
     const entry = this.cache.get('H|hover', hoverSpec, world, true);
     if (onMountain) place(this.hoverTop, entry, (ht.gx - ht.gy) * HW, (ht.gx + ht.gy) * HH - (tile.elevation || 24));
     else place(this.hover, entry, (ht.gx - ht.gy) * HW, (ht.gx + ht.gy) * HH);

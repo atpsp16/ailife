@@ -69,8 +69,10 @@ describe('หน้าต่างทั้ง 11', () => {
 });
 
 describe('หน้าต่างเหตุการณ์: แท็บอาณาจักรของคุณ / ทั้งโลก', () => {
-  it('ค่าเริ่มต้นเปิดแท็บอาณาจักรที่เลือก ใช้ kingdomLogs และสลับแท็บได้ (เปิดซ้ำคงแท็บเดิม)', () => {
-    gameState.activeKingdom = 'K2';
+  // 1 ผู้เล่น = 1 เมือง (§19): แท็บ "ของคุณ" = เมืองของผู้เล่น (playerKingdom) ไม่ใช่เมืองที่กำลังดู
+  it('ค่าเริ่มต้นเปิดแท็บเมืองของผู้เล่น (แม้กำลังดูเมืองอื่น) ใช้ kingdomLogs และสลับแท็บได้ (เปิดซ้ำคงแท็บเดิม)', () => {
+    gameState.playerKingdom = 'K2';
+    gameState.activeKingdom = 'K3';
     pushEventLog('ทดสอบเหตุการณ์ของ K2', 'K2');
     pushEventLog('ทดสอบเหตุการณ์ของ K3', 'K3');
     openModal('eventsModal');
@@ -85,9 +87,12 @@ describe('หน้าต่างเหตุการณ์: แท็บอ�
     refreshOpenModal();
     expect(body()).toMatch(/aria-selected="true"[^>]*eventsModal:world/);
     closeModal('genericModal');
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K1';
   });
 
   it('kingdomLogs เก็บได้ไม่หายแม้บันทึกทั้งโลกถูกเหตุการณ์อื่นดันออก', () => {
+    gameState.playerKingdom = 'K4';
     gameState.activeKingdom = 'K4';
     pushEventLog('เหตุการณ์สำคัญของ K4', 'K4');
     for (let i = 0; i < 80; i++) pushEventLog(`เหตุการณ์ของ K5 #${i}`, 'K5');
@@ -96,6 +101,8 @@ describe('หน้าต่างเหตุการณ์: แท็บอ�
     openModal('eventsModal:world');
     expect(body()).not.toContain('เหตุการณ์สำคัญของ K4');
     closeModal('genericModal');
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K1';
   });
 });
 
@@ -467,7 +474,10 @@ describe('หน้าต่างอาคาร: บ้านอัปเก�
     const html = body();
     expect(html).toContain(`🏠 บ้านในเมือง (${houses.length} หลัง`);
     expect(html).toContain('ระดับ 1 · บ้านไม้');
-    expect(html).toContain('ระดับ 4 · คฤหาสน์');
+    // ระดับที่ยังไม่มีบ้านไม่ขึ้นเป็นการ์ด (ดูได้ในรายละเอียดระดับบ้านที่พับไว้)
+    expect(html).not.toContain('ระดับ 4 · คฤหาสน์');
+    expect(html).toContain('ระดับ 4 คฤหาสน์');
+    expect(html).toContain('รายละเอียดระดับบ้าน');
     const ups = buttons().filter((b) => b.attrs.includes('&quot;upgradeBuilding&quot;'));
     const toTwo = ups.find((b) => b.label.includes('เป็นระดับ 2'));
     const lowest = [...houses].filter((h) => h.level === 1).sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true }))[0];
@@ -498,6 +508,82 @@ describe('หน้าต่างอาคาร: บ้านอัปเก�
     for (const b of ups) expect(b.disabled).toBe(true);
     setTransport(null);
     setOnlineMode(false);
+    closeModal('genericModal');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// §19: 1 ผู้เล่น = 1 เมือง (ดูเมืองอื่นอ่านอย่างเดียว) + หน้าต่างอาคารแยกแท็บ (UI แบบ A) + ปุ่มเลือกที่วาง
+// ---------------------------------------------------------------------------
+describe('ดูเมืองอื่น = อ่านอย่างเดียว (§19)', () => {
+  const CONTROL_WINDOWS = ['shopModal', 'schoolModal', 'guildModal', 'diplomacyModal', 'negotiateModal', 'techModal'];
+  const cmdButtons = () => [...body().matchAll(/<button[^>]*data-action="(runCommand|pickBuildSite)"[^>]*>/g)].map(([tag]) => tag);
+
+  it('ดูเมืองคู่แข่ง: ปุ่ม/ตัวเลือกสั่งงานทุกอันปิดพร้อมเหตุผล "ดูอยู่:" + ปุ่มกลับเมืองของฉัน | ดูเมืองตัวเอง: สั่งได้', () => {
+    gameState.playerKingdom = 'K1';
+    for (const id of CONTROL_WINDOWS) {
+      gameState.activeKingdom = 'K2';
+      openModal(id);
+      for (const tag of cmdButtons()) {
+        expect(tag, `${id} ${tag}`).toMatch(/ disabled/);
+        expect(tag, `${id} ${tag}`).toMatch(/title="[^"]*ดูอยู่:/);
+      }
+      for (const [tag] of body().matchAll(/<select[^>]*data-change="runCommandWithValue"[^>]*>/g)) expect(tag, id).toMatch(/ disabled/);
+      expect(body(), id).toContain('returnToMyKingdom');
+      expect(body(), id).toContain(`data-reopen="${id}"`);
+    }
+    gameState.activeKingdom = 'K1';
+    openModal('shopModal');
+    expect(body()).not.toContain('returnToMyKingdom');
+    expect(body()).not.toMatch(/ดูอยู่:/);
+    expect(cmdButtons().filter((tag) => !/ disabled/.test(tag)).length).toBeGreaterThan(0);
+    closeModal('genericModal');
+  });
+});
+
+describe('หน้าต่างอาคารแยกแท็บ (ลิ้นชัก UI แบบ A)', () => {
+  const MARKS = {
+    build: ['🏗️ อาคารที่สร้างได้', '🏠 บ้านในเมือง', '📍 เลือกที่วาง'],
+    people: ['👥 ประชากร', 'เชิญผู้อพยพ'],
+    policy: ['⚖️ นโยบายเมือง'],
+    storage: ['📦 คลังทรัพยากร'],
+  };
+  const ALL = Object.values(MARKS).flat();
+
+  it('แต่ละแท็บมีเฉพาะส่วนของตัวเอง ปุ่มสั่งงานเปิดแท็บเดิมซ้ำ | ไม่มีแท็บ/แท็บไม่รู้จัก = ครบทุกส่วน | ไม่แก้ state', () => {
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K1';
+    for (const [tab, marks] of Object.entries(MARKS)) {
+      const before = snapshot(world);
+      openModal(`shopModal:${tab}`);
+      expect(snapshot(world), tab).toBe(before);
+      for (const m of marks) expect(body(), `${tab} มี ${m}`).toContain(m);
+      for (const m of ALL.filter((x) => !marks.includes(x))) expect(body(), `${tab} ไม่ควรมี ${m}`).not.toContain(m);
+      for (const [, r] of body().matchAll(/data-reopen="([^"]+)"/g)) expect(r, tab).toBe(`shopModal:${tab}`);
+      expect(openModalId()).toBe(`shopModal:${tab}`);
+    }
+    for (const id of ['shopModal', 'shopModal:unknown']) {
+      openModal(id);
+      for (const m of ALL) expect(body(), `${id} ${m}`).toContain(m);
+    }
+    closeModal('genericModal');
+  });
+
+  it('แท็บสร้าง: อาคารที่สร้างได้ตอนนี้ขึ้นก่อนอาคารที่ขาดของ | ปุ่มเลือกที่วางส่งชนิดอาคาร + แท็บเดิม และปิดเมื่อของไม่พอ', () => {
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K1';
+    const k = gameState.kingdoms.K1;
+    const saved = { ...k.resources };
+    Object.assign(k.resources, { wood: 40, stone: 0, gold: 0 });
+    openModal('shopModal:build');
+    const builds = [...body().matchAll(/<button[^>]*>ก่อสร้าง<\/button>/g)].map(([tag]) => !/ disabled/.test(tag));
+    expect(builds.includes(true) && builds.includes(false)).toBe(true);
+    expect(builds.indexOf(false)).toBeGreaterThan(builds.lastIndexOf(true));
+    const picks = [...body().matchAll(/<button[^>]*data-action="pickBuildSite"[^>]*>/g)].map(([tag]) => tag);
+    expect(picks.length).toBe(builds.length);
+    for (const tag of picks) expect(tag.replace(/&quot;/g, '"')).toMatch(/data-args='?"?\[?.*shopModal:build/);
+    expect(picks.filter((tag) => / disabled/.test(tag)).length).toBeGreaterThan(0);
+    Object.assign(k.resources, saved);
     closeModal('genericModal');
   });
 });

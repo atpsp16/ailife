@@ -2,12 +2,16 @@
 // บ้าน (house) มีระดับ 1–4 อัปเกรดในที่เดิมแบบทันที (docs/ENGINE.md §18) — เหมือน build ที่สร้างเสร็จทันที
 // อาคารสร้างเสร็จทันที | สร้างได้เฉพาะในเขตตัวเอง | ราคาจาก buildingCost() และหักผ่าน spend(..., 'build') ของเศรษฐกิจ
 // การหาที่วางอยู่ใน game/sim/world/placement.js (กันไม่ให้ศาลากลางถูกล้อม: QA 1)
+// §19: build { buildingType, gx?, gy? } — ไม่ส่งพิกัด = หาที่อัตโนมัติแบบเดิม (AI) | ส่งพิกัด = ตรวจกติกาเดิมครบที่ช่องนั้น
+// ข้อมูลให้ UI (pure ไม่แก้ state): listBuildSites / freeBeds / staffing ท้ายไฟล์
 import { BUILDING_BLUEPRINTS, TECH_TREE, buildingName } from '@/game/config/buildings';
+import { BALANCE } from '@/game/config/balance';
+import { simulation } from '@/game/sim/Simulation';
 import { nextId } from '@/game/core/ids';
 import * as economy from '@/game/sim/systems/economy';
 import { refreshKingdomStats } from '@/game/sim/systems/population';
-import { HOUSING_TYPES, bedsOfBuilding, buildingLevel, forEachTile, getTile, maxLevel, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
-import { evictFromTile, findBuildSite, pickDoor, placeBuilding } from '@/game/sim/world/placement';
+import { HOUSING_TYPES, bedsOf, bedsOfBuilding, buildingLevel, forEachTile, getTile, kingdomBuildings, maxLevel, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
+import { checkBuildSite, evictFromTile, findBuildSite, listBuildSites as listSites, pickDoor, placeBuilding } from '@/game/sim/world/placement';
 import { assignHomes, buildingById } from '@/game/sim/world/housing';
 
 /** ซ่อมข้อมูลอาคารที่ขาด (เซฟเก่า/แปลงจาก v4): gx/gy, id, ประตูที่เดินถึงได้ */
@@ -46,15 +50,26 @@ function build(ctx, params) {
   // ชนิดเดิม (hut/stone_house/mansion) เหลือไว้ให้อ่านเซฟเก่าเท่านั้น สร้างใหม่ไม่ได้ (§18)
   if (bp.legacy) return { ok: false, reason: `${name}สร้างใหม่ไม่ได้แล้ว — สร้างบ้านแล้วอัปเกรดในที่เดิมแทน` };
   const cost = typeof economy.buildingCost === 'function' ? economy.buildingCost(ctx, kId, type) : bp.cost;
-  if (!economy.canAfford(k, cost)) return { ok: false, reason: economy.notEnoughReason(k, cost, `ทรัพยากรไม่พอสร้าง${name}`) };
-
-  const site = findBuildSite(world, kId, type, ctx.balance.world);
-  if (!ctx.dryRun) {
-    k.society = k.society || {};
-    k.society.needsLand = !site.ok;
+  const picked = params?.gx != null || params?.gy != null;
+  let site;
+  if (picked) {
+    // ผู้เล่นเลือกช่องเอง: ตรวจช่องก่อนราคา (โหมดวางแสดงเหตุผลของช่องที่ชี้ได้ตรงเรื่อง)
+    const gx = Number(params.gx), gy = Number(params.gy);
+    if (!Number.isInteger(gx) || !Number.isInteger(gy)) return { ok: false, reason: 'ตำแหน่งที่เลือกไม่ถูกต้อง' };
+    site = checkBuildSite(world, kId, type, gx, gy, ctx.balance.world);
+    if (!site.ok) return { ok: false, reason: site.reason };
+    if (!economy.canAfford(k, cost)) return { ok: false, reason: economy.notEnoughReason(k, cost, `ทรัพยากรไม่พอสร้าง${name}`) };
+  } else {
+    if (!economy.canAfford(k, cost)) return { ok: false, reason: economy.notEnoughReason(k, cost, `ทรัพยากรไม่พอสร้าง${name}`) };
+    site = findBuildSite(world, kId, type, ctx.balance.world);
+    // สัญญาณ "ที่ดินไม่พอ" ของ AI/หน้าต่าง มาจากการหาที่อัตโนมัติเท่านั้น (ผู้เล่นเลือกช่องผิดไม่ได้แปลว่าที่ไม่พอ)
+    if (!ctx.dryRun) {
+      k.society = k.society || {};
+      k.society.needsLand = !site.ok;
+    }
+    if (!site.ok) return { ok: false, reason: site.reason };
   }
-  if (!site.ok) return { ok: false, reason: site.reason };
-  if (ctx.dryRun) return { ok: true, data: { gx: site.gx, gy: site.gy } };
+  if (ctx.dryRun) return { ok: true, data: { gx: site.gx, gy: site.gy, door: { ...site.door } } };
 
   if (!economy.spend(ctx, kId, cost, 'build')) return { ok: false, reason: economy.notEnoughReason(k, cost, `ทรัพยากรไม่พอสร้าง${name}`) };
   const building = placeBuilding(world, kId, type, site, { id: nextId('bld'), claimRadius: ctx.balance.world.build.claimRadius, level: maxLevel(type) > 1 ? 1 : null });
@@ -121,3 +136,46 @@ function upgradeBuilding(ctx, params) {
 }
 
 export const constructionCommands = { build, upgradeBuilding };
+
+// ---------------------------------------------------------------------------
+// ข้อมูลให้ UI (docs/ENGINE.md §19) — pure: อ่านอย่างเดียว ใช้ได้ทั้งโหมดคนเดียวและออนไลน์ (โลกฝั่ง client)
+// อาร์กิวเมนต์แรกรับ gameState หรือ ctx ({ state, world }) ก็ได้ | world ไม่ส่ง = simulation.world
+// ---------------------------------------------------------------------------
+function resolve(stateOrCtx, world) {
+  const isCtx = stateOrCtx && typeof stateOrCtx === 'object' && 'state' in stateOrCtx && 'world' in stateOrCtx;
+  const state = isCtx ? stateOrCtx.state : stateOrCtx;
+  return { state, world: world ?? (isCtx ? stateOrCtx.world : null) ?? simulation.world };
+}
+
+/** ทุกช่องที่วางอาคารชนิดนี้ได้ตอนนี้ → [{ gx, gy }] (ตรงกับ canExecute('build', { buildingType, gx, gy }) ทีละช่อง ไม่นับราคา) */
+export function listBuildSites(stateOrCtx, kId, type, world) {
+  const r = resolve(stateOrCtx, world);
+  const bp = BUILDING_BLUEPRINTS[type];
+  if (!r.world?.grid?.length || !r.state?.kingdoms?.[kId] || !bp || type === 'townhall' || bp.legacy) return [];
+  return listSites(r.world, kId, type, BALANCE.world);
+}
+
+/** เตียงว่างของเมือง (≥ 0) */
+export function freeBeds(stateOrCtx, kId, world) {
+  const r = resolve(stateOrCtx, world);
+  if (!r.world?.grid?.length) return 0;
+  const pop = (r.world.agents ?? []).filter((a) => a.kingdom === kId).length;
+  return Math.max(0, bedsOf(r.world, kId) - pop);
+}
+
+/** ตำแหน่งคนประจำอาคาร: slots = ที่ต้องการทั้งหมด (อาคารที่เปิดอยู่) | staffed = มีคนประจำแล้ว (จากการจัดคนรายชั่วโมงของระบบชาวเมือง) */
+export function staffing(stateOrCtx, kId, world) {
+  const r = resolve(stateOrCtx, world);
+  if (!r.world?.grid?.length) return { slots: 0, staffed: 0 };
+  let slots = 0;
+  for (const b of kingdomBuildings(r.world, kId)) {
+    const staff = Number(BUILDING_BLUEPRINTS[b.type]?.staff) || 0;
+    const active = typeof economy.isBuildingActive === 'function' ? economy.isBuildingActive(b) : true;
+    if (staff > 0 && active) slots += staff;
+  }
+  const k = r.state?.kingdoms?.[kId];
+  const fromSociety = Number(k?.society?.staffed);
+  const counted = (r.world.agents ?? []).filter((a) => a.kingdom === kId && a.workplaceId).length;
+  const staffed = Number.isFinite(fromSociety) ? fromSociety : counted;
+  return { slots, staffed: Math.max(0, Math.min(slots, staffed)) };
+}

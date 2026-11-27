@@ -143,7 +143,7 @@ export function connectOnline({ world, onStatus = () => {} }) {
         return;
       }
       case 'event':
-        if (msg.type === 'toast' || msg.type === 'sfx') emit(msg.type, msg.payload);
+        if (msg.type === EVENTS.TOAST || msg.type === EVENTS.SFX || msg.type === EVENTS.QUEST) emit(msg.type, msg.payload);
         return;
       case 'error':
         emit(EVENTS.TOAST, { message: `⚠️ ${msg.message}`, tone: 'warn' });

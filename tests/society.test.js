@@ -8,8 +8,8 @@ import { clearListeners } from '@/game/core/events';
 import { BALANCE } from '@/game/config/balance';
 import { Simulation, simulation } from '@/game/sim/Simulation';
 import { executeCommand, canExecute, registerCommands } from '@/game/commands';
-import { agentsSystem, agentsCommands, isRestTime, isSheltered, wakeDelayMinutes } from '@/game/sim/systems/agents';
-import { constructionSystem, constructionCommands } from '@/game/sim/systems/construction';
+import { _internal, activityOf, agentsSystem, agentsCommands, isRestTime, isRestTimeFor, isSheltered, quitMinuteOfDay, wakeDelayMinutes } from '@/game/sim/systems/agents';
+import { constructionSystem, constructionCommands, freeBeds, listBuildSites, staffing } from '@/game/sim/systems/construction';
 import { buildingCost, economySystem } from '@/game/sim/systems/economy';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
 import { populationSystem, populationCommands, spawnCitizen } from '@/game/sim/systems/population';
@@ -296,32 +296,53 @@ describe('Simulation แยก (ไม่ใช้ singleton) ก็ใช้ร
 describe('indoors (ตัววาดข้ามคนที่อยู่ในบ้าน — ระบบเกมไม่อ่าน)', () => {
   const runTo = (sim, hourOfDay) => sim.runMinutes(((hourOfDay * 60 - (gameState.minutes % 1440)) + 1440) % 1440 || 1440);
 
-  it('กลางคืนคนที่พักในบ้านตัวเอง indoors = true, เช้าออกมาทำงาน indoors = false และตรงกับ isSheltered เสมอ', () => {
+  // indoors = พักในบ้านตัวเอง (isSheltered) หรืออยู่ในอาคารที่ทำงาน/โรงเรียน (task staff ที่ประตู) — §19
+  const inside = (a) => isSheltered(a) || (a.task === 'staff' && a.gx === a.target?.gx && a.gy === a.target?.gy);
+
+  it('กลางคืนคนที่พักในบ้านตัวเอง indoors = true, เช้าออกมาทำงาน indoors = false (ยกเว้นคนที่อยู่ในอาคารที่ทำงาน)', () => {
     const { sim, world } = setup({ seed: 97531 });
     sim.runMinutes(1440);
     runTo(sim, 23);
-    for (const a of world.agents) expect(a.indoors, a.id).toBe(isSheltered(a));
+    for (const a of world.agents) expect(a.indoors, a.id).toBe(inside(a));
     const night = world.agents.filter((a) => a.indoors).length;
     expect(night).toBeGreaterThan(world.agents.length / 2);
     runTo(sim, 10);
-    for (const a of world.agents) expect(a.indoors, a.id).toBe(isSheltered(a));
-    const working = world.agents.filter((a) => a.task !== 'rest');
+    for (const a of world.agents) expect(a.indoors, a.id).toBe(inside(a));
+    const working = world.agents.filter((a) => a.task !== 'rest' && a.task !== 'staff');
     expect(working.length).toBeGreaterThan(0);
     for (const a of working) expect(a.indoors, a.id).toBe(false);
     expect(world.agents.filter((a) => a.indoors).length).toBeLessThan(night);
   });
 
-  it('ผลเกมไม่ขึ้นกับ indoors: กลับค่าทุกนาทีแล้วแฮชผลเกม (ไม่นับ indoors) ยังเท่าเดิม', () => {
-    const hash = (world) => crypto.createHash('sha256').update(JSON.stringify({ s: gameState, a: world.agents, g: world.grid, m: world.monsters, d: world.drops }, (key, value) => (key === 'indoors' ? undefined : value))).digest('hex');
+  it('ผลเกมไม่ขึ้นกับ indoors / activity: เปลี่ยนค่าทุกนาทีแล้วแฮชผลเกม (ไม่นับสองฟิลด์นี้) ยังเท่าเดิม', () => {
+    const hash = (world) => crypto.createHash('sha256').update(JSON.stringify({ s: gameState, a: world.agents, g: world.grid, m: world.monsters, d: world.drops }, (key, value) => (key === 'indoors' || key === 'activity' ? undefined : value))).digest('hex');
     const runA = setup({ seed: 4242, mapSize: 28, n: 3 });
     runA.sim.runMinutes(2 * 1440);
     const a = hash(runA.world);
     const runB = setup({ seed: 4242, mapSize: 28, n: 3 });
     for (let m = 0; m < 2 * 1440; m++) {
-      for (const ag of runB.world.agents) ag.indoors = !ag.indoors;
+      for (const ag of runB.world.agents) { ag.indoors = !ag.indoors; ag.activity = m % 2 ? 'flee' : 'work:farm'; }
       runB.sim.runMinutes(1);
     }
     expect(hash(runB.world)).toBe(a);
+  });
+
+  it('ไม่มีไฟล์ระบบเกมอ่าน activity (นอกจากตัวตั้งค่าใน agents.js / citizens.js, ป้าย/ตรวจเซฟ และ server ที่ส่งให้ client)', () => {
+    const roots = ['game/sim', 'game/ai', 'game/commands', 'game/core', 'game/persistence', 'server'].map((p) => path.resolve(p));
+    const offenders = [];
+    const walk = (dir) => {
+      if (!fs.existsSync(dir)) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(js|ts)$/.test(e.name) && /\.activity\b/.test(fs.readFileSync(p, 'utf8'))) offenders.push(path.relative(process.cwd(), p).split(path.sep).join('/'));
+      }
+    };
+    roots.forEach(walk);
+    // game/core/protocol.js = รายชื่อฟิลด์ที่ server ส่งให้ client (AGENT_FIELDS) เท่านั้น
+    const allowed = ['game/sim/systems/agents.js', 'game/sim/world/citizens.js', 'game/core/protocol.js', 'server/net.ts'];
+    // ป้ายภาษาไทย (game/ai/dialogue — ผู้ช่วย2) และตัวตรวจเซฟอ่านเพื่อแสดง/ตรวจรูปแบบเท่านั้น
+    expect(offenders.filter((p) => !allowed.includes(p) && !p.startsWith('game/ai/dialogue/') && !p.startsWith('game/persistence/'))).toEqual([]);
   });
 
   it('ไม่มีไฟล์ระบบเกมอ่าน indoors (นอกจากตัวตั้งค่าใน agents.js / citizens.js)', () => {
@@ -472,5 +493,242 @@ describe('บ้านอัปเกรด (docs/ENGINE.md §18)', () => {
       return snapshot(world);
     };
     expect(run()).toBe(run());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// §19 รอบ "ผู้เล่นเล่นเอง": ชาวเมืองดูมีเหตุผล + build เลือกช่อง + ข้อมูลให้ UI
+// ---------------------------------------------------------------------------
+const toMinuteOfDay = (hh, mm = 0) => ((hh * 60 + mm - (gameState.minutes % 1440)) + 1440) % 1440 || 1440;
+const plenty = (k) => { Object.assign(k.resources, { wood: 500, stone: 500, gold: 500, food: 300, herbs: 50 }); };
+
+describe('ชาวเมือง §19: ทำงานในอาคาร / ทยอยเลิกงาน / จำจุดอันตราย / activity', () => {
+  const ACTIVITY = /^(gather:[a-z_]+|work:[a-z_]+|carry:(food|wood|stone|gold|herbs|crystal)|home|sleep|school|guild|flee|idle|play)$/;
+
+  it('ประชากรเริ่มต้น 7 คนต่อเมือง มีเตียงพอ ไม่มีคนไร้บ้าน ทุกระดับความยาก', () => {
+    for (const difficulty of ['normal', 'rich', 'hard']) {
+      const { world } = setup({ seed: 97531, difficulty });
+      for (const kId of ids(3)) {
+        const people = world.agents.filter((a) => a.kingdom === kId);
+        expect(people.length, `${difficulty} ${kId}`).toBe(7);
+        expect(bedsOf(world, kId)).toBeGreaterThanOrEqual(7);
+        expect(people.filter((a) => !a.homeId).length, `${difficulty} ${kId} ไร้บ้าน`).toBe(0);
+      }
+    }
+  });
+
+  it('คนประจำอาคารอยู่ในอาคาร (indoors) ไม่ยืนซ้อนหน้าประตู | ครบกะเดินขนผลผลิตไปลานแล้วกลับเข้าอาคาร', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    for (const type of ['farm', 'farm', 'lumber_camp']) { plenty(k); expect(executeCommand('K1', 'build', { buildingType: type }, { source: 'ai' }).ok).toBe(true); }
+    sim.runMinutes(toMinuteOfDay(9));
+    const carried = new Set();
+    const backInside = new Set();
+    const tripped = new Set();
+    let insideStaff = 0;
+    for (let m = 0; m < 8 * 60; m++) {
+      sim.runMinutes(1);
+      for (const a of world.agents) {
+        if (a.task === 'staff') {
+          expect(a.indoors, a.id).toBe(true);
+          expect(a.activity, a.id).toMatch(/^(work:|school$)/);
+          insideStaff++;
+          if (tripped.has(a.id)) backInside.add(a.id);
+        }
+        if (a.task === 'toStore' && a.workplaceId && a.carryAmount === 0 && a.carrying) {
+          carried.add(a.carrying);
+          tripped.add(a.id);
+          expect(a.activity).toMatch(/^carry:(food|wood)$/);
+        }
+      }
+      // คนที่ตัววาดเห็นไม่มีใครยืนหน้าประตูอาคารที่ทำงาน (staff ทั้งหมดอยู่ข้างใน)
+      expect(world.agents.filter((a) => a.task === 'staff' && !a.indoors).length).toBe(0);
+    }
+    expect(insideStaff).toBeGreaterThan(100);
+    expect([...carried].sort()).toEqual(['berry', 'oak']);
+    expect(backInside.size).toBeGreaterThan(0);
+  });
+
+  it('ของที่คนประจำอาคารขน (carryAmount 0) ส่งแล้วไม่บวกทรัพยากรซ้ำ | ของจากการเก็บจริงยังบวกตามเดิม', () => {
+    setup({ seed: 97531 });
+    const ctx = simulation.context();
+    const k = gameState.kingdoms.K1;
+    const agent = simulation.world.agents.find((a) => a.kingdom === 'K1');
+    const food0 = k.resources.food;
+    Object.assign(agent, { carrying: 'berry', carryAmount: 0 });
+    _internal.deliver(ctx, agent);
+    expect(k.resources.food).toBe(food0);
+    expect(agent.carrying).toBeNull();
+    Object.assign(agent, { carrying: 'berry', carryAmount: 1 });
+    _internal.deliver(ctx, agent);
+    expect(k.resources.food).toBeGreaterThan(food0);
+  });
+
+  it('เลิกงานทยอยช่วง 20–21 น. ตามคน: ไม่มีใครทำงานหลังเวลาเลิกของตัวเอง ไม่ทิ้งงานเก็บกลางคัน และคนบ้านเดียวกันไม่ออกเดินพร้อมกันเกิน 2 คน', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    for (let i = 0; i < 4; i++) { plenty(k); executeCommand('K1', 'build', { buildingType: 'house' }, { source: 'ai' }); }
+    sim.runMinutes(1440 + toMinuteOfDay(17));
+    const quits = world.agents.map((a) => quitMinuteOfDay(a, A));
+    for (const q of quits) {
+      expect(q).toBeGreaterThanOrEqual(A.restStartHour * 60 - A.quitSpreadMinutes);
+      expect(q).toBeLessThan(A.restStartHour * 60);
+    }
+    expect(new Set(quits).size).toBeGreaterThan(world.agents.length / 3);
+    const prevTask = new Map(world.agents.map((a) => [a.id, a.task]));
+    const homeStart = new Map();
+    const problems = [];
+    for (let m = 0; m < 5 * 60; m++) {
+      sim.runMinutes(1);
+      for (const a of world.agents) {
+        const before = prevTask.get(a.id);
+        const healthy = !a.isSick && !(a.injuredUntil > gameState.minutes);
+        if (isRestTimeFor(a, gameState.minutes, A) && ['gather', 'toGather', 'staff', 'toStaff'].includes(a.task)) problems.push(`${a.id} ${a.task} หลังเลิกงาน`);
+        // เก็บของจบได้ทางเดียว: เก็บเสร็จแล้วขนไปส่ง (หนีมอน = toStore ไม่ถือของ ก็นับว่าไม่ใช่ทิ้งเพราะเลิกงาน)
+        if (healthy && before === 'gather' && a.task !== 'gather' && a.task !== 'toStore') problems.push(`${a.id} ทิ้งงาน gather → ${a.task}`);
+        if (before !== 'toHome' && a.task === 'toHome' && a.homeId) {
+          const k2 = `${a.homeId}@${gameState.minutes}`;
+          homeStart.set(k2, (homeStart.get(k2) || 0) + 1);
+        }
+        prevTask.set(a.id, a.task);
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(Math.max(0, ...homeStart.values())).toBeLessThanOrEqual(2);
+  });
+
+  it('หนีมอนแล้วจำจุดอันตราย: activity flee, agent.danger มีเวลาหมด และรอบถัดไปไม่เลือกแหล่งในระยะจุดนั้นจนกว่าจะหมดเวลา', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    sim.runMinutes(toMinuteOfDay(9));
+    let a = null;
+    for (let m = 0; m < 240 && !a; m++) {
+      sim.runMinutes(1);
+      a = world.agents.find((x) => x.kingdom === 'K1' && x.task === 'gather' && !x.workplaceId && x.target?.objType !== 'fish') ?? null;
+    }
+    expect(a, 'มีคนกำลังเก็บของ').toBeTruthy();
+    const mon = { id: 'mon_test', type: 'slime', name: 'สไลม์', gx: a.gx + 1, gy: a.gy, hp: 10, maxHp: 10 };
+    world.monsters.push(mon);
+    sim.runMinutes(1);
+    expect(a.task).toBe('toStore');
+    expect(a.target.flee).toBe(true);
+    expect(a.activity).toBe('flee');
+    expect(a.danger).toMatchObject({ gx: Math.round(mon.gx), gy: Math.round(mon.gy) });
+    expect(a.danger.until).toBeGreaterThanOrEqual(gameState.minutes - 1 + A.dangerMemoryMinutes);
+    expect(a.danger.until).toBeLessThanOrEqual(gameState.minutes + A.dangerMemoryMinutes);
+    world.monsters.length = 0;
+    const R = A.dangerMemoryRadius;
+    const targets = [];
+    for (let m = 0; m < 150; m++) {
+      sim.runMinutes(1);
+      if (a.task === 'toGather' && a.danger && gameState.minutes < a.danger.until) targets.push({ ...a.target });
+    }
+    expect(targets.length).toBeGreaterThan(0);
+    for (const t of targets) expect(Math.max(Math.abs(t.gx - a.danger.gx), Math.abs(t.gy - a.danger.gy)), `${t.gx},${t.gy}`).toBeGreaterThan(R);
+  });
+
+  it('ถือของยืนบนช่องส่งของอยู่แล้ว (ตกปลาจากลาน) → เดินไปส่งที่ประตูศาลากลาง/ช่องอื่น ไม่ส่งที่ช่องเดิม', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    sim.runMinutes(toMinuteOfDay(9));
+    const hall = townHallOf(world, 'K1');
+    const a = world.agents.find((x) => x.kingdom === 'K1');
+    const spot = [[2, 2], [-2, 2], [2, -2], [-2, -2]].map(([dx, dy]) => getTile(world, hall.gx + dx, hall.gy + dy)).find((t) => t?.reserved === 'plaza' && tileIsWalkable(t));
+    expect(spot).toBeTruthy();
+    Object.assign(a, { gx: spot.gx, gy: spot.gy, carrying: 'fish', carryAmount: 1, task: 'idle', target: null, path: [], waitUntil: 0 });
+    sim.runMinutes(1);
+    expect(a.task).toBe('toStore');
+    expect(Math.abs(a.target.gx - spot.gx) + Math.abs(a.target.gy - spot.gy)).toBeGreaterThanOrEqual(2);
+    expect(a.activity).toBe('carry:food');
+  });
+
+  it('เด็กไปโรงเรียนช่วงเวลาเรียนถ้าเมืองมีโรงเรียน (อยู่ในอาคาร activity school) นอกเวลาเรียนไม่อยู่โรงเรียน', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    plenty(k);
+    expect(executeCommand('K1', 'build', { buildingType: 'school' }, { source: 'ai' }).ok).toBe(true);
+    const kids = world.agents.filter((a) => a.kingdom === 'K1').slice(0, 3);
+    for (const kid of kids) { kid.age = 6; kid.workplaceId = null; }
+    sim.runMinutes(toMinuteOfDay(10));
+    sim.runMinutes(120);
+    for (const kid of kids) {
+      expect(kid.task, kid.id).toBe('staff');
+      expect(kid.target.kind).toBe('school');
+      expect(kid.indoors).toBe(true);
+      expect(kid.activity).toBe('school');
+    }
+    sim.runMinutes(toMinuteOfDay(17));
+    for (const kid of kids) expect(kid.activity, kid.id).not.toBe('school');
+  });
+
+  it('activity ทุกคนตรงรูปแบบรหัสและตรงกับสิ่งที่ทำ (เก็บของ = gather:<วัตถุ>, กลางคืนในบ้าน = sleep, ประจำอาคาร = work:<อาคาร>)', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    plenty(k);
+    executeCommand('K1', 'build', { buildingType: 'farm' }, { source: 'ai' });
+    const seen = new Set();
+    for (let m = 0; m < 2 * 1440; m += 7) {
+      sim.runMinutes(7);
+      const ctx = simulation.context();
+      for (const a of world.agents) {
+        expect(a.activity, `${a.id} ${a.task}`).toMatch(ACTIVITY);
+        expect(a.activity).toBe(activityOf(ctx, a));
+        if (a.task === 'gather') expect(a.activity).toBe(`gather:${a.target.objType}`);
+        if (a.task === 'staff' && a.target?.kind === 'staff') expect(a.activity).toBe(`work:${buildingById(world, a.target.buildingId).type}`);
+        if (a.task === 'rest' && a.homeId && (gameState.minutes % 1440) >= 22 * 60) expect(a.activity).toBe('sleep');
+        seen.add(a.activity.split(':')[0]);
+      }
+    }
+    for (const kind of ['gather', 'work', 'carry', 'home', 'sleep']) expect(seen.has(kind), kind).toBe(true);
+  });
+});
+
+describe('build เลือกช่อง + ข้อมูลให้ UI (§19)', () => {
+  it('build ส่งพิกัด: วางตรงช่องที่เลือก | dryRun ไม่แตะ state/rng ได้ประตู | ช่องผิดบอกเหตุผลของช่องก่อนเรื่องราคา | พิกัดผิดรูป | needsLand ไม่เปลี่ยน', () => {
+    const { world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    plenty(k);
+    const sites = listBuildSites(gameState, 'K1', 'house', world);
+    expect(sites.length).toBeGreaterThan(3);
+    const pick = sites[sites.length - 1];
+    const before = snapshot(world);
+    const rng0 = JSON.stringify(simulation.rng.getState());
+    const dry = canExecute('K1', 'build', { buildingType: 'house', gx: pick.gx, gy: pick.gy });
+    expect(dry.ok, dry.reason).toBe(true);
+    expect(dry.data).toMatchObject({ gx: pick.gx, gy: pick.gy });
+    expect(dry.data.door).toBeTruthy();
+    expect(snapshot(world)).toBe(before);
+    expect(JSON.stringify(simulation.rng.getState())).toBe(rng0);
+    k.society = { ...(k.society ?? {}), needsLand: true };
+    const res = executeCommand('K1', 'build', { buildingType: 'house', gx: pick.gx, gy: pick.gy }, { source: 'player' });
+    expect(res.ok, res.reason).toBe(true);
+    expect(getTile(world, pick.gx, pick.gy).building).toMatchObject({ type: 'house', kingdom: 'K1', level: 1 });
+    expect(k.society.needsLand).toBe(true);
+    expect(canExecute('K1', 'build', { buildingType: 'house', gx: pick.gx, gy: pick.gy }).reason).toMatch(/มีอาคาร/);
+    // ไม่มีเงิน: ช่องผิด → เหตุผลของช่อง | ช่องถูก → เหตุผลเรื่องราคา
+    Object.assign(k.resources, { wood: 0, stone: 0, gold: 0 });
+    const hall = townHallOf(world, 'K1');
+    expect(canExecute('K1', 'build', { buildingType: 'house', gx: hall.gx + 1, gy: hall.gy }).reason).toMatch(/ลาน/);
+    const good = listBuildSites(gameState, 'K1', 'house', world)[0];
+    expect(canExecute('K1', 'build', { buildingType: 'house', gx: good.gx, gy: good.gy }).reason).toMatch(/ไม่พอ/);
+    for (const bad of [{ gx: 1.5, gy: 2 }, { gx: 'a', gy: 2 }, { gx: 3 }]) expect(canExecute('K1', 'build', { buildingType: 'house', ...bad }).reason).toMatch(/ตำแหน่ง/);
+  });
+
+  it('listBuildSites / freeBeds / staffing: รับ gameState หรือ ctx | ไม่แก้ state | ค่าตรงกับโลกจริง', () => {
+    const { sim, world } = setup({ seed: 97531 });
+    const k = gameState.kingdoms.K1;
+    for (const type of ['farm', 'lumber_camp']) { plenty(k); executeCommand('K1', 'build', { buildingType: type }, { source: 'ai' }); }
+    sim.runMinutes(3 * 60);
+    const before = snapshot(world);
+    const ctx = simulation.context();
+    expect(listBuildSites(ctx, 'K1', 'house')).toEqual(listBuildSites(gameState, 'K1', 'house', world));
+    expect(listBuildSites(gameState, 'K9', 'house', world)).toEqual([]);
+    expect(listBuildSites(gameState, 'K1', 'townhall', world)).toEqual([]);
+    const pop = world.agents.filter((a) => a.kingdom === 'K1').length;
+    expect(freeBeds(gameState, 'K1', world)).toBe(Math.max(0, bedsOf(world, 'K1') - pop));
+    expect(freeBeds(ctx, 'K1')).toBe(freeBeds(gameState, 'K1', world));
+    const st = staffing(gameState, 'K1', world);
+    expect(st.slots).toBe((BUILDING_BLUEPRINTS.farm.staff || 0) + (BUILDING_BLUEPRINTS.lumber_camp.staff || 0));
+    expect(st.staffed).toBe(Math.min(st.slots, k.society.staffed));
+    expect(st.staffed).toBe(world.agents.filter((a) => a.kingdom === 'K1' && a.workplaceId).length);
+    expect(snapshot(world)).toBe(before);
   });
 });

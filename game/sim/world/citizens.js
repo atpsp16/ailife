@@ -64,5 +64,8 @@ export function createCitizen({ id, name, kingdom, gx, gy, age, minutes, job, rn
     waitUntil: 0,
     // ตัววาดข้ามคนที่อยู่ในบ้าน (agents.js อัปเดตทุก step) ระบบเกมไม่อ่าน — อยู่ท้ายสุดเพื่อให้ลำดับฟิลด์หลังเซฟ/โหลดเหมือนเดิม
     indoors: false,
+    // §19: รหัสกิจกรรมสำหรับ UI/ตัววาด (agents.js อัปเดตทุก step ระบบเกมไม่อ่าน) | จุดที่เพิ่งหนีมอน { gx, gy, until } หรือ null
+    activity: age < balance.society.age.adultAge ? 'play' : 'idle',
+    danger: null,
   };
 }

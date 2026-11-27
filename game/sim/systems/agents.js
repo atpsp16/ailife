@@ -8,6 +8,14 @@
 //   toHome    → MOVING    กลับบ้าน (กลางคืน/ป่วย/บาดเจ็บ)      rest   → RESTING  พักจนถึงเช้า/หายดี
 //   toHunt    → MOVING    สมาชิกกิลด์ไปหามอน/คริสตัล          fight  → WORKING  ยืนสู้ (ระบบกิลด์ตัดสินผล)
 //   wander    → MOVING    เด็กเดินเล่นบนลาน
+// §19 (ผู้เล่นเล่นเอง):
+//   - คนประจำอาคารทำงาน "ในอาคาร" (indoors) ครบกะแล้วเดินขนผลผลิตไปส่งที่ลาน (carryAmount = 0: ภาพเท่านั้น
+//     เศรษฐกิจคิดผลผลิตอาคารจากสัดส่วนแรงงานแยกอยู่แล้ว) แล้วเดินกลับเข้าอาคาร
+//   - เลิกงานทยอยตามคน (quitMinuteOfDay) + ไม่เริ่มรอบเก็บ/เดินไปอาคารถ้าไม่ทันก่อนเลิก → กลับบ้านก่อน
+//   - หนีมอนแล้วจำจุดอันตราย (agent.danger) ไม่กลับไปเก็บของแถวนั้นจนหมดเวลา
+//   - ขนของตอนยืนบนช่องส่งของอยู่แล้ว (ตกปลาบนลาน) → เดินไปส่งที่ศาลากลาง/ช่องอื่น ไม่ส่งที่เดิม
+//   - เด็กไปโรงเรียนช่วงกลางวันถ้าเมืองมีโรงเรียน (ในอาคาร)
+//   - agent.activity = รหัสสั้นของสิ่งที่ทำอยู่ (activityOf) สำหรับ UI/ตัววาดเท่านั้น — ระบบเกมห้ามอ่าน
 // การเดิน: ความเร็วคงที่ต่อ step ถ้าระยะถึงจุดถัดไป ≤ ระยะที่เดินได้ ให้ถึงทันทีแล้วใช้ระยะที่เหลือเดินต่อ
 //   → ไม่มีการเลยเป้าแล้วเดินกลับไปมา (QA 4) และผลเหมือนกันทุก FPS
 // state ที่ต้องเซฟอยู่ในตัว agent ทั้งหมด (task, target, path, workLeft, waitUntil, carrying, carryAmount, workplaceId)
@@ -44,6 +52,8 @@ const STATE_OF = {
   toHome: 'MOVING', rest: 'RESTING', toHunt: 'MOVING', fight: 'WORKING', wander: 'MOVING',
 };
 const MOVING_TASKS = new Set(['toGather', 'toStore', 'toStaff', 'toHome', 'toHunt', 'wander']);
+/** ผลผลิตอาคาร → ชนิดของที่ถือ (ไอคอนเดิมของตัววาด) */
+const PRODUCE_CARRY = { food: 'berry', wood: 'oak', stone: 'stone', gold: 'gold_ore', herbs: 'herb' };
 /** task ที่ถูกขัดได้เมื่อถึงเวลาพักหรือทำงานไม่ได้ */
 const INTERRUPTIBLE = new Set(['idle', 'toGather', 'gather', 'toStaff', 'staff', 'toHunt', 'fight', 'wander']);
 
@@ -99,6 +109,35 @@ export function forgetAgent(agent) {
 export function wakeDelayMinutes(agent, A) {
   const spread = Math.floor(A.wakeSpreadMinutes ?? 0);
   return spread > 1 ? (idOrder(agent.id) * 37) % spread : 0;
+}
+
+const minuteOfDay = (minutes) => ((minutes % 1440) + 1440) % 1440;
+
+/** นาทีของวันที่คนนี้เลิกงาน: ทยอยเลิกช่วง (restStartHour − quitSpreadMinutes) ถึง restStartHour (คงที่ต่อคน จาก id) */
+export function quitMinuteOfDay(agent, A) {
+  const end = A.restStartHour * 60;
+  const spread = Math.floor(A.quitSpreadMinutes ?? 0);
+  return spread > 1 ? end - spread + ((idOrder(agent.id) * 53) % spread) : end;
+}
+
+/** ถึงเวลาพักของคนนี้หรือยัง (ตั้งแต่เวลาเลิกงานของตัวเองจนถึง restEndHour) */
+export function isRestTimeFor(agent, minutes, A) {
+  const mod = minuteOfDay(minutes);
+  const start = quitMinuteOfDay(agent, A);
+  const end = A.restEndHour * 60;
+  return start > end ? mod >= start || mod < end : mod >= start && mod < end;
+}
+
+/** นาทีที่เหลือก่อนเลิกงานของคนนี้ (เรียกเฉพาะช่วงทำงาน) */
+function minutesToQuit(ctx, agent) {
+  return quitMinuteOfDay(agent, ctx.balance.world.agents) - minuteOfDay(ctx.minutes);
+}
+
+/** ยังอยู่ในช่วงตื่นทยอย (หลัง restEndHour แต่ยังไม่ถึงเวลาตื่นของตัวเอง) */
+function beforeOwnWake(ctx, agent) {
+  const A = ctx.balance.world.agents;
+  const sinceWake = minuteOfDay(ctx.minutes) - A.restEndHour * 60;
+  return sinceWake >= 0 && sinceWake < wakeDelayMinutes(agent, A);
 }
 
 export function isRestTime(hour, A) {
@@ -182,7 +221,8 @@ function startMove(ctx, agent, task, target) {
   return true;
 }
 
-function goHome(ctx, agent) {
+/** กลับบ้าน | until = เวลา (นาทีเกม) ที่ต้องพักอยู่บ้านอย่างน้อยถึง (กลับก่อนเลิกงานเพราะทำรอบใหม่ไม่ทัน) */
+function goHome(ctx, agent, until = null) {
   const world = ctx.world;
   const home = buildingById(world, agent.homeId);
   let dest = home?.door && home.kingdom === agent.kingdom ? home.door : null;
@@ -193,21 +233,33 @@ function goHome(ctx, agent) {
       dest = { gx: (idx / worldSize(world)) | 0, gy: idx % worldSize(world) };
     }
   }
+  const extra = until != null ? { until } : {};
   if (!dest || (agent.gx === dest.gx && agent.gy === dest.gy)) {
-    setTask(agent, 'rest', dest ? { kind: 'home', gx: dest.gx, gy: dest.gy } : null);
+    setTask(agent, 'rest', dest ? { kind: 'home', gx: dest.gx, gy: dest.gy, ...extra } : (until != null ? { kind: 'none', ...extra } : null));
     return true;
   }
-  if (startMove(ctx, agent, 'toHome', { kind: 'home', gx: dest.gx, gy: dest.gy })) return true;
+  if (startMove(ctx, agent, 'toHome', { kind: 'home', gx: dest.gx, gy: dest.gy, ...extra })) return true;
   // เดินไปบ้านไม่ได้ (เช่น ถูกตัดขาด) ก็พักตรงที่อยู่
-  setTask(agent, 'rest', null);
+  setTask(agent, 'rest', until != null ? { kind: 'none', ...extra } : null);
   return true;
 }
 
-function goStore(ctx, agent) {
+/**
+ * เดินไปลาน/คลัง: ส่งของที่ถือ หรือหนีมอน (flee)
+ * ถือของอยู่บนช่องส่งของอยู่แล้ว (ตกปลาจากลาน, อาคารที่ประตูเป็นคลัง) → ไปส่งที่ประตูศาลากลาง หรือช่องส่งของที่ห่าง ≥ 2 ช่อง
+ */
+function goStore(ctx, agent, { flee = false } = {}) {
   const world = ctx.world;
   const set = storeTiles(ctx, agent.kingdom);
   const A = ctx.balance.world.agents;
-  const hit = findNearest(world, agent, (t, gx, gy) => set.has(keyOf(world, gx, gy)), { maxNodes: A.searchMaxNodes * 2 });
+  const ax = Math.round(agent.gx), ay = Math.round(agent.gy);
+  const elsewhere = !flee && !!agent.carrying && set.has(keyOf(world, ax, ay));
+  if (elsewhere) {
+    const door = townHallOf(world, agent.kingdom)?.door;
+    if (door && Math.abs(door.gx - ax) + Math.abs(door.gy - ay) >= 2 && set.has(keyOf(world, door.gx, door.gy))
+      && startMove(ctx, agent, 'toStore', { kind: 'store', gx: door.gx, gy: door.gy })) return true;
+  }
+  const hit = findNearest(world, agent, (t, gx, gy) => set.has(keyOf(world, gx, gy)) && (!elsewhere || Math.abs(gx - ax) + Math.abs(gy - ay) >= 2), { maxNodes: A.searchMaxNodes * 2 });
   if (!hit) {
     // ไม่มีทางกลับไปส่ง: ทิ้งของ (กันวนหาทางทุก step)
     agent.carrying = null;
@@ -215,7 +267,7 @@ function goStore(ctx, agent) {
     idleFor(ctx, agent, A.idleRetryMinutes);
     return false;
   }
-  setTask(agent, 'toStore', { kind: 'store', gx: hit.gx, gy: hit.gy }, hit.path);
+  setTask(agent, 'toStore', flee ? { kind: 'store', gx: hit.gx, gy: hit.gy, flee: true } : { kind: 'store', gx: hit.gx, gy: hit.gy }, hit.path);
   return true;
 }
 
@@ -224,6 +276,17 @@ function goGather(ctx, agent, kingdom) {
   const A = ctx.balance.world.agents;
   const danger = (world.monsters ?? []).map((m) => [m.gx, m.gy]);
   const avoid = A.monsterAvoidRadius;
+  // จุดที่เพิ่งหนีมอนมา (จำไว้ dangerMemoryMinutes) ไม่กลับไปเก็บของแถวนั้น
+  const mem = agent.danger && agent.danger.until > ctx.minutes ? agent.danger : null;
+  const memR = A.dangerMemoryRadius ?? 0;
+  // ทางเดินก็เลี่ยงเขตมอน (ตอนนี้) และจุดที่จำไว้ — ไม่งั้นเป้าอยู่นอกเขตแต่เดินผ่านมอนแล้วต้องหนีอีก
+  // เขตที่คนนี้ยืนอยู่ข้างในแล้วไม่นับ (ไม่งั้นเดินออกไม่ได้)
+  const ax = Math.round(agent.gx), ay = Math.round(agent.gy);
+  const pathR = Math.ceil(A.fleeRadius ?? 0);
+  const zones = danger.map(([mx, my]) => [Math.round(mx), Math.round(my), pathR]);
+  if (mem) zones.push([mem.gx, mem.gy, memR]);
+  const active = zones.filter(([zx, zy, r]) => r > 0 && Math.max(Math.abs(zx - ax), Math.abs(zy - ay)) > r);
+  const avoidPath = active.length ? (gx, gy) => active.some(([zx, zy, r]) => Math.abs(zx - gx) <= r && Math.abs(zy - gy) <= r) : null;
   const plans = gatherPlans(ctx, agent, kingdom).map((wanted) => {
     const types = new Set(wanted);
     return { types, fishing: types.has('fish') };
@@ -236,27 +299,85 @@ function goGather(ctx, agent, kingdom) {
   // BFS รอบเดียวแทนการค้นทีละแผน (ผลเท่าเดิม) — ทรัพยากรใกล้หมดในเมืองใหญ่ไม่ต้องค้นทั้งแผนที่ 3 รอบต่อคน
   const hit = findNearestRanked(world, agent, (t, gx, gy) => {
     if (danger.some(([mx, my]) => Math.abs(mx - gx) <= avoid && Math.abs(my - gy) <= avoid)) return -1;
+    if (mem && Math.abs(mem.gx - gx) <= memR && Math.abs(mem.gy - gy) <= memR) return -1;
     const used = reservations.get(keyOf(world, gx, gy)) || 0;
     for (let i = 0; i < plans.length; i++) if (matches(plans[i], t, gx, gy, used)) return i;
     return -1;
-  }, { maxNodes: A.searchMaxNodes, maxDistance: A.searchMaxDistance });
+  }, { maxNodes: A.searchMaxNodes, maxDistance: A.searchMaxDistance, avoid: avoidPath });
   if (!hit) return false;
   const { types } = plans[hit.rank];
   const objType = hit.tile.object && types.has(hit.tile.object.type) ? hit.tile.object.type : 'fish';
+  // เดินไป + เก็บ ต้องเสร็จก่อนเลิกงาน (ขนกลับหลังเลิกได้) ไม่งั้นไม่เริ่ม — กันทิ้งงานกลางคันตอนค่ำ
+  const need = hit.path.length / walkSpeed(ctx, agent) + (A.gatherMinutes[OBJECT_GROUP[objType] ?? 'berry'] ?? 45);
+  if (need > minutesToQuit(ctx, agent)) return 'late';
   setTask(agent, 'toGather', { kind: 'gather', gx: hit.gx, gy: hit.gy, objType, res: keyOf(world, hit.gx, hit.gy) }, hit.path);
   return true;
 }
 
-function goStaff(ctx, agent, building) {
+/** ไปประจำอาคาร (หรือเด็กไปโรงเรียน: kind 'school') → 'late' ถ้าเดินไปถึงแล้วเหลือเวลาทำงานไม่ถึง minStaffMinutes */
+function goStaff(ctx, agent, building, kind = 'staff') {
+  const A = ctx.balance.world.agents;
   const dest = building.door;
   if (!dest) return false;
-  const target = { kind: 'staff', gx: dest.gx, gy: dest.gy, buildingId: building.id };
+  const target = { kind, gx: dest.gx, gy: dest.gy, buildingId: building.id, buildingType: building.type };
+  const shift = kind === 'school' ? schoolMinutesLeft(ctx) : shiftMinutes(agent, A);
   if (agent.gx === dest.gx && agent.gy === dest.gy) {
     setTask(agent, 'staff', target);
-    agent.workLeft = ctx.balance.world.agents.staffShiftMinutes;
+    agent.workLeft = shift;
     return true;
   }
-  return startMove(ctx, agent, 'toStaff', target);
+  const path = findPath(ctx.world, agent, target, { maxNodes: A.searchMaxNodes * 2 });
+  if (!path) return false;
+  if (path.length / walkSpeed(ctx, agent) + (A.minStaffMinutes ?? 0) > minutesToQuit(ctx, agent)) return 'late';
+  setTask(agent, 'toStaff', target, path);
+  return true;
+}
+
+/** ความยาวกะต่อคน (คงที่ต่อคน ± staffShiftJitterMinutes) — คนประจำอาคารเดียวกันไม่ออกมาขนของพร้อมกันทุกรอบ */
+function shiftMinutes(agent, A) {
+  const j = Math.floor(A.staffShiftJitterMinutes ?? 0);
+  return A.staffShiftMinutes + (j > 0 ? ((idOrder(agent.id) * 29) % (2 * j + 1)) - j : 0);
+}
+
+/** นาทีที่เหลือของเวลาเรียน (0 = นอกเวลาเรียน) */
+function schoolMinutesLeft(ctx) {
+  const [from, to] = ctx.balance.world.agents.schoolHours ?? [0, 0];
+  const mod = minuteOfDay(ctx.minutes);
+  return mod >= from * 60 && mod < to * 60 ? to * 60 - mod : 0;
+}
+
+/** โรงเรียนของเมือง (หลังแรกตาม id) */
+function schoolOf(ctx, kId) {
+  let best = null;
+  for (const b of kingdomBuildings(ctx.world, kId)) {
+    if (b.type === 'school' && b.door && (!best || idOrder(b.id) < idOrder(best.id))) best = b;
+  }
+  return best;
+}
+
+/** ครบกะประจำอาคาร: อาคารที่มีผลผลิต → ขนผลผลิตไปส่งที่ลาน (ภาพเท่านั้น) | ไม่มีผลผลิต/โรงเรียน → ว่าง (ตัดสินใจใหม่) */
+function finishShift(ctx, agent) {
+  const t = agent.target;
+  const b = t?.kind === 'staff' ? buildingById(ctx.world, t.buildingId) : null;
+  const produce = b ? produceCarryOf(b) : null;
+  if (produce) {
+    agent.carrying = produce;
+    agent.carryAmount = 0; // ไม่บวกทรัพยากรซ้ำ (economy คิดผลผลิตอาคารแล้ว)
+    goStore(ctx, agent);
+    return;
+  }
+  setTask(agent, 'idle');
+  agent.waitUntil = ctx.minutes;
+}
+
+/** ของที่คนประจำอาคารถือออกมา (ผลผลิตหลักของอาคาร) หรือ null */
+function produceCarryOf(building) {
+  const y = BUILDING_BLUEPRINTS[building.type]?.yield;
+  if (!y) return null;
+  let best = null, top = 0;
+  for (const [res, v] of Object.entries(y)) if (PRODUCE_CARRY[res] && Number(v) > top) { best = res; top = Number(v); }
+  if (!best) return null;
+  return best === 'food' && building.type === 'fishing_dock' ? 'fish' : PRODUCE_CARRY[best];
 }
 
 function goHunt(ctx, agent, task) {
@@ -283,8 +404,12 @@ function decide(ctx, agent, kingdom) {
   const A = ctx.balance.world.agents;
   if (agent.carrying) return goStore(ctx, agent);
   const child = isChild(ctx, agent);
-  if (isRestTime(ctx.hour, A) || (!child && !canWork(ctx, agent))) return goHome(ctx, agent);
+  if (isRestTimeFor(agent, ctx.minutes, A) || (!child && !canWork(ctx, agent))) return goHome(ctx, agent);
+  if (agent.danger && !(agent.danger.until > ctx.minutes)) agent.danger = null;
+  const homeEarly = () => goHome(ctx, agent, ctx.minutes + Math.max(0, minutesToQuit(ctx, agent)));
   if (child) {
+    const school = schoolMinutesLeft(ctx) >= (A.minStaffMinutes ?? 0) ? schoolOf(ctx, agent.kingdom) : null;
+    if (school && goStaff(ctx, agent, school, 'school') === true) return true;
     if (wander(ctx, agent)) return true;
     const [lo, hi] = A.childWanderMinutes;
     idleFor(ctx, agent, ctx.rng.int(lo, hi));
@@ -298,10 +423,14 @@ function decide(ctx, agent, kingdom) {
   }
   if (agent.workplaceId) {
     const b = buildingById(ctx.world, agent.workplaceId);
-    if (b && b.kingdom === agent.kingdom && goStaff(ctx, agent, b)) return true;
+    const r = b && b.kingdom === agent.kingdom ? goStaff(ctx, agent, b) : false;
+    if (r === 'late') return homeEarly();
+    if (r) return true;
     if (!b || b.kingdom !== agent.kingdom) agent.workplaceId = null;
   }
-  return goGather(ctx, agent, kingdom);
+  const got = goGather(ctx, agent, kingdom);
+  if (got === 'late') return homeEarly();
+  return got;
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +525,8 @@ function deliver(ctx, agent) {
   const carried = agent.carrying;
   if (carried && carried.startsWith('crystal_')) {
     if (typeof guild.depositCarried === 'function') guild.depositCarried(ctx, agent);
-  } else if (carried) {
+  } else if (carried && Number(agent.carryAmount ?? 1) > 0) {
+    // carryAmount 0 = คนประจำอาคารขนผลผลิตให้เห็นเท่านั้น (economy บวกผลผลิตอาคารเองแล้ว)
     const key = OBJECT_RESOURCE[carried] ?? 'food';
     const mult = typeof professions.gatherMultiplier === 'function' ? professions.gatherMultiplier(ctx, agent, key) : 1;
     const amount = (agent.carryAmount ?? 1) * (Number.isFinite(mult) ? mult : 1);
@@ -424,7 +554,7 @@ function onArrive(ctx, agent) {
       break;
     case 'toStaff':
       setTask(agent, 'staff', t);
-      agent.workLeft = A.staffShiftMinutes;
+      agent.workLeft = t?.kind === 'school' ? Math.max(1, schoolMinutesLeft(ctx)) : shiftMinutes(agent, A);
       break;
     case 'toHome':
       setTask(agent, 'rest', t);
@@ -473,10 +603,56 @@ function updateHuntTarget(ctx, agent) {
   return true;
 }
 
+/** จำตำแหน่งมอนที่ใกล้ที่สุดตอนหนี (ไม่กลับไปเก็บของแถวนั้น dangerMemoryMinutes นาที) */
+function rememberDanger(ctx, agent) {
+  const A = ctx.balance.world.agents;
+  if (!(A.dangerMemoryMinutes > 0)) return;
+  let best = null, bestD = Infinity;
+  for (const m of ctx.world.monsters ?? []) {
+    const d = Math.hypot(m.gx - agent.gx, m.gy - agent.gy);
+    if (d < bestD) { bestD = d; best = m; }
+  }
+  if (best) agent.danger = { gx: Math.round(best.gx), gy: Math.round(best.gy), until: ctx.minutes + A.dangerMemoryMinutes };
+}
+
+/** ทรัพยากรของของที่ถือ (ป้าย carry:<resource>) */
+const carryResource = (carrying) => (String(carrying).startsWith('crystal_') ? 'crystal' : OBJECT_RESOURCE[carrying] ?? 'food');
+
+/**
+ * รหัสกิจกรรม (docs/ENGINE.md §19) จาก task/target/carrying — สำหรับ UI/ตัววาดเท่านั้น ระบบเกมห้ามอ่าน agent.activity
+ * gather:<objectType> work:<buildingType> carry:<resource> home sleep school guild flee idle play
+ */
+export function activityOf(ctx, agent) {
+  const t = agent.target;
+  switch (agent.task) {
+    case 'toGather':
+    case 'gather':
+      return `gather:${t?.objType ?? 'berry'}`;
+    case 'toStaff':
+    case 'staff':
+      if (t?.kind === 'school') return 'school';
+      return `work:${t?.buildingType ?? buildingById(ctx.world, t?.buildingId)?.type ?? 'building'}`;
+    case 'toStore':
+      if (t?.flee || !agent.carrying) return 'flee';
+      return `carry:${carryResource(agent.carrying)}`;
+    case 'toHome':
+      return 'home';
+    case 'rest':
+      return isRestTimeFor(agent, ctx.minutes, ctx.balance.world.agents) || beforeOwnWake(ctx, agent) ? 'sleep' : 'home';
+    case 'toHunt':
+    case 'fight':
+      return agent.carrying ? `carry:${carryResource(agent.carrying)}` : 'guild';
+    case 'wander':
+      return 'play';
+    default:
+      return isChild(ctx, agent) ? 'play' : 'idle';
+  }
+}
+
 function tickAgent(ctx, agent, kingdom) {
   const A = ctx.balance.world.agents;
   const child = isChild(ctx, agent);
-  const mustRest = isRestTime(ctx.hour, A) || (!child && !canWork(ctx, agent));
+  const mustRest = isRestTimeFor(agent, ctx.minutes, A) || (!child && !canWork(ctx, agent));
 
   if (mustRest && INTERRUPTIBLE.has(agent.task)) {
     if (agent.carrying) goStore(ctx, agent);
@@ -487,8 +663,9 @@ function tickAgent(ctx, agent, kingdom) {
     if (agent.carrying) goStore(ctx, agent);
     else goHome(ctx, agent);
   } else if (!agent.inGuild && FLEE_FROM.has(agent.task) && monsterNear(ctx.world, agent, A.fleeRadius)) {
-    // ไม่ใช่นักผจญภัย: มอนเข้าใกล้ → ทิ้งงานแล้ววิ่งกลับลาน (ของที่ถืออยู่เอาไปส่งด้วย)
-    goStore(ctx, agent);
+    // ไม่ใช่นักผจญภัย: มอนเข้าใกล้ → ทิ้งงานแล้ววิ่งกลับลาน (ของที่ถืออยู่เอาไปส่งด้วย) + จำจุดนั้นไว้สักพัก
+    rememberDanger(ctx, agent);
+    goStore(ctx, agent, { flee: true });
   }
 
   switch (agent.task) {
@@ -497,8 +674,9 @@ function tickAgent(ctx, agent, kingdom) {
       return;
     case 'rest': {
       // ช่วงเช้าหลังเลิกพัก แต่ละคนรอถึงเวลาตื่นของตัวเองก่อน (คนป่วย/บาดเจ็บที่หายระหว่างวันออกได้ทันที)
-      const sinceWake = (((ctx.minutes % 1440) + 1440) % 1440) - A.restEndHour * 60;
-      if (sinceWake >= 0 && sinceWake < wakeDelayMinutes(agent, A)) return;
+      if (beforeOwnWake(ctx, agent)) return;
+      // กลับบ้านก่อนเลิกงาน (ทำรอบใหม่ไม่ทัน) → พักจนถึงเวลาเลิกงาน
+      if (agent.target?.until > ctx.minutes) return;
       if (!mustRest && !(agent.inGuild && typeof guild.shouldRetreat === 'function' && guild.shouldRetreat(ctx, agent))) {
         setTask(agent, 'idle');
         agent.waitUntil = ctx.minutes;
@@ -509,10 +687,7 @@ function tickAgent(ctx, agent, kingdom) {
       if (--agent.workLeft <= 0) harvest(ctx, agent);
       return;
     case 'staff':
-      if (--agent.workLeft <= 0) {
-        setTask(agent, 'idle');
-        agent.waitUntil = ctx.minutes;
-      }
+      if (--agent.workLeft <= 0) finishShift(ctx, agent);
       return;
     case 'fight': {
       const mon = findMonster(ctx.world, agent.target?.id);
@@ -638,7 +813,9 @@ export const agentsSystem = {
       if (kingdom) tickAgent(ctx, agent, kingdom);
       // สำหรับตัววาดเท่านั้น (ไม่วาดคนที่พักอยู่ในบ้านตัวเอง กันตัวละครซ้อนเป็นก้อนที่ประตูตอนกลางคืน)
       // ระบบเกมห้ามอ่านค่านี้ — ตัดสินใจจาก task/target เหมือนเดิม (docs/ENGINE.md, ai-01 ตัดสิน)
-      agent.indoors = isSheltered(agent);
+      // คนประจำอาคาร/เด็กในโรงเรียน (task staff ที่ประตูอาคาร) ก็อยู่ในอาคาร (§19)
+      agent.indoors = isSheltered(agent) || (agent.task === 'staff' && agent.gx === agent.target?.gx && agent.gy === agent.target?.gy);
+      agent.activity = activityOf(ctx, agent);
     }
   },
 
@@ -668,4 +845,4 @@ function setLaborFocus(ctx, params) {
 export const agentsCommands = { setLaborFocus };
 
 /** สำหรับเทสต์/ดีบัก */
-export const _internal = { reservations: () => reservations, advance };
+export const _internal = { reservations: () => reservations, advance, deliver };

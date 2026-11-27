@@ -316,6 +316,7 @@ function giftOption(ctx, s, needs, nb) {
 
 function tradeOption(ctx, s, needs, nb) {
   if (nb.pendingTrade) return null; // ข้อเสนอเดิมยังรอผู้เล่นตอบ
+  if (!nb.aiEnabled && s.mode === 'auto' && nb.tradeOfferWait > 0) return null; // เพิ่งยื่นถึงผู้เล่นคนนี้ (≤ 1 ครั้ง/aiTradeGapDays)
   const A = ctx.balance.ai.diplomacy;
   const C = ctx.balance.ai.contrib;
   const V = ctx.balance.diplomacy.resourceValue;

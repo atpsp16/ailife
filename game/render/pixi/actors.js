@@ -2,7 +2,7 @@ import { Container, Sprite, Texture } from 'pixi.js';
 import { TILE_H, TILE_W } from '@/game/config/constants';
 import { characterFlip, characterSprite, drawSprite, dropSprite, monsterSprite, spriteFrame, spritesVersion } from '@/game/render/assets';
 import { SICK_FILTER } from '@/game/world/render/characters';
-import { agentPose, CARRY_DROP_NO_TAG, hasAgentTag } from '@/game/render/agentPose';
+import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 import { place, spec } from '@/game/render/pixi/TextureCache';
 
@@ -173,45 +173,8 @@ function tagSpec(a) {
   });
 }
 
-function carryCrystalSpec(color) {
-  return spec(-5.5, -35.5, 11, 13, ctx => {
-    ctx.fillStyle = '#334155';
-    ctx.beginPath(); ctx.moveTo(0, -35); ctx.lineTo(5, -29); ctx.lineTo(0, -23); ctx.lineTo(-5, -29); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.moveTo(0, -33.5); ctx.lineTo(3.5, -29); ctx.lineTo(0, -24.5); ctx.lineTo(-3.5, -29); ctx.closePath(); ctx.fill();
-  });
-}
-
-function carryItemSpec(color) {
-  return spec(-6, -34, 12, 9, ctx => {
-    ctx.fillStyle = color;
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.roundRect(-5, -33, 10, 7, 3); ctx.fill(); ctx.stroke();
-  });
-}
-
-// ของที่ถือ -> { key, factory, color } (สีตามกฎเดียวกับ drawAgent4Dir)
-const carryInfo = new Map();
-function getCarryInfo(carrying) {
-  let info = carryInfo.get(carrying);
-  if (!info) {
-    if (carrying.startsWith('crystal_')) {
-      const r = carrying.split('_')[1];
-      const color = r === 'rare' ? '#facc15' : r === 'medium' ? '#c084fc' : '#38bdf8';
-      info = { key: `A|cc|${color}`, factory: carryCrystalSpec, color };
-    } else {
-      const color = carrying === 'fish' ? '#38bdf8'
-                  : carrying === 'herb' ? '#10b981'
-                  : carrying.includes('tree') ? '#a16207'
-                  : carrying === 'gold_ore' ? '#facc15'
-                  : carrying === 'stone' ? '#94a3b8' : '#fb7185';
-      info = { key: `A|ci|${color}`, factory: carryItemSpec, color };
-    }
-    carryInfo.set(carrying, info);
-  }
-  return info;
-}
+// ไอคอนเหนือหัว (agentPose.js agentIcon): กึ่งกลางที่ (0, 0)
+const agentIconSpec = (icon) => spec(-7.5, -7.5, 15, 15, ctx => drawAgentIcon(ctx, 0, 0, icon));
 
 // ภาพวาดสำเร็จรูปของตัวละคร (assets.js characterSprite) จุดยึด = จุดเท้า | ป่วย = ย้อมเขียวซีด
 function charSpec(a) {
@@ -352,18 +315,19 @@ export class AgentView {
       }
     }
 
-    if (agent.carrying && !this.carry) { this.carry = new Sprite(Texture.EMPTY); this.root.addChild(this.carry); }
+    // ไอคอนเหนือหัว (agentPose.js): หนีมอน "!" / ของที่ถือ — ไม่มีป้ายให้ชิดหัว (ตรงกับ characters.js)
+    const icon = agentIcon(agent);
+    if (icon && !this.carry) { this.carry = new Sprite(Texture.EMPTY); this.root.addChild(this.carry); }
     if (this.carry) {
-      this.carry.visible = !!agent.carrying;
-      if (agent.carrying) {
-        if (L.carry !== agent.carrying || !L.eCarry || L.eCarry.destroyed) {
-          L.carry = agent.carrying;
-          const info = getCarryInfo(String(agent.carrying));
-          L.eCarry = cache.get(info.key, info.factory, info.color);
+      this.carry.visible = !!icon;
+      if (icon) {
+        if (L.carry !== icon || !L.eCarry || L.eCarry.destroyed) {
+          L.carry = icon;
+          L.eCarry = cache.get(`A|icon|${icon.key}`, agentIconSpec, icon);
         } else {
           cache.touch(L.eCarry);
         }
-        place(this.carry, L.eCarry, 0, -bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG));
+        place(this.carry, L.eCarry, 0, AGENT_ICON_Y - bob + dy + (hasAgentTag(agent) ? 0 : CARRY_DROP_NO_TAG));
       }
     }
   }

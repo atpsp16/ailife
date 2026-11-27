@@ -6,7 +6,7 @@ import { BALANCE } from '@/game/config/balance';
 import {
   addResource, removeResource, spend, canAfford, storageCap, transferResource, buildingCost, closeDay,
   economyCommands, economySystem, missingResources, notEnoughReason, freeSpace, addEffect, foodNeedPerDay, marketQuote,
-  exchangeStatus, exchangeResources, housingOf,
+  exchangeStatus, exchangeResources, housingOf, forecastPolicy, foodDaysLeft, rateCoverage,
 } from '@/game/sim/systems/economy';
 import { BUILDABLE_TYPES, BUILDING_BLUEPRINTS, bedsOfBuilding, buildingLevel, buildingLevelLabel, buildingSpec, maxLevel } from '@/game/config/buildings';
 import { freshGame, placeBuilding, addAgent } from './helpers/econWorld.js';
@@ -145,7 +145,7 @@ describe('buildingCost', () => {
 });
 
 describe('commands setTax / setRation', () => {
-  it('ภาษีต้องเป็นจำนวนเต็ม 0–30 และผู้เล่นตั้งแล้ว AI ห้ามเขียนทับ (manualPolicy)', () => {
+  it('ภาษีต้องเป็นจำนวนเต็ม 0–30 และผู้เล่นตั้งแล้ว AI ห้ามเขียนทับ (ai.manual.tax §19)', () => {
     expect(executeCommand('K1', 'setTax', { rate: 12.5 }).ok).toBe(false);
     expect(executeCommand('K1', 'setTax', { rate: 31 }).ok).toBe(false);
     expect(executeCommand('K1', 'setTax', { rate: -1 }).ok).toBe(false);
@@ -153,10 +153,11 @@ describe('commands setTax / setRation', () => {
     expect(executeCommand('K1', 'setTax', { rate: 20 }, { dryRun: true }).ok).toBe(true);
     expect(K().tax).toBe(10);
     expect(executeCommand('K1', 'setTax', { rate: 20 }, { source: 'ai' }).ok).toBe(true);
-    expect(K().ai.manualPolicy).toBe(false);
+    expect(K().ai.manual.tax).toBe(false);
     expect(executeCommand('K1', 'setTax', { rate: '5' }).ok).toBe(true);
     expect(K().tax).toBe(5);
-    expect(K().ai.manualPolicy).toBe(true);
+    expect(K().ai.manual.tax).toBe(true);
+    expect(K().ai.manual.ration).toBe(false);
     expect(gameState.eventLogs[0].text).toContain('5%');
   });
 
@@ -171,7 +172,15 @@ describe('commands setTax / setRation', () => {
     expect(K().rationKey).toBe('generous');
     expect(K().ration).toBe('อิ่มหนำ (คนละ 2 หน่วย/วัน)');
     expect(gameState.eventLogs[0].text).toContain('เป็นแบบอิ่มหนำ (คนละ 2 หน่วย/วัน)');
-    expect(K().ai.manualPolicy).toBe(true);
+    expect(K().ai.manual.ration).toBe(true);
+  });
+
+  it('ผู้เล่นกดค่าเดิมซ้ำครั้งแรก = ยึดสิทธิ์ตั้งเอง | ครั้งต่อไปค่าเดิม = ไม่ ok', () => {
+    expect(executeCommand('K1', 'setTax', { rate: K().tax }).ok).toBe(true);
+    expect(K().ai.manual.tax).toBe(true);
+    expect(executeCommand('K1', 'setTax', { rate: K().tax }).ok).toBe(false);
+    expect(executeCommand('K1', 'setRation', { key: K().rationKey }).ok).toBe(true);
+    expect(executeCommand('K1', 'setRation', { key: K().rationKey }).ok).toBe(false);
   });
 });
 
@@ -456,5 +465,94 @@ describe('บ้านอัปเกรดในที่เดิม (ENGINE.m
     economySystem.onDay(ctx());
     expect(K().econ.mood.beds).toBe(22);
     expect(K().econ.summary.upkeep.need).toBe(1.5);
+  });
+});
+
+describe('ยอด "/วัน" = 24 ชม.ล่าสุด + พยากรณ์นโยบาย (§19)', () => {
+  // เดินเวลาทีละชั่วโมงแบบเดียวกับ Simulation.step (onHour ก่อน onDay, closeDay ท้าย onDay)
+  const hour = (fn) => {
+    if (fn) fn();
+    gameState.minutes += 60;
+    economySystem.onHour(ctx());
+    if (gameState.minutes % 1440 === 0) {
+      economySystem.onDay(ctx());
+      closeDay(ctx(), 'K1');
+    }
+  };
+
+  it('ของที่ได้ตอนกลางวันขึ้นในยอด /วัน ภายใน 1 ชม. ไม่ต้องรอเที่ยงคืน', () => {
+    gameState.minutes = 1440 * 3 + 9 * 60;
+    economySystem.onHour(ctx()); // เริ่มนับ
+    expect(K().rates.wood).toBe(0);
+    hour(() => addResource(ctx(), 'K1', 'wood', 6, 'gather'));
+    expect(K().rates.wood).toBe(6);
+    hour(() => addResource(ctx(), 'K1', 'wood', 4, 'gather'));
+    expect(K().rates.wood).toBe(10);
+    expect(rateCoverage(gameState, 'K1')).toEqual({ hours: 3, ready: false });
+    for (let i = 0; i < 30; i++) hour();
+    expect(rateCoverage(gameState, 'K1')).toEqual({ hours: 24, ready: true });
+    expect(rateCoverage(gameState, 'ไม่มีเมือง')).toEqual({ hours: 0, ready: false });
+  });
+
+  it('ครบ 24 ชม. แล้วของเก่าหลุดออกจากยอด และรอบเที่ยงคืนนับครั้งเดียว', () => {
+    K().resources.food = 100;
+    addAgent(world, 'K1');
+    gameState.minutes = 1440 * 3; // เที่ยงคืนพอดี บัญชีว่าง
+    for (let h = 0; h < 24; h++) hour(() => addResource(ctx(), 'K1', 'food', 2, 'gather'));
+    // 24 ชม. ได้ 48 กิน 1 (ผู้ใหญ่ 1 คน ปันส่วนประหยัด) = ยอดของวันพอดี
+    const eat = K().econ.summary.foodEaten;
+    expect(eat).toBeGreaterThan(0);
+    expect(K().rates.food).toBeCloseTo(48 - eat - (K().econ.lastDay.out.food?.spoil || 0), 1);
+    expect(K().rates.food).toBeCloseTo(K().econ.lastDay.net.food, 1);
+    // วันถัดไปไม่มีของเข้า: ยอดค่อยๆ ลดลงทีละชั่วโมง ไม่ใช่ค้างค่าเดิมทั้งวัน
+    hour();
+    expect(K().rates.food).toBeCloseTo(K().econ.lastDay.net.food - 2, 1);
+    for (let h = 1; h < 23; h++) hour();
+    expect(K().rates.food).toBeLessThan(5);
+    expect(K().econ.roll.h.length).toBe(24);
+  });
+
+  it('forecastPolicy: ภาษีสูงขึ้น = ทองต่อวันมากขึ้น ความสุขเป้าหมายต่ำลง (ไม่แก้ state)', () => {
+    for (let i = 0; i < 10; i++) addAgent(world, 'K1');
+    gameState.minutes = 1440 * 3 - 60;
+    hour();
+    const snap = JSON.stringify(gameState);
+    const now = forecastPolicy(gameState, 'K1');
+    const high = forecastPolicy(gameState, 'K1', { tax: 25 });
+    const zero = forecastPolicy(gameState, 'K1', { tax: 0 });
+    expect(JSON.stringify(gameState)).toBe(snap);
+    expect(now.tax).toBe(K().tax);
+    expect(high.goldPerDay).toBeGreaterThan(now.goldPerDay);
+    expect(zero.goldPerDay).toBeLessThan(now.goldPerDay);
+    expect(high.taxGold).toBeGreaterThan(0);
+    expect(high.happinessTarget).toBeLessThan(now.happinessTarget);
+    expect(zero.happinessTarget).toBeGreaterThan(now.happinessTarget);
+    expect(high.unrestTarget).toBeGreaterThanOrEqual(now.unrestTarget);
+    // ภาษีพรุ่งนี้ตรงกับที่เก็บจริงเมื่อเปลี่ยนภาษีแล้วข้ามเที่ยงคืน
+    expect(executeCommand('K1', 'setTax', { rate: 25 }).ok).toBe(true);
+    gameState.minutes = 1440 * 4 - 60;
+    const predicted = forecastPolicy(gameState, 'K1');
+    hour();
+    expect(K().econ.summary.tax.net).toBeCloseTo(predicted.taxGold, 1);
+  });
+
+  it('forecastPolicy: ปันส่วนอิ่มหนำกินมากขึ้น ความสุขเป้าหมายสูงขึ้น | foodDaysLeft', () => {
+    for (let i = 0; i < 8; i++) addAgent(world, 'K1');
+    K().resources.food = 40;
+    gameState.minutes = 1440 * 3 - 60;
+    hour();
+    const frugal = forecastPolicy(gameState, 'K1', { rationKey: 'frugal' });
+    const generous = forecastPolicy(gameState, 'K1', { rationKey: 'generous' });
+    expect(generous.foodNeed).toBeCloseTo(frugal.foodNeed * 2, 1);
+    expect(generous.foodPerDay).toBeLessThan(frugal.foodPerDay);
+    expect(generous.happinessTarget).toBeGreaterThan(frugal.happinessTarget);
+    expect(forecastPolicy(gameState, 'K1', { rationKey: 'ไม่มีจริง' }).rationKey).toBe(K().rationKey);
+    // ไม่มีอาหารเข้า กินวันละ ~8 → อาหาร 40 พอ ~5 วัน
+    const days = foodDaysLeft(gameState, 'K1');
+    expect(days).toBeGreaterThan(3);
+    expect(days).toBeLessThan(6);
+    for (let h = 0; h < 6; h++) hour(() => addResource(ctx(), 'K1', 'food', 30, 'gather'));
+    expect(foodDaysLeft(gameState, 'K1')).toBe(Infinity);
+    expect(forecastPolicy(gameState, 'ไม่มีเมือง')).toBe(null);
   });
 });

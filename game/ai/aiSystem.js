@@ -1,12 +1,18 @@
 // ผู้ดูแล: ผู้ช้วย6 — สมอง AI ในเครื่อง (utility AI ตามบุคลิก) ไม่เรียก LLM/เครือข่ายใดๆ
-// รอบคิด (ENGINE.md §9): onHour → เมืองที่เปิด AI และถึง ai.nextThinkAt จะคิด แล้วตั้งรอบถัดไป (+ สุ่มเลื่อนเล็กน้อย)
+// รอบคิด (ENGINE.md §9): onHour → เมืองที่ AI ทำงาน (ai.mode auto/advisor) และถึง ai.nextThinkAt จะคิด แล้วตั้งรอบถัดไป (+ สุ่มเลื่อนเล็กน้อย)
 // การตัดสินใจ: รับรู้ (perception) → ความต้องการ (needs) → ทางเลือก (options) → utility → ตรวจ canExecute → executeCommand
+// โหมดที่ปรึกษา (§19): ทำเองเฉพาะงานจุกจิก ส่วนเรื่องใหญ่เก็บเป็นคำแนะนำ ai.memory.advice ≤ maxAdvice ให้ผู้เล่นตอบด้วย respondAdvice
 // ทุกอย่างทำงานแบบ sync และสุ่มผ่าน ctx.rng เท่านั้น จึงเล่นซ้ำได้และผลไม่ข้ามโลก
-// kingdom.ai = { enabled, manualPolicy, nextThinkAt, memory: { recent[], cooldowns{}, policy{}, plan, mood, topic, landBlockedAt, ... } }
+// kingdom.ai = { mode, manual{}, nextThinkAt, memory: { recent[], cooldowns{}, policy{}, plan, mood, topic, landBlockedAt, advice[], ... } }
 import { aiConfig, gameState } from '@/game/core/state';
 import { MINUTES_PER_DAY } from '@/game/core/clock';
-import { pushAiLog, pushChat } from '@/game/core/logs';
+import { AI_MODES } from '@/game/core/defaults';
+import { EVENTS } from '@/game/core/events';
+import { nextId } from '@/game/core/ids';
+import { pushAiLog, pushChat, pushKingdomLog } from '@/game/core/logs';
+import { RESOURCE_KEYS } from '@/game/config/buildings';
 import { canExecute, executeCommand } from '@/game/commands';
+import { aiModeOf, isAutoAi, manualOf } from '@/game/ai/mode';
 import { simulation } from '@/game/sim/Simulation';
 import * as dialogue from '@/game/ai/dialogue';
 import { composeThought, replyToMessage, replyToTopic } from '@/game/ai/dialogue';
@@ -18,7 +24,7 @@ import { policyActions } from '@/game/ai/policy';
 import { actionBias, getPersonality, needWeight } from '@/game/ai/personalities';
 import { dialogueContext, speak } from '@/game/ai/speech';
 import { foodDays } from '@/game/ai/economyView';
-import { canAfford, missingResources } from '@/game/sim/systems/economy';
+import { canAfford, formatCost, missingResources } from '@/game/sim/systems/economy';
 import { chebyshev, townHallOf } from '@/game/sim/world/grid';
 
 const round3 = (v) => Math.round(v * 1000) / 1000;
@@ -40,8 +46,9 @@ const TOPIC_TAGS = {
 export function ensureAi(kingdom) {
   if (!kingdom.ai || typeof kingdom.ai !== 'object') kingdom.ai = {};
   const ai = kingdom.ai;
-  if (typeof ai.enabled !== 'boolean') ai.enabled = true;
-  if (typeof ai.manualPolicy !== 'boolean') ai.manualPolicy = false;
+  // §19: mode แทน enabled (เซฟเก่า: enabled false → off) | manual แทน manualPolicy (เซฟเก่า: manualPolicy = ภาษี + ปันส่วน)
+  if (!AI_MODES.includes(ai.mode)) ai.mode = aiModeOf(kingdom);
+  if (!ai.manual || typeof ai.manual !== 'object' || Array.isArray(ai.manual)) ai.manual = manualOf(kingdom);
   if (typeof ai.nextThinkAt !== 'number' || !Number.isFinite(ai.nextThinkAt)) ai.nextThinkAt = 0;
   if (!ai.memory || typeof ai.memory !== 'object') ai.memory = {};
   const m = ai.memory;
@@ -49,8 +56,13 @@ export function ensureAi(kingdom) {
   if (!m.cooldowns || typeof m.cooldowns !== 'object') m.cooldowns = {};
   if (!m.policy || typeof m.policy !== 'object') m.policy = {};
   if (typeof m.mood !== 'number' || !Number.isFinite(m.mood)) m.mood = 0;
+  if (!Array.isArray(m.advice)) m.advice = [];
+  else if (m.advice.some((a) => !isAdvice(a))) m.advice = m.advice.filter(isAdvice);
   return ai;
 }
+
+const isAdvice = (a) => Boolean(a) && typeof a === 'object' && typeof a.id === 'string' && typeof a.key === 'string' && typeof a.command === 'string'
+  && Boolean(a.params) && typeof a.params === 'object';
 
 const intervalMinutes = () => Math.max(60, Math.round(num(aiConfig?.decisionInterval || 0.5) * MINUTES_PER_DAY));
 
@@ -152,10 +164,17 @@ function pruneMemory(ctx, mem) {
   if (mem.topic && !(mem.topic.until > ctx.minutes)) mem.topic = null;
 }
 
-function runPolicy(ctx, kId, s, needs, k, mem) {
+/** นโยบายประจำ | advise (โหมดที่ปรึกษา) = เรื่องที่ไม่ใช่งานจุกจิก (ภาษี/ปันส่วนปกติ) ใส่ลงรายการคำแนะนำแทนการลงมือ */
+function runPolicy(ctx, kId, s, needs, k, mem, advise = null) {
   const done = [];
   for (const act of policyActions(ctx, s, needs, k, mem)) {
-    if (!canExecute(kId, act.type, act.params).ok) continue;
+    if (advise && mem.cooldowns[act.adviceKey] > ctx.minutes) continue; // ผู้เล่นเพิ่งไม่รับเรื่องนี้
+    const check = canExecute(kId, act.type, act.params);
+    if (!check.ok) continue;
+    if (advise && !act.chore) {
+      advise.push({ policy: act, utility: ctx.balance.ai.advisor.policyUtility, params: act.params, check });
+      continue;
+    }
     const res = executeCommand(kId, act.type, act.params, { source: 'ai' });
     if (!res.ok) continue;
     Object.assign(mem.policy, act.memo);
@@ -185,15 +204,22 @@ export function thinkFor(baseCtx, kId) {
   const k = ctx.state.kingdoms[kId];
   if (!k || !ctx.world) return null;
   const ai = ensureAi(k);
+  const mode = aiModeOf(k);
+  if (mode === 'off') return null;
+  const advisor = mode === 'advisor';
   const mem = ai.memory;
   const T = ctx.balance.ai.think;
+  const A = ctx.balance.ai.advisor;
   pruneMemory(ctx, mem);
+  if (advisor) mem.plan = null; // ที่ปรึกษาไม่เก็บของรอแผนของตัวเอง (ผู้เล่นเป็นคนเลือกว่าจะสร้างอะไร)
 
   let s = perceive(ctx, kId);
   let needs = computeNeeds(ctx, s);
 
-  // 1) นโยบายประจำ (ภาษี/ปันส่วน/แรงงาน/ล่ามอน)
-  const policyDone = runPolicy(ctx, kId, s, needs, k, mem);
+  // 1) นโยบายประจำ (ภาษี/ปันส่วน/แรงงาน/ล่ามอน) | ที่ปรึกษา: ภาษี/ปันส่วนปกติ → คำแนะนำ
+  const candidates = []; // คำแนะนำรอบนี้ (โหมดที่ปรึกษา) เรียงตาม utility
+  const policyDone = runPolicy(ctx, kId, s, needs, k, mem, advisor ? candidates : null);
+  const policyAdvice = candidates.length; // คำแนะนำภาษี/ปันส่วน ไม่กินโควตาเรื่องใหญ่ (คัดรวมกันตาม utility ทีหลัง)
 
   // 2) ทางเลือกหลัก
   const scored = [];
@@ -208,12 +234,36 @@ export function thinkFor(baseCtx, kId) {
   const usedAgents = new Set();
   let saving = null;
   for (const item of scored) {
-    if (done.length >= T.maxActionsPerThink || item.utility < T.minUtility) break;
-    if (saving && item.utility * T.saveRatio < saving.utility) break; // ของที่รอสร้างคุ้มกว่ามาก → เก็บทรัพยากรไว้
+    if (item.utility < T.minUtility) break;
+    if (advisor) {
+      // ที่ปรึกษา: งานจุกจิกลงมือเอง (≤ maxActionsPerThink) | เรื่องใหญ่ที่ทำได้ตอนนี้ → คำแนะนำ (≤ maxAdvice)
+      const chore = isChore(ctx, item.opt, s, needs);
+      const bigCount = candidates.length - policyAdvice;
+      if (chore ? done.length >= T.maxActionsPerThink : bigCount >= A.maxAdvice) {
+        if (done.length >= T.maxActionsPerThink && bigCount >= A.maxAdvice) break;
+        continue;
+      }
+      if (!chore) {
+        const { opt } = item;
+        if (opt.params?.agentId && usedAgents.has(opt.params.agentId)) continue;
+        const found = findFeasible(kId, opt);
+        if (!found.params) {
+          if (opt.type === 'build' && (!opt.cost || canAfford(k, opt.cost)) && s.freeSlots < ctx.balance.ai.needs.freeSlotsComfort) mem.landBlockedAt = ctx.minutes;
+          continue;
+        }
+        if (found.params?.agentId) usedAgents.add(found.params.agentId);
+        candidates.push({ ...item, params: found.params, check: found.check });
+        continue;
+      }
+    } else {
+      if (done.length >= T.maxActionsPerThink) break;
+      if (saving && item.utility * T.saveRatio < saving.utility) break; // ของที่รอสร้างคุ้มกว่ามาก → เก็บทรัพยากรไว้
+    }
     const { opt } = item;
     if (opt.params?.agentId && usedAgents.has(opt.params.agentId)) continue; // คนเดิมถูกใช้ไปแล้วในรอบนี้
     const found = findFeasible(kId, opt);
     if (!found.params) {
+      if (advisor) continue;
       const affordable = !opt.cost || canAfford(k, opt.cost);
       // ตอนอดอาหาร/ป่วยหนัก เก็บของรอได้เฉพาะสิ่งที่ช่วยเรื่องนั้น
       const survival = ['food', 'health'].filter((n) => (needs[n] ?? 0) >= T.urgentNeed);
@@ -262,6 +312,12 @@ export function thinkFor(baseCtx, kId) {
       since: same ? mem.plan.since : ctx.minutes,
       until: ctx.minutes + Math.round(T.planDays * MINUTES_PER_DAY),
     };
+  }
+
+  // ที่ปรึกษา: อัปเดตรายการคำแนะนำ + แจ้งผู้เล่น (เมืองผู้เล่นไม่พูดเองในแชท)
+  if (advisor) {
+    const fresh = refreshAdvice(ctx, kId, s, mem, candidates);
+    return recordAdvisor(ctx, kId, k, done, policyDone, fresh);
   }
 
   // 4) บทพูดประกาศ (การทูตพูดไปแล้วใน pre)
@@ -333,6 +389,196 @@ const RES_TH = { food: 'อาหาร', wood: 'ไม้', stone: 'หิน',
 const resName = (key) => RES_TH[key] ?? key;
 
 // ============================================================================
+// ที่ปรึกษา (docs/ENGINE.md §19): เมืองผู้เล่นโหมด advisor
+// ai.memory.advice[] = { id, key, command, params, title, reason, cost, createdAt, expiresAt } (title/reason ภาษาไทยล้วน)
+// ============================================================================
+
+/** งานจุกจิกที่ที่ปรึกษาลงมือเอง: รักษาคนป่วย, ซื้ออาหารตอนอด (ภาษี/แรงงาน/ล่ามอน/ปันส่วนฉุกเฉินอยู่ใน runPolicy) */
+function isChore(ctx, opt, s, needs) {
+  if (opt.type === 'healSick') return true;
+  if (opt.key === 'market:buy:food') return (needs.food ?? 0) >= ctx.balance.ai.think.urgentNeed || s.foodDays < ctx.balance.ai.needs.foodDaysCritical;
+  return false;
+}
+
+const kingdomName = (ctx, id) => ctx.state.kingdoms[id]?.name ?? 'อาณาจักรอื่น';
+const TITLE_HAS_COST = new Set(['trade', 'gift', 'market']);
+
+/** หัวข้อคำแนะนำ: ป้ายทางเลือกเดิม + รายละเอียดที่ผู้เล่นต้องรู้ก่อนกดรับ */
+function adviceTitle(ctx, type, params, label) {
+  if (type === 'trade') {
+    return `ค้าขายกับ ${kingdomName(ctx, params.to)}: ให้${resName(params.give?.resource)} ${num(params.give?.amount)} แลก${resName(params.get?.resource)} ${num(params.get?.amount)}`;
+  }
+  if (type === 'gift') return `${label} (${resName(params.resource)} ${num(params.amount)})`;
+  return label;
+}
+
+/** ราคาของคำแนะนำ (ของที่จะเสียไป) { food?, wood?, stone?, gold?, herbs? } */
+function adviceCost(ctx, type, params, opt, check) {
+  let raw = null;
+  if (type === 'trade') raw = { [params.give?.resource]: params.give?.amount };
+  else if (type === 'gift') raw = { [params.resource]: params.amount };
+  else if (type === 'market') raw = params.side === 'sell' ? { [params.resource]: params.amount } : opt?.cost;
+  else if (type === 'conquer') raw = { food: check?.data?.foodCost };
+  else if (type === 'inviteImmigrant') raw = { food: ctx.balance.society?.invite?.foodCost };
+  else if (type === 'holdFestival') raw = { food: ctx.balance.society?.festival?.foodCost, gold: ctx.balance.society?.festival?.goldCost };
+  else if (type === 'recruitGuild') raw = ctx.balance.guild?.hunters?.recruitCost;
+  else if (type === 'healSick') raw = { herbs: num(ctx.balance.society?.sickness?.herbCostPerPerson) * num(ctx.world?.agents?.filter((a) => a.kingdom === ctx.kingdomId && a.isSick).length) };
+  else raw = check?.data?.cost && typeof check.data.cost === 'object' ? check.data.cost : opt?.cost;
+  const cost = {};
+  for (const key of RESOURCE_KEYS) {
+    const v = Math.ceil(num(raw?.[key]));
+    if (v > 0) cost[key] = v;
+  }
+  return cost;
+}
+
+/** คำแนะนำจากผู้สมัครหนึ่งรายการ (ยังไม่มี id/เวลา) */
+function adviceFrom(ctx, kId, s, c) {
+  const A = ctx.balance.ai.advisor;
+  const cctx = { ...ctx, kingdomId: kId };
+  if (c.policy) {
+    const act = c.policy;
+    const cost = {};
+    return { key: act.adviceKey, command: act.type, params: { ...act.params }, title: act.label, reason: act.reason || 'ปรับนโยบายให้เข้ากับสภาพเมืองตอนนี้', cost };
+  }
+  const { opt, params, check } = c;
+  const reasons = [...new Set(c.drivers.slice(0, A.reasonCount).map(([need]) => needReason(need, s, ctx)).filter(Boolean))];
+  const cost = adviceCost(cctx, opt.type, params, opt, check);
+  // reason = เหตุผลล้วน (การ์ดแสดง cost แยกบรรทัดเอง) — ราคาต่อท้ายเฉพาะในบันทึกเมือง (adviceLogText)
+  return {
+    key: opt.key,
+    command: opt.type,
+    params: structuredClone(params),
+    title: adviceTitle(ctx, opt.type, params, opt.label),
+    reason: reasons.length ? reasons.join(' และ') : 'ช่วยให้เมืองเติบโต',
+    cost,
+  };
+}
+
+/**
+ * อัปเดตคำแนะนำของเมือง = เรื่องที่คุ้มที่สุด ≤ maxAdvice ของรอบคิดนี้ (ทำได้จริงตอนนี้ทุกเรื่อง)
+ * เรื่องเดิม (key เดิม ยังไม่หมดอายุ) คง id/เวลาเดิมแต่อัปเดตรายละเอียด → การ์ดบนจอไม่กระโดด | เรื่องที่ตกอันดับ/ทำไม่ได้แล้วหายไป
+ * (ไม่ค้างเรื่องเก่าจนเรื่องสำคัญกว่าเข้าไม่ได้ เช่น เตียงเต็มแต่รายการเต็มด้วยเรื่องอื่น)
+ * แจ้งผู้เล่น: เรื่องใหม่เข้าบันทึกเมือง + toast ownerOnly ไม่ถี่กว่า toastGapHours
+ * @returns {object[]} คำแนะนำที่เพิ่มใหม่รอบนี้
+ */
+function refreshAdvice(ctx, kId, s, mem, candidates) {
+  const A = ctx.balance.ai.advisor;
+  const k = ctx.state.kingdoms[kId];
+  const prev = mem.advice;
+  const fresh = [];
+  const list = [];
+  candidates.sort((a, b) => b.utility - a.utility || (adviceKeyOf(a) < adviceKeyOf(b) ? -1 : adviceKeyOf(a) > adviceKeyOf(b) ? 1 : 0));
+  for (const c of candidates.slice(0, A.maxAdvice)) {
+    const item = adviceFrom(ctx, kId, s, c);
+    const same = prev.find((a) => a.key === item.key && a.expiresAt > ctx.minutes);
+    if (same) {
+      list.push(Object.assign(same, item));
+      continue;
+    }
+    const entry = { id: nextId('advice'), ...item, createdAt: ctx.minutes, expiresAt: ctx.minutes + Math.round(A.expireHours * 60) };
+    list.push(entry);
+    fresh.push(entry);
+  }
+  mem.advice = list;
+  for (const a of fresh) pushKingdomLog(adviceLogText(k, a), kId);
+  const quiet = typeof mem.adviceToastAt === 'number' && ctx.minutes - mem.adviceToastAt < A.toastGapHours * 60;
+  if (fresh.length && !quiet) {
+    const more = fresh.length > 1 ? ` (และอีก ${fresh.length - 1} เรื่อง)` : '';
+    ctx.emit(EVENTS.TOAST, { message: `💡 ที่ปรึกษา: ${fresh[0].title}${more}`, tone: 'info', kingdomId: kId, ownerOnly: true });
+    mem.adviceToastAt = ctx.minutes;
+  }
+  return fresh;
+}
+
+const adviceKeyOf = (c) => (c.policy ? c.policy.adviceKey : c.opt.key);
+
+/** บันทึกเมืองของคำแนะนำใหม่: หัวข้อ — เหตุผล (ใช้ <ราคา>) | ค้าขาย/ของขวัญ/ตลาด บอกจำนวนในหัวข้อแล้ว ไม่ต่อราคาซ้ำ */
+function adviceLogText(k, a) {
+  const costText = Object.keys(a.cost || {}).length && !TITLE_HAS_COST.has(a.command) ? ` (ใช้${formatCost(a.cost)})` : '';
+  return `💡 [${k.name}] ที่ปรึกษาแนะนำ: ${a.title} — ${a.reason}${costText}`;
+}
+
+/** บันทึกความคิดของเมืองโหมดที่ปรึกษา (ไม่เปลี่ยน statusText — ยังเป็น "ผู้เล่นควบคุม") */
+function recordAdvisor(ctx, kId, k, done, policyDone, fresh) {
+  const labels = [...done.map((d) => d.opt.label), ...policyDone.map((p) => p.label)];
+  const advice = k.ai.memory.advice;
+  const top = advice[0];
+  k.lastThought = top
+    ? `💡 แนะนำให้${top.title} เพราะ${top.reason}`
+    : labels.length ? 'ดูแลงานประจำของเมืองให้แล้ว ยังไม่มีเรื่องใหญ่ที่ต้องตัดสินใจ' : 'ยังไม่มีเรื่องใหญ่ที่ต้องตัดสินใจ';
+  const adviceText = advice.length ? `รอคุณตัดสินใจ ${advice.length} เรื่อง` : '';
+  k.lastAction = [labels.join(', '), adviceText].filter(Boolean).join(' · ') || 'รอดูสถานการณ์';
+  if (labels.length || fresh.length) pushAiLog({ kingdomId: kId, thought: k.lastThought, action: k.lastAction });
+  return { kingdomId: kId, actions: labels, thought: k.lastThought, decision: labels.length ? 'chore' : 'advise', advice: advice.map((a) => a.id) };
+}
+
+/** ไม่ให้ที่ปรึกษาเสนอเรื่องที่เพิ่งทำซ้ำทันที (เหมือน AI ทำเอง) + จำนโยบาย/ตลาดเพื่อกันกลับไปกลับมา */
+function rememberAdvice(ctx, mem, advice, before) {
+  const T = ctx.balance.ai.think;
+  mem.recent.unshift({ key: advice.key, type: advice.command, minutes: ctx.minutes });
+  if (mem.recent.length > T.recentSize) mem.recent.length = T.recentSize;
+  const days = ctx.balance.ai.cooldownDays[advice.command];
+  if (days > 0) mem.cooldowns[advice.key] = ctx.minutes + Math.round(days * MINUTES_PER_DAY);
+  if (advice.command === 'setTax') Object.assign(mem.policy, { taxAt: ctx.minutes, prevTax: before.tax });
+  if (advice.command === 'setRation') Object.assign(mem.policy, { rationAt: ctx.minutes, prevRation: before.rationKey });
+  if (advice.command === 'market') {
+    mem.market ??= { buy: {}, sell: {} };
+    (mem.market[advice.params.side] ??= {})[advice.params.resource] = ctx.minutes;
+  }
+}
+
+/** หลังผู้เล่นตอบคำแนะนำ: คิดใหม่ภายใน 1 ชม.เกม เพื่อเติมรายการ (ไม่เลื่อนรอบที่ใกล้กว่านั้น) */
+function nudgeThink(ctx, k) {
+  k.ai.nextThinkAt = Math.min(num(k.ai.nextThinkAt) || ctx.minutes + 60, ctx.minutes + 60);
+}
+
+const NO_ADVICE = 'ไม่พบคำแนะนำนี้ (อาจทำไปแล้วหรือหมดเวลาแล้ว)';
+
+/** ช่วงเวลาจาก balance (หน่วยวัน) เป็นข้อความ: ≥ 1 วัน = "N วัน" (ปัดเป็นจำนวนเต็ม) | น้อยกว่านั้น = "N ชั่วโมง" */
+const spanText = (days) => (days >= 1 ? `${Math.round(days)} วัน` : `${Math.max(1, Math.round(num(days) * 24))} ชั่วโมง`);
+
+/**
+ * respondAdvice { adviceId, accept }: รับ = ทำตามคำแนะนำ (ตรวจใหม่ทุกครั้ง ทำไม่ได้ = ok:false + เหตุผล คำแนะนำยังอยู่)
+ * | ไม่รับ = ลบ + ไม่เสนอเรื่องเดิมอีก advisor.rejectDays วัน
+ */
+function respondAdviceCommand(ctx, params) {
+  const kId = ctx.kingdomId;
+  const k = ctx.kingdom;
+  const A = ctx.balance.ai.advisor;
+  const id = params?.adviceId;
+  if (typeof id !== 'string' || !id) return { ok: false, reason: NO_ADVICE };
+  if (typeof params?.accept !== 'boolean') return { ok: false, reason: 'ต้องเลือกรับหรือไม่รับคำแนะนำ' };
+  const list = Array.isArray(k.ai?.memory?.advice) ? k.ai.memory.advice : [];
+  const advice = list.find((a) => a?.id === id);
+  if (!advice || !(advice.expiresAt > ctx.minutes) || !isAdvice(advice)) return { ok: false, reason: NO_ADVICE };
+
+  if (!params.accept) {
+    if (ctx.dryRun) return { ok: true, data: { adviceId: id, accepted: false } };
+    const mem = ensureAi(k).memory;
+    mem.advice = mem.advice.filter((a) => a.id !== id);
+    mem.cooldowns[advice.key] = ctx.minutes + Math.round(A.rejectDays * MINUTES_PER_DAY);
+    nudgeThink(ctx, k);
+    pushKingdomLog(`🙅 [${k.name}] ไม่รับคำแนะนำ: ${advice.title} (ที่ปรึกษาจะไม่เสนอเรื่องนี้อีก ${spanText(A.rejectDays)})`, kId);
+    return { ok: true, data: { adviceId: id, accepted: false } };
+  }
+
+  if (ctx.dryRun) {
+    const check = canExecute(kId, advice.command, advice.params);
+    return check.ok ? { ok: true, data: { adviceId: id, accepted: true, command: advice.command } } : { ok: false, reason: check.reason || 'ทำตามคำแนะนำนี้ไม่ได้แล้ว' };
+  }
+  const before = { tax: k.tax, rationKey: k.rationKey };
+  // source 'advice' = ผู้เล่นตัดสินใจรับเอง (ไม่นับเป็นสิทธิ์ manual) | executeCommand ไม่บันทึกซ้ำ ผลรายงานผ่านคำสั่งนี้
+  const res = executeCommand(kId, advice.command, structuredClone(advice.params), { source: 'advice' });
+  if (!res?.ok) return { ok: false, reason: res?.reason || 'ทำตามคำแนะนำนี้ไม่ได้แล้ว' };
+  const mem = ensureAi(k).memory;
+  mem.advice = mem.advice.filter((a) => a.id !== id);
+  rememberAdvice(ctx, mem, advice, before);
+  // ไม่เร่งรอบคิดหลังรับ: กดรับทุกเรื่องทันทีจะได้คำสั่งต่อวันมากกว่า AI ทั่วไปหลายเท่า (เร่งเฉพาะตอนไม่รับ ให้มีเรื่องอื่นมาแทน)
+  return { ok: true, message: res.message || `💡 [${k.name}] ทำตามคำแนะนำ: ${advice.title}`, data: { adviceId: id, accepted: true, command: advice.command, result: res.data ?? null } };
+}
+
+// ============================================================================
 // แชท
 // ============================================================================
 
@@ -397,7 +643,7 @@ function runChatRound(ctx, topic) {
   const T = ctx.balance.ai.think;
   for (const kId of Object.keys(ctx.state.kingdoms)) {
     const k = ctx.state.kingdoms[kId];
-    if (!k.ai?.enabled) continue;
+    if (!isAutoAi(k)) continue; // เมืองผู้เล่นไม่พูดแทนผู้เล่น
     const ai = ensureAi(k);
     const dctx = dialogueContext(ctx, kId);
     let entry = null;
@@ -459,7 +705,7 @@ function classifyText(text, state) {
 function friendliestAi(ctx, speakerId) {
   let best = null;
   for (const id of Object.keys(ctx.state.kingdoms).sort()) {
-    if (id === speakerId || !ctx.state.kingdoms[id].ai?.enabled) continue;
+    if (id === speakerId || !isAutoAi(ctx.state.kingdoms[id])) continue;
     const rel = relationOf(ctx, speakerId, id);
     if (!best || rel > best.rel) best = { id, rel };
   }
@@ -498,7 +744,7 @@ function sayCommand(ctx, params) {
   }
 
   // ผู้ตอบ: เมืองที่พูดด้วย/ถูกเอ่ยชื่อ (ถ้าเปิด AI) | ไม่ระบุใคร → เมือง AI ที่สนิทที่สุด | เมืองที่ผู้เล่นคุมไม่ตอบเอง
-  const responder = target ? (ctx.state.kingdoms[target].ai?.enabled ? target : null) : friendliestAi(ctx, kId);
+  const responder = target ? (isAutoAi(ctx.state.kingdoms[target]) ? target : null) : friendliestAi(ctx, kId);
   if (responder) {
     const rm = ensureAi(ctx.state.kingdoms[responder]).memory;
     rm.replies = [...(Array.isArray(rm.replies) ? rm.replies : []), { chatId: entry.id, from: kId, intent, message: text }].slice(-P.maxPendingReplies);
@@ -510,7 +756,7 @@ function sayCommand(ctx, params) {
 function answerPlayers(ctx, kId) {
   const k = ctx.state.kingdoms[kId];
   const mem = k?.ai?.memory;
-  if (!k?.ai?.enabled || !Array.isArray(mem?.replies) || mem.replies.length === 0) return null;
+  if (!k || !isAutoAi(k) || !Array.isArray(mem?.replies) || mem.replies.length === 0) return null;
   const pending = mem.replies;
   mem.replies = [];
   let last = null;
@@ -553,8 +799,20 @@ export const aiSystem = {
     for (const kId of Object.keys(ctx.state.kingdoms)) {
       const k = ctx.state.kingdoms[kId];
       const ai = ensureAi(k);
-      if (!ai.enabled) {
+      const mode = aiModeOf(k);
+      if (mode !== 'advisor') {
+        if (ai.memory.advice.length) ai.memory.advice = []; // เลิกใช้ที่ปรึกษา → คำแนะนำค้างไม่มีความหมายแล้ว
+      } else if (ai.memory.advice.some((a) => !(a.expiresAt > ctx.minutes))) {
+        ai.memory.advice = ai.memory.advice.filter((a) => a.expiresAt > ctx.minutes);
+      }
+      if (mode !== 'auto') {
+        // ผู้เล่นคุมเมือง: off = ไม่ทำอะไร | advisor = คิดตามรอบเพื่อทำงานจุกจิกและเสนอเรื่องใหญ่ (ไม่ตอบแชทแทนผู้เล่น)
         if (k.statusText !== PLAYER_STATUS) k.statusText = PLAYER_STATUS;
+        if (mode === 'off') continue;
+        if (ai.nextThinkAt > latest) ai.nextThinkAt = latest;
+        if (ctx.minutes < ai.nextThinkAt) continue;
+        thinkFor(ctx, kId);
+        schedule(ctx, kId);
         continue;
       }
       if (k.statusText === PLAYER_STATUS) {
@@ -574,7 +832,7 @@ export const aiSystem = {
 function aiThinkCommand(ctx) {
   const k = ctx.kingdom;
   const ai = ensureAiView(k);
-  if (!ai.enabled) return { ok: false, reason: 'AI ของเมืองนี้ปิดอยู่ (ผู้เล่นควบคุม)' };
+  if (aiModeOf(k) === 'off') return { ok: false, reason: 'AI ของเมืองนี้ปิดอยู่ (ผู้เล่นควบคุม)' };
   if (!ctx.world) return { ok: false, reason: 'ยังไม่มีโลกเกม' };
   const wait = commandWait(ctx, ai.memory?.thinkCmdAt, ctx.balance.ai.commands.thinkCooldownMinutes);
   if (ctx.source === 'player' && wait > 0) return { ok: false, reason: `เพิ่งสั่งให้คิดไป รออีก ${Math.ceil(wait)} นาทีในเกม` };
@@ -590,7 +848,7 @@ function aiChatCommand(ctx, params) {
   const k = ctx.kingdom;
   const wait = commandWait(ctx, k.ai?.memory?.chatCmdAt, ctx.balance.ai.commands.chatCooldownMinutes);
   if (ctx.source === 'player' && wait > 0) return { ok: false, reason: `เพิ่งเปิดวงคุยไป รออีก ${Math.ceil(wait)} นาทีในเกม` };
-  if (!Object.values(ctx.state.kingdoms).some((x) => x.ai?.enabled)) return { ok: false, reason: 'ไม่มีเมืองไหนเปิด AI ไว้คุยด้วย' };
+  if (!Object.values(ctx.state.kingdoms).some((x) => isAutoAi(x))) return { ok: false, reason: 'ไม่มีเมืองไหนเปิด AI ไว้คุยด้วย' };
   if (ctx.dryRun) return { ok: true };
   ensureAi(k).memory.chatCmdAt = ctx.minutes;
   const entries = runChatRound(ctx, cleanTopic(ctx, params?.topic));
@@ -605,13 +863,23 @@ function commandWait(ctx, lastAt, cooldown) {
 }
 
 // อ่านกล่อง ai โดยไม่แก้ state (ใช้ใน dryRun)
-const ensureAiView = (k) => (k.ai && typeof k.ai === 'object' ? k.ai : { enabled: true, memory: {} });
+const ensureAiView = (k) => (k.ai && typeof k.ai === 'object' ? k.ai : { mode: 'auto', memory: {} });
 
 export const aiCommands = {
   aiThink: aiThinkCommand,
   aiChat: aiChatCommand,
   say: sayCommand,
+  respondAdvice: respondAdviceCommand,
 };
+
+/** คำแนะนำที่ค้างของเมือง (อ่านอย่างเดียว ให้ UI) — เรียงตามที่ที่ปรึกษาเสนอ */
+export function adviceList(state, kingdomId) {
+  const k = state?.kingdoms?.[kingdomId];
+  const list = k?.ai?.memory?.advice;
+  if (!Array.isArray(list) || aiModeOf(k) !== 'advisor') return [];
+  const now = state.minutes;
+  return list.filter((a) => isAdvice(a) && a.expiresAt > now).map((a) => ({ ...a, params: structuredClone(a.params), cost: { ...(a.cost || {}) } }));
+}
 
 /** ปุ่ม ⚡ คิดทันที (ไม่มี cooldown ใช้ในเทสต์/ดีบัก): เมืองที่ระบุ หรือทุกเมืองที่เปิด AI */
 export function thinkNow(kingdomId) {
@@ -621,7 +889,7 @@ export function thinkNow(kingdomId) {
   const results = [];
   for (const kId of ids) {
     const k = gameState.kingdoms[kId];
-    if (!k || !ensureAi(k).enabled) continue;
+    if (!k || (ensureAi(k), aiModeOf(k) === 'off')) continue;
     const r = thinkFor(ctx, kId);
     schedule(ctx, kId);
     if (r) results.push(r);

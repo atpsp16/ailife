@@ -37,6 +37,16 @@ export const AI = {
     relation: { greet: 0.5, praise: 1, thank: 1, ally: 1, peace: 1, gift: 0.5, warn: -1, insult: -2, condemn: -2, threaten: -3 },
   },
 
+  // โหมดที่ปรึกษา (docs/ENGINE.md §19): เมืองผู้เล่น AI ทำงานจุกจิกเอง ส่วนเรื่องใหญ่เสนอเป็นคำแนะนำ (ai.memory.advice)
+  advisor: {
+    maxAdvice: 3, // คำแนะนำค้างได้พร้อมกัน
+    expireHours: 48, // ชั่วโมงเกมก่อนคำแนะนำหมดอายุ (ความเร็ว 1 ≈ 3 นาทีจริง)
+    rejectDays: 2, // ไม่รับ → ไม่เสนอเรื่องเดิม (key เดิม) อีกช่วงนี้
+    policyUtility: 0.3, // คะแนนของคำแนะนำภาษี/ปันส่วน (เทียบกับทางเลือกหลัก)
+    toastGapHours: 6, // แจ้ง "💡 ที่ปรึกษา" ได้ไม่ถี่กว่านี้ต่อเมือง (คำแนะนำใหม่ระหว่างนั้นเข้าบันทึกเมืองอย่างเดียว)
+    reasonCount: 2, // เหตุผลที่ใส่ในคำแนะนำ
+  },
+
   // คำสั่งที่ผู้เล่นกด (aiThink / aiChat) กันกดรัว
   commands: {
     thinkCooldownMinutes: 60,

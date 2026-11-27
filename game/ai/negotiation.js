@@ -7,6 +7,7 @@ import { clamp01, resourceNeed } from '@/game/ai/economyView';
 import { freeSpace, storageCap } from '@/game/sim/systems/economy';
 import { freeBuildSlots } from '@/game/sim/world/grid';
 import { pushEventLog } from '@/game/core/logs';
+import { isAutoAi } from '@/game/ai/mode';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
@@ -119,20 +120,20 @@ export function evaluateProposal(ctx, deciderId, proposal) {
 }
 
 /**
- * เมืองที่ผู้เล่นคุมเอง (ปิด AI) ให้ "สภาเมือง" ตัดสินแทนแล้วแจ้งผู้เล่น
+ * เมืองที่ผู้เล่นคุมเอง (โหมดที่ปรึกษา/เล่นเอง) ให้ "สภาเมือง" ตัดสินแทนแล้วแจ้งผู้เล่น
  * แจ้งทั้ง toast (ถ้าออนไลน์) และบันทึกของเมืองนั้น (ออฟไลน์อยู่ก็เห็นตอนกลับมา)
  */
 export function notifyCouncil(ctx, deciderId, text) {
   const k = ctx.state.kingdoms[deciderId];
-  if (ctx.dryRun || !k || k.ai?.enabled) return;
+  if (ctx.dryRun || !k || isAutoAi(k)) return;
   const message = `🏛️ สภาเมือง [${k.name}] ตัดสินแทน: ${text}`;
   pushEventLog(message, deciderId);
   ctx.emit('toast', { message, tone: 'info', kingdomId: deciderId });
 }
 
-/** แจ้งเมืองที่ผู้เล่นคุม (ปิด AI) ว่ามีเรื่องเกิดกับเมืองตัวเอง เช่น ได้รับของขวัญ (เมือง AI ไม่ต้องแจ้ง) */
+/** แจ้งเมืองที่ผู้เล่นคุม (ไม่ใช่ AI เล่นเอง) ว่ามีเรื่องเกิดกับเมืองตัวเอง เช่น ได้รับของขวัญ (เมือง AI ไม่ต้องแจ้ง) */
 export function notifyPlayerKingdom(ctx, kingdomId, message, tone = 'info') {
   const k = ctx.state.kingdoms[kingdomId];
-  if (ctx.dryRun || !k || k.ai?.enabled) return;
+  if (ctx.dryRun || !k || isAutoAi(k)) return;
   ctx.emit('toast', { message, tone, kingdomId });
 }

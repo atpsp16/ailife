@@ -1,8 +1,9 @@
 // ผู้ดูแล: ผู้ช้วย6 — นโยบายประจำของ AI: ภาษี ปันส่วน จุดเน้นแรงงาน โหมดล่ามอน (ไม่นับเป็นคำสั่งหลักของรอบคิด)
 // กันตัดสินใจกลับไปกลับมาด้วย: ช่วงห่างขั้นต่ำ (hysteresis), cooldown, และห้ามกลับไปค่าก่อนหน้าภายใน revertDays
-// เคารพ ai.manualPolicy: ผู้เล่นตั้งภาษี/ปันส่วนเองแล้ว AI ไม่แตะจนกว่าจะคืนสิทธิ์
+// เคารพ ai.manual (§19): ผู้เล่นตั้งภาษี/ปันส่วน/จุดเน้นแรงงาน/ล่ามอนเองแล้ว AI ไม่แตะเรื่องนั้นจนกว่าจะคืนสิทธิ์
 import { RESOURCE_LABELS } from '@/game/config/buildings';
 import { MINUTES_PER_DAY } from '@/game/core/clock';
+import { manualOf } from '@/game/ai/mode';
 
 const RATION_ORDER = ['frugal', 'normal', 'generous'];
 const FOCUS_KEYS = ['food', 'wood', 'stone', 'gold', 'herbs'];
@@ -72,42 +73,69 @@ const rationName = (ctx, key) => ctx.balance.economy?.rations?.[key]?.label ?? R
 
 /**
  * คำสั่งนโยบายที่ควรทำรอบนี้ (ยังไม่ตรวจ canExecute)
- * @returns {Array<{ type, params, label, memo: object }>} memo = สิ่งที่ต้องจำลง ai.memory.policy เมื่อทำสำเร็จ
+ * - เรื่องที่ผู้เล่นตั้งเอง (ai.manual) ไม่แตะเลย ทั้งโหมด auto และที่ปรึกษา จนกว่าจะคืนสิทธิ์
+ * - chore = งานจุกจิกที่โหมดที่ปรึกษาทำเองได้ (จุดเน้นแรงงาน, ล่ามอน, ลดปันส่วนตอนอาหารวิกฤต)
+ *   ที่เหลือ (ภาษี, ปันส่วนปกติ) โหมดที่ปรึกษาเสนอเป็นคำแนะนำ (key = adviceKey)
+ * @returns {Array<{ type, params, label, memo: object, chore: boolean, adviceKey: string, reason?: string }>}
+ *   memo = สิ่งที่ต้องจำลง ai.memory.policy เมื่อทำสำเร็จ
  */
 export function policyActions(ctx, s, needs, k, mem) {
   const P = ctx.balance.ai.policy;
   const pol = mem.policy;
+  const manual = manualOf(k);
   const out = [];
 
-  if (!k.ai?.manualPolicy) {
+  if (!manual.tax) {
     const tax = targetTax(ctx, s, needs);
     const moved = Math.abs(tax - num(k.tax)) >= P.taxStep;
     const reverting = tax === pol.prevTax && recentlyChanged(ctx, pol.taxAt, P.revertDays);
     if (moved && !reverting && !recentlyChanged(ctx, pol.taxAt, P.cooldownDays)) {
-      out.push({ type: 'setTax', params: { rate: tax }, label: `${tax > k.tax ? 'ขึ้น' : 'ลด'}ภาษีเป็น ${tax}%`, memo: { taxAt: ctx.minutes, prevTax: k.tax } });
+      out.push({
+        type: 'setTax', params: { rate: tax }, label: `${tax > k.tax ? 'ขึ้น' : 'ลด'}ภาษีเป็น ${tax}%`, memo: { taxAt: ctx.minutes, prevTax: k.tax },
+        chore: false, adviceKey: 'policy:tax', reason: taxReason(ctx, s, tax > k.tax),
+      });
     }
+  }
 
+  if (!manual.ration) {
     const ration = targetRation(ctx, s, needs);
     if (ration !== k.rationKey) {
       const emergency = s.foodDays < ctx.balance.ai.needs.foodDaysCritical;
       const reverting = ration === pol.prevRation && recentlyChanged(ctx, pol.rationAt, P.revertDays);
       if (emergency || (!reverting && !recentlyChanged(ctx, pol.rationAt, P.cooldownDays))) {
-        out.push({ type: 'setRation', params: { key: ration }, label: `เปลี่ยนการปันส่วนอาหารเป็นแบบ${rationName(ctx, ration)}`, memo: { rationAt: ctx.minutes, prevRation: k.rationKey } });
+        const down = RATION_ORDER.indexOf(ration) < RATION_ORDER.indexOf(k.rationKey);
+        out.push({
+          type: 'setRation', params: { key: ration }, label: `เปลี่ยนการปันส่วนอาหารเป็นแบบ${rationName(ctx, ration)}`, memo: { rationAt: ctx.minutes, prevRation: k.rationKey },
+          chore: emergency && down, adviceKey: 'policy:ration',
+          reason: down ? `อาหารพอกินอีกราว ${Math.max(0, Math.floor(s.foodDays))} วัน` : `อาหารพอกินอีกราว ${Math.floor(s.foodDays)} วัน ชาวเมืองจะได้กินอิ่มขึ้น`,
+        });
       }
     }
   }
 
-  const currentFocus = k.society?.laborFocus ?? pol.focus ?? 'balanced';
-  const focus = targetFocus(ctx, s, needs, currentFocus, mem.plan?.lack);
-  if (focus !== currentFocus && !recentlyChanged(ctx, pol.focusAt, P.focusHoldDays)) {
-    const label = focus === 'balanced' ? 'ให้ชาวเมืองกลับไปทำงานแบบสมดุล' : `ให้ชาวเมืองเน้นเก็บ${RESOURCE_LABELS[focus]}`;
-    out.push({ type: 'setLaborFocus', params: { focus }, label, memo: { focusAt: ctx.minutes, focus } });
+  if (!manual.labor) {
+    const currentFocus = k.society?.laborFocus ?? pol.focus ?? 'balanced';
+    const focus = targetFocus(ctx, s, needs, currentFocus, mem.plan?.lack);
+    if (focus !== currentFocus && !recentlyChanged(ctx, pol.focusAt, P.focusHoldDays)) {
+      const label = focus === 'balanced' ? 'ให้ชาวเมืองกลับไปทำงานแบบสมดุล' : `ให้ชาวเมืองเน้นเก็บ${RESOURCE_LABELS[focus]}`;
+      out.push({ type: 'setLaborFocus', params: { focus }, label, memo: { focusAt: ctx.minutes, focus }, chore: true, adviceKey: 'policy:labor' });
+    }
   }
 
-  if (s.activeBuildings.guild_hall > 0 && s.guildMembers > 0 && !recentlyChanged(ctx, pol.huntAt, P.huntHoldDays)) {
+  if (!manual.hunt && s.activeBuildings.guild_hall > 0 && s.guildMembers > 0 && !recentlyChanged(ctx, pol.huntAt, P.huntHoldDays)) {
     const safety = needs.safety ?? 0;
-    if (!s.huntMode && safety >= P.huntOn) out.push({ type: 'toggleHunt', params: { on: true }, label: 'เปิดโหมดล่ามอนสเตอร์', memo: { huntAt: ctx.minutes } });
-    else if (s.huntMode && safety <= P.huntOff) out.push({ type: 'toggleHunt', params: { on: false }, label: 'ปิดโหมดล่ามอนสเตอร์', memo: { huntAt: ctx.minutes } });
+    if (!s.huntMode && safety >= P.huntOn) out.push({ type: 'toggleHunt', params: { on: true }, label: 'เปิดโหมดล่ามอนสเตอร์', memo: { huntAt: ctx.minutes }, chore: true, adviceKey: 'policy:hunt' });
+    else if (s.huntMode && safety <= P.huntOff) out.push({ type: 'toggleHunt', params: { on: false }, label: 'ปิดโหมดล่ามอนสเตอร์', memo: { huntAt: ctx.minutes }, chore: true, adviceKey: 'policy:hunt' });
   }
   return out;
+}
+
+/** เหตุผลสั้นๆ ของคำแนะนำปรับภาษี (ภาษาไทยล้วน) */
+function taxReason(ctx, s, raising) {
+  const N = ctx.balance.ai.needs;
+  const goldFill = num(s.fill?.gold);
+  if (raising) return s.happiness >= 80 ? `ชาวเมืองมีความสุขมาก (${Math.round(s.happiness)}) เก็บภาษีเพิ่มได้` : 'คลังทองเหลือน้อย ต้องการรายได้เพิ่ม';
+  if (goldFill >= ctx.balance.ai.policy.richGoldFill) return `ทองเกือบเต็มคลังแล้ว (${Math.round(goldFill * 100)}%) ลดภาษีให้ชาวเมืองมีความสุขขึ้น`;
+  if (s.unrest > N.unrestHigh) return `ความไม่สงบสูง (${Math.round(s.unrest)}) ลดภาษีช่วยให้เมืองสงบลง`;
+  return `ความสุขของชาวเมืองต่ำ (${Math.round(s.happiness)}) ลดภาษีช่วยได้`;
 }

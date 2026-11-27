@@ -1,4 +1,4 @@
-// ผู้ดูแล: ผู้ช่วย2 — ตรวจและทำความสะอาดไฟล์เซฟ v5 (docs/ENGINE.md หัวข้อ 11)
+// ผู้ดูแล: ผู้ช่วย2 — ตรวจและทำความสะอาดไฟล์เซฟ (docs/ENGINE.md หัวข้อ 11) รูปแบบปัจจุบัน v7 (§19) — ไฟล์เก่าแปลงใน persistence/migrate.js ก่อนถึงที่นี่
 // ไฟล์เซฟมาจากใครก็ได้ จึงแบ่งเป็นสองระดับ:
 //   - โครงสร้างผิด (ไม่ใช่ไฟล์เซฟ, กริดไม่เป็นสี่เหลี่ยมจัตุรัส 24–80, รหัสเมืองผิด/จำนวนเมืองผิด) → ปฏิเสธทั้งไฟล์ (SaveError)
 //   - ค่ารายฟิลด์ผิดหรือขาด → ใช้ค่าตั้งต้น (เมืองเติมด้วย createKingdomObject) หรือตัดรายการนั้นทิ้ง แล้วบอกใน notes
@@ -8,7 +8,9 @@ import { z } from 'zod';
 import { BUILDING_BLUEPRINTS, TECH_TREE } from '@/game/config/buildings';
 import { PROFESSIONS } from '@/game/config/professions';
 import { KINGDOM_IDS, KINGDOM_PALETTES } from '@/game/config/kingdoms';
-import { createKingdomObject, DEFAULT_STATE, MAX_KINGDOM_NAME, SAVE_VERSION } from '@/game/core/defaults';
+import { AI_MODES, createKingdomObject, DEFAULT_STATE, MAX_KINGDOM_NAME, SAVE_VERSION } from '@/game/core/defaults';
+import { QUEST_BASE_KEYS, QUEST_IDS, nextQuestId } from '@/game/config/quests';
+import { ACTIVITY_PATTERN } from '@/game/ai/dialogue/activity';
 import { dayFloat, START_MINUTES } from '@/game/core/clock';
 import { LOG_LIMITS } from '@/game/core/logs';
 
@@ -108,6 +110,8 @@ const gameStateSchema = z.object({
   minutes: z.number().min(0).max(1e9).transform(Math.floor).catch(START_MINUTES),
   speed: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(4)]).catch(1),
   activeKingdom: z.string().optional().catch(undefined),
+  playerKingdom: z.string().optional().catch(undefined),
+  victory: z.unknown().optional(),
   overlays: z
     .object({ territory: bool(overlaysDefault.territory), grid: bool(overlaysDefault.grid), fog: bool(overlaysDefault.fog), sfx: bool(overlaysDefault.sfx) })
     .catch({ ...overlaysDefault }),
@@ -181,17 +185,111 @@ function sanitizeKingdom(id, raw) {
   if (p.techs) k.techs = [...new Set(p.techs.filter((t) => typeof t === 'string' && TECH_IDS.has(t)))];
   // กล่องข้อมูลภายในของแต่ละระบบ: รับเป็น object JSON (เจ้าของระบบตรวจรายละเอียดเองใน onReset)
   for (const box of ['econ', 'society', 'diplo']) if (p[box]) k[box] = p[box];
-  if (p.ai) {
-    const ai = p.ai;
-    k.ai = {
-      ...ai,
-      enabled: typeof ai.enabled === 'boolean' ? ai.enabled : k.ai.enabled,
-      manualPolicy: typeof ai.manualPolicy === 'boolean' ? ai.manualPolicy : k.ai.manualPolicy,
-      nextThinkAt: finite(ai.nextThinkAt) ? ai.nextThinkAt : k.ai.nextThinkAt,
-      memory: isPlainObject(ai.memory) ? ai.memory : {},
-    };
-  }
+  if (p.ai) k.ai = sanitizeAi(p.ai, k.ai);
+  // ภารกิจ (§19): มีเฉพาะเมืองที่ระบบภารกิจเริ่มให้แล้ว — ไม่มีช่องนี้ในไฟล์ = ไม่ใส่ (ระบบเริ่มให้เองใน onReset)
+  if (isPlainObject(raw) && 'quest' in raw) k.quest = sanitizeQuest(raw.quest);
   return k;
+}
+
+// ---------------------------------------------------------------------------
+// AI ของเมือง (§19): mode / manual / playerMode / memory.advice — ฟิลด์ภายในอื่นของ AI ส่งต่อตามเดิม
+// ---------------------------------------------------------------------------
+export const AI_MANUAL_KEYS = Object.freeze(['tax', 'ration', 'labor', 'hunt']);
+const PLAYER_MODES = ['advisor', 'off'];
+export const ADVICE_LIMIT = 3;
+const COMMAND_NAME = /^[a-zA-Z][a-zA-Z0-9]{0,39}$/;
+const ADVICE_KEY = /^[A-Za-z0-9_:.-]{1,80}$/;
+
+const adviceSchema = z.object({
+  id: z.string().regex(SAFE_ID),
+  key: z.string().regex(ADVICE_KEY),
+  command: z.string().regex(COMMAND_NAME),
+  // พารามิเตอร์ของคำสั่ง: ตอนผู้เล่นกดรับ executeCommand ตรวจใหม่ทุกครั้ง จึงรับเป็น object JSON
+  params: jsonRecord.catch({}),
+  title: z.string().transform((s) => cleanText(s, 120)).pipe(z.string().min(1)),
+  reason: text(300, ''),
+  cost: jsonRecord.catch({}),
+  createdAt: z.number().min(0).catch(0),
+  expiresAt: z.number().min(0),
+});
+
+/** คำแนะนำของที่ปรึกษา ≤ ADVICE_LIMIT รายการ (ผิดรูปแบบ/id ซ้ำ → ตัดทิ้ง) */
+function sanitizeAdvice(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    if (out.length >= ADVICE_LIMIT) break;
+    const r = isPlainObject(raw) ? adviceSchema.safeParse(raw) : null;
+    if (!r?.success || seen.has(r.data.id)) continue;
+    seen.add(r.data.id);
+    const cost = {};
+    for (const key of RESOURCE_KEYS) if (finite(r.data.cost[key]) && r.data.cost[key] > 0) cost[key] = r.data.cost[key];
+    out.push({ ...r.data, cost });
+  }
+  return out;
+}
+
+function sanitizeAi(ai, base) {
+  // mode ผิด/ไม่มี → ดูจาก enabled เดิม (true = auto, false = off) → ค่าตั้งต้น
+  const mode = AI_MODES.includes(ai.mode) ? ai.mode : typeof ai.enabled === 'boolean' ? (ai.enabled ? 'auto' : 'off') : base.mode;
+  const manualPolicy = typeof ai.manualPolicy === 'boolean' ? ai.manualPolicy : base.manualPolicy;
+  const rawManual = isPlainObject(ai.manual) ? ai.manual : null;
+  const manual = {};
+  for (const key of AI_MANUAL_KEYS) {
+    // ไม่มี manual เลย (ไฟล์เก่า): manualPolicy true = ผู้เล่นเคยตั้งภาษี/ปันส่วนเอง
+    manual[key] = typeof rawManual?.[key] === 'boolean' ? rawManual[key] : !rawManual && manualPolicy && (key === 'tax' || key === 'ration');
+  }
+  const memory = isPlainObject(ai.memory) ? { ...ai.memory } : {};
+  if ('advice' in memory) memory.advice = sanitizeAdvice(memory.advice);
+  const out = {
+    ...ai,
+    mode,
+    enabled: mode === 'auto', // ฟิลด์เดิม เก็บให้ตรงกับ mode ช่วงย้ายระบบ (core/defaults.js)
+    manualPolicy,
+    manual,
+    nextThinkAt: finite(ai.nextThinkAt) ? ai.nextThinkAt : base.nextThinkAt,
+    memory,
+  };
+  // โหมดที่ผู้เล่นเลือกไว้ (ใช้คืนค่าเมื่อเจ้าของกลับมาออนไลน์) ไม่มี/ผิด → ไม่ใส่
+  if (PLAYER_MODES.includes(ai.playerMode)) out.playerMode = ai.playerMode;
+  else delete out.playerMode;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// ภารกิจ (§19): { active, done, base, streak, progress? } — id ที่ไม่รู้จัก (ภารกิจที่เลิกใช้) ตัดทิ้ง
+// ---------------------------------------------------------------------------
+const QUEST_ID_SET = new Set(QUEST_IDS);
+const STREAK_LIMIT = 16;
+const nonNegInt = (v) => (finite(v) ? clamp(Math.round(v), 0, 1e9) : 0);
+
+export function sanitizeQuest(raw) {
+  if (!isPlainObject(raw)) return null;
+  const done = [...new Set((Array.isArray(raw.done) ? raw.done : []).filter((id) => QUEST_ID_SET.has(id)))];
+  const doneSet = new Set(done);
+  // active ที่ไม่รู้จัก/ทำไปแล้ว → ข้อถัดไปที่ยังไม่ได้ทำ (null = ครบแล้ว)
+  const active = QUEST_ID_SET.has(raw.active) && !doneSet.has(raw.active) ? raw.active : nextQuestId(doneSet);
+  const base = {};
+  for (const key of QUEST_BASE_KEYS) base[key] = nonNegInt(raw.base?.[key]);
+  const streak = {};
+  if (isPlainObject(raw.streak)) {
+    for (const [key, v] of Object.entries(raw.streak)) {
+      if (Object.keys(streak).length >= STREAK_LIMIT) break;
+      if (SLUG.test(key)) streak[key] = nonNegInt(v);
+    }
+  }
+  const quest = { active, done, base, streak };
+  // ความคืบหน้าที่ระบบนับไว้ล่าสุด (ให้ UI อ่านจาก state ได้ทันที) — ระบบนับใหม่ใน onReset อยู่แล้ว
+  const pr = raw.progress;
+  if (isPlainObject(pr) && finite(pr.cur) && finite(pr.max) && pr.max > 0) quest.progress = { cur: clamp(Math.round(pr.cur), 0, 1e9), max: Math.round(pr.max) };
+  return quest;
+}
+
+/** ทางชนะ (จองไว้รอบ C): { kingdomId, kind, day } หรือ null */
+function sanitizeVictory(raw, kingdomSet) {
+  if (!isPlainObject(raw) || !kingdomSet.has(raw.kingdomId) || typeof raw.kind !== 'string' || !SLUG.test(raw.kind)) return null;
+  return { kingdomId: raw.kingdomId, kind: raw.kind, day: Math.max(1, nonNegInt(raw.day)) };
 }
 
 function sanitizeRelations(raw, ids) {
@@ -254,6 +352,8 @@ const agentSchema = z.object({
   hairColor: hex('#78350f'),
   casualColor: hex('#60a5fa'),
   age: num(20, 0, 200),
+  // กิจกรรมตอนนี้ (รหัสสั้น §19: gather:oak, work:farm, sleep ...) ไม่มี = ระบบตั้งให้ใน step ถัดไป | ผิดรูปแบบ → 'idle'
+  activity: z.string().regex(ACTIVITY_PATTERN).optional().catch('idle'),
 });
 
 const monsterSchema = z.object({
@@ -506,6 +606,8 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
     day: dayFloat(minutes),
     speed: gs.speed,
     activeKingdom: kingdomSet.has(gs.activeKingdom) ? gs.activeKingdom : ids[0],
+    // เมืองของผู้เล่นโหมดคนเดียว (§19) ไม่มี/ไม่ถูก → K1 → เมืองแรก
+    playerKingdom: kingdomSet.has(gs.playerKingdom) ? gs.playerKingdom : kingdomSet.has('K1') ? 'K1' : ids[0],
     overlays: gs.overlays,
     relations: sanitizeRelations(gs.relations, ids),
     kingdoms,
@@ -517,6 +619,8 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
     rngState: gs.rngState,
     nextId,
   };
+  // ทางชนะ (จองไว้รอบ C): เก็บเฉพาะเมื่อไฟล์มีช่องนี้ ให้เซฟ → โหลด → เซฟได้ไฟล์เดิม
+  if ('victory' in rawState) state.victory = sanitizeVictory(rawState.victory, kingdomSet);
   // แชทที่ไม่มี id (ไฟล์เก่า/เสีย) ใส่ id ที่ไม่ซ้ำให้
   state.aiChatLogs.forEach((c, i) => { if (!c.id) c.id = `c_load_${i}`; });
 

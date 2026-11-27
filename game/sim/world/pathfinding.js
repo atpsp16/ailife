@@ -219,7 +219,8 @@ export function findNearestRanked(world, from, rankOf, options = {}) {
   if (!startTile) return null;
   const startRank = rankOf(startTile, sx, sy);
   if (startRank === 0) return { gx: sx, gy: sy, tile: startTile, path: [], rank: 0 };
-  const { maxNodes = 3000, maxDistance = Infinity, stats } = options;
+  // avoid(gx, gy) = true → ไม่เดินผ่านช่องนั้น (เช่น เขตที่มีมอน) — ช่องเริ่มต้นไม่นับ
+  const { maxNodes = 3000, maxDistance = Infinity, stats, avoid = null } = options;
 
   ensureCapacity(size * size);
   const start = sx * size + sy;
@@ -247,7 +248,7 @@ export function findNearestRanked(world, from, rankOf, options = {}) {
       if (seenStamp[ni] === stamp) continue;
       seenStamp[ni] = stamp;
       const tile = world.grid[nx][ny];
-      if (!tileIsWalkable(tile)) continue;
+      if (!tileIsWalkable(tile) || (avoid && avoid(nx, ny))) continue;
       parent[ni] = cur;
       const rank = !best || best.rank > 0 ? rankOf(tile, nx, ny) : -1;
       if (rank >= 0 && (!best || rank < best.rank)) {

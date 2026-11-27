@@ -7,16 +7,20 @@ import { explainOptions } from '@/game/ai/aiSystem';
 import { dayNumber, formatClock, seasonOf } from '@/game/core/clock';
 import { gameState } from '@/game/core/state';
 import { getDayPhaseInfo } from '@/game/core/time';
-import { simulation } from '@/game/sim/Simulation';
-import { guildInfo } from '@/game/sim/systems/guild';
-import { hasBuilding, territoryCount } from '@/game/sim/world/grid';
-import { isOnline, myKingdomId } from '@/game/client/dispatch';
+import { territoryCount } from '@/game/sim/world/grid';
+import { isOnline } from '@/game/client/dispatch';
 import { renderChatFeed, syncChatComposer } from '@/game/ui/chat';
-import { actionAttr, escapeHtml, kColorStyle, pressAttr, setHtmlIfChanged, setTone } from '@/game/utils/dom';
+import { renderRightColumn } from '@/game/ui/rightcol';
+import { renderInspectCard } from '@/game/ui/inspect';
+import { AI_MODE_LABELS, aiModeOf, controlBlockReason, isViewingOther, manualList, myKingdom } from '@/game/ui/control';
+import { actionAttr, escapeHtml, kColorStyle, setHtmlIfChanged, setTone } from '@/game/utils/dom';
 import { isoWorld } from '@/game/world/IsometricWorld';
+import * as modals from '@/game/ui/modals';
+import * as economyApi from '@/game/sim/systems/economy';
 
 const RES_KEYS = ['food', 'wood', 'stone', 'gold', 'herbs'];
 const RES_CAP = { food: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold', herbs: 'Herbs' };
+const RESOURCE_NAMES = { food: 'อาหาร', wood: 'ไม้', stone: 'หิน', gold: 'ทอง', herbs: 'สมุนไพร' };
 // ที่มาของรายรับ/รายจ่ายในบัญชีรายวัน (econ.lastDay) เป็นคีย์อังกฤษ แปลงเป็นไทยใน tooltip ของอัตรา
 // รายการครบตามที่ผู้ช้วย5 รวบรวมจากทุกระบบ (event/war/trade/gift/land อยู่ได้ทั้งฝั่งรับและจ่าย) | คีย์ที่ไม่รู้จัก → "อื่นๆ"
 const SOURCE_LABELS = {
@@ -66,57 +70,63 @@ function ownerLine(kd) {
   return '🤖 AI ดูแล';
 }
 
-function renderKingdomTabs(entries) {
-  const container = document.getElementById('kingdomTabs');
-  if (!container) return;
-  setText('activeKingdomCountBadge', entries.length);
-  const mine = isOnline() ? myKingdomId() : null;
-  setHtmlIfChanged(container, entries.map(([id, kd]) => `
-      <button type="button" class="k-tab${id === gameState.activeKingdom ? ' active' : ''}" data-kingdom="${escapeHtml(id)}"
-        ${kColorStyle(kd.hex)} ${actionAttr('selectKingdomTab', id)} title="${escapeHtml(`${kd.name} • ${personalityLabel(kd)}`)}"
-        aria-pressed="${id === gameState.activeKingdom}">
-        <span class="k-dot"></span>
-        <span class="k-name">${escapeHtml(kd.name)}${id === mine ? ' <span class="k-you">คุณ</span>' : ''}</span>
-        <span class="k-model k-persona">${escapeHtml(ownerLine(kd))}</span>
-      </button>`).join(''));
+function kingdomStatus(kd) {
+  const mode = aiModeOf(kd);
+  if (mode === 'auto') return kd.statusText || 'พร้อม';
+  if (isOnline() && kd.owner) return 'ผู้เล่นควบคุม';
+  return mode === 'advisor' ? 'มีที่ปรึกษา' : 'ผู้เล่นควบคุม';
 }
 
-function shortStatus(text) {
-  const t = String(text || 'พร้อม');
-  return t.length > 18 ? `${t.slice(0, 17)}…` : t;
-}
-
-function statusTone(kd) {
-  if (kd.ai && kd.ai.enabled === false) return 'pill-muted';
-  if (/คิด/.test(kd.statusText || '')) return 'pill-warn status-busy';
-  return 'pill-ok status-ok';
-}
-
-function renderKingdomList(entries) {
-  const listEl = document.getElementById('kingdomStatusList');
-  if (!listEl) return;
-  const mine = isOnline() ? myKingdomId() : null;
-  setHtmlIfChanged(listEl, entries.map(([id, kd]) => {
-    const aiOff = kd.ai && kd.ai.enabled === false;
-    const status = aiOff ? (isOnline() && kd.owner ? 'ผู้เล่นควบคุม' : 'AI ปิด') : kd.statusText || 'พร้อม';
-    return `
-    <div class="k-status-item${id === gameState.activeKingdom ? ' active' : ''}" ${kColorStyle(kd.hex)} ${pressAttr('selectKingdomTab', id)}
-      title="${escapeHtml(`${kd.name} • ${personalityLabel(kd)} • ${status}`)}">
-      <span class="k-dot"></span>
-      <span class="k-name">${escapeHtml(kd.name)}${id === mine ? ' <span class="k-you">คุณ</span>' : ''}</span>
-      <span class="k-model k-persona">${escapeHtml(ownerLine(kd))}</span>
-      <span class="k-pop">👥 ${escapeHtml(kd.pop)}/${escapeHtml(kd.beds)}</span>
-      <span class="pill ${statusTone(kd)}">${escapeHtml(shortStatus(status))}</span>
-    </div>`;
-  }).join(''));
+/**
+ * การ์ดเมือง (คอลัมน์ขวา): เมืองที่กำลังดู — เมืองของฉัน = ชื่อ 👑 ระบอบ โหมด AI ดินแดน | ดูเมืองคู่แข่ง = สรุปเมืองนั้น (อ่านอย่างเดียว)
+ * แถวปุ่มล่าง = ทุกเมือง กดเพื่อดู (เมืองของฉันอยู่หน้าสุด)
+ */
+function renderKingdomCard(k, entries) {
+  const info = document.getElementById('kingdomCardInfo');
+  const rivals = document.getElementById('kingdomCardRivals');
+  const mine = myKingdom();
+  const isMine = k.id === mine;
+  if (info) {
+    const crys = k.crystals || { small: 0, medium: 0, rare: 0 };
+    const lines = isMine || !mine
+      ? [
+        `${isMine ? 'เมืองของคุณ' : ownerLine(k)} • ${personalityLabel(k)}`,
+        `AI: ${AI_MODE_LABELS[aiModeOf(k)]} • ดินแดน ${territoryCount(isoWorld, k.id)} ช่อง`,
+      ]
+      : [
+        `👁️ กำลังดู • ${ownerLine(k)}`,
+        `👥 ${k.pop}/${k.beds} • 😊 ${Math.round(k.happiness)} • 🌾 ${fmtInt(k.resources?.food)} • 🪙 ${fmtInt(k.resources?.gold)}`,
+      ];
+    const unrest = Math.round(Number(k.unrest) || 0);
+    const extra = [
+      unrest >= 20 ? `<span class="pill pill-warn" title="${escapeHtml(unrestSummary(k))}">ไม่สงบ ${unrest}</span>` : '',
+      crys.small + crys.medium + crys.rare > 0 ? `<span class="pill pill-muted" title="คริสตัล เล็ก/กลาง/หายาก (หลอมได้ที่หมวดประชาชน → กิลด์)">💎 ${crys.small}/${crys.medium}/${crys.rare}</span>` : '',
+    ].filter(Boolean).join(' ');
+    setHtmlIfChanged(info, `
+      <strong class="kingdom-card-name" ${kColorStyle(k.hex)}><span class="k-dot"></span>${escapeHtml(k.name)}${isMine ? ' <span class="k-you">👑 คุณ</span>' : ''}</strong>
+      ${lines.map((l) => `<span class="kingdom-card-line">${escapeHtml(l)}</span>`).join('')}
+      ${extra ? `<span class="cluster">${extra}</span>` : ''}`);
+  }
+  if (rivals) {
+    const ordered = [...entries].sort(([a], [b]) => (a === mine ? -1 : b === mine ? 1 : 0));
+    setHtmlIfChanged(rivals, ordered.map(([id, kd]) => {
+      const active = id === gameState.activeKingdom;
+      const label = id === mine ? `👑 ${kd.name}` : kd.name;
+      // title คงที่ (ไม่ใส่สถานะ AI ที่เปลี่ยนบ่อย) ไม่งั้นแถวปุ่มถูกวาดใหม่ทุกรอบ — hover/focus หลุด
+      const title = id === mine ? `${kd.name} • เมืองของคุณ` : `ดู ${kd.name} (${aiModeOf(kd) === 'auto' ? 'AI เล่นเอง' : kingdomStatus(kd)}) — อ่านอย่างเดียว`;
+      return `<button type="button" class="rival-chip${active ? ' is-active' : ''}${id === mine ? ' is-mine' : ''}" data-kingdom="${escapeHtml(id)}" ${kColorStyle(kd.hex)}
+        ${actionAttr('selectKingdomTab', id)} aria-pressed="${active}" title="${escapeHtml(title)}"><span class="k-dot"></span>${escapeHtml(label)}</button>`;
+    }).join(''));
+  }
 }
 
 // ---------------------------------------------------------------------------
 // แผงทรัพยากร / การปกครอง / ความคิด AI
 // ---------------------------------------------------------------------------
+// ตัวเลข "/วัน" = k.rates ยอดสุทธิ 24 ชม.ล่าสุด (อัปเดตทุกชั่วโมงเกม) | ที่มาแยกตามแหล่ง = econ.lastDay (ยอดของเมื่อวาน)
 function rateTitle(k, key) {
   const day = k.econ?.lastDay;
-  if (!day) return 'อัตราสุทธิต่อวัน (สรุปเมื่อจบวันแรก)';
+  if (!day) return 'ยอดสุทธิ 24 ชั่วโมงล่าสุด (แยกที่มาได้หลังจบวันแรก)';
   const part = (obj, sign) => Object.entries(obj?.[key] || {})
     .filter(([, v]) => Math.abs(v) >= 0.5)
     .sort((a, b) => b[1] - a[1])
@@ -125,7 +135,8 @@ function rateTitle(k, key) {
   const used = part(day.out, '-');
   const wasted = Math.round(day.wasted?.[key] || 0);
   return [
-    'เมื่อวาน',
+    'ตัวเลข = ยอดสุทธิ 24 ชั่วโมงล่าสุด',
+    'ที่มาเมื่อวาน',
     got.length ? `ได้: ${got.join(', ')}` : 'ได้: —',
     used.length ? `ใช้: ${used.join(', ')}` : 'ใช้: —',
     wasted ? `ล้นคลังทิ้ง ${wasted}` : '',
@@ -138,12 +149,45 @@ export function formatRate(elementId, val, title) {
   const n = Math.round(Number(val) || 0);
   const text = `${n > 0 ? '+' : ''}${n}/วัน`;
   if (el.textContent !== text) el.textContent = text;
+  delete el.dataset.html;
   const tone = n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu';
   if (!el.classList.contains(tone)) {
     el.classList.remove('pos', 'neg', 'neu');
     el.classList.add(tone);
   }
   if (title) setTitle(el, title);
+}
+
+/** ชั่วโมงที่เก็บยอด /วัน มาแล้ว { hours 0–24, ready } | เอนจิ้นเก่าไม่มีฟังก์ชันนี้ = ถือว่าครบ */
+function coverageOf(k) {
+  const fn = economyApi[RATE_COVERAGE];
+  if (typeof fn !== 'function') return { hours: 24, ready: true };
+  try {
+    const c = fn(gameState, k.id);
+    return { hours: Math.max(0, Math.round(Number(c?.hours) || 0)), ready: Boolean(c?.ready) };
+  } catch {
+    return { hours: 24, ready: true };
+  }
+}
+const RATE_COVERAGE = 'rateCoverage';
+
+/** ยอดช่วงแรกของโลก (ยังไม่ครบ 24 ชม.): "—" หรือ "+6 ใน 3 ชม." */
+function partialRate(elementId, val, hours) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  const n = Math.round(Number(val) || 0);
+  // ชั่วโมงแรกยังแทบไม่มียอด (0 ทุกตัว) → "—" ไม่ให้ดูเหมือนเมืองไม่ผลิตอะไร
+  // " ใน N ชม." อยู่ใน span แยก (จอแคบซ่อนได้ — รายละเอียดยังอยู่ใน tooltip ของชิป)
+  const html = hours <= 1 ? '—/วัน' : `${n > 0 ? '+' : ''}${n}<span class="rate-win"> ใน ${hours} ชม.</span>`;
+  if (el.dataset.html !== html) {
+    el.innerHTML = html;
+    el.dataset.html = html;
+  }
+  const tone = hours <= 1 || n === 0 ? 'neu' : n > 0 ? 'pos' : 'neg';
+  if (!el.classList.contains(tone)) {
+    el.classList.remove('pos', 'neg', 'neu');
+    el.classList.add(tone);
+  }
 }
 
 const fmtFactor = (f) => `${f.label} ${f.value > 0 ? '+' : ''}${Math.round(f.value)}`;
@@ -182,16 +226,43 @@ function unrestSummary(k) {
   return `ความไม่สงบกำลังขยับไปที่ ${Math.round(mood.unrestTarget)}${sorted.length ? `\n${sorted.map(fmtFactor).join('\n')}` : ''}`;
 }
 
-function renderGovernance(k, ctx) {
-  const mood = k.econ?.mood;
-  setText('govRegimeName', personalityLabel(k));
-  const unrestEl = setText('govUnrest', Math.round(k.unrest));
-  setTitle(unrestEl?.closest('.pill'), unrestSummary(k));
+/**
+ * แถบทรัพยากร (แถบบน) ของเมืองผู้เล่น: ตัวเลข + "/วัน" + tooltip ที่มา | คน/เตียง ความสุข ป่วย ค้างค่าจ้าง
+ * ข้อมูลของแผงการปกครองเดิมย้ายมาอยู่ใน tooltip ของชิป (ความสุข = ปัจจัย + ความไม่สงบ, คน = ไร้บ้าน, ทอง = ภาษี/คอร์รัปชัน)
+ */
+function renderTopChips(top) {
+  const mood = top.econ?.mood;
+  // ยอด "/วัน" ต้องเก็บครบ 24 ชม.เกม (rateCoverage ของผู้ช้วย5) — ยังไม่มีเลย = "—", เก็บมาบางส่วน = "+6 ใน 3 ชม."
+  const cov = coverageOf(top);
+  for (const key of RES_KEYS) {
+    setText(`top${RES_CAP[key]}`, fmtInt(top.resources?.[key]));
+    if (cov.ready) formatRate(`topRate${RES_CAP[key]}`, top.rates?.[key]);
+    else partialRate(`topRate${RES_CAP[key]}`, top.rates?.[key], cov.hours);
+  }
+  const lost = Number(top.econ?.lastGoldLost ?? top.econ?.summary?.tax?.lost) || 0;
+  for (const key of RES_KEYS) {
+    const extra = key === 'gold' ? `\nภาษี ${Math.round(top.tax)}%${lost ? ` • คอร์รัปชันเมื่อวาน ${lost.toFixed(1)} ทอง` : ''}` : '';
+    const covNote = cov.ready ? '' : `\nเก็บยอดมาแล้ว ${cov.hours} ชม. (ครบ 24 ชม.เกมจะแสดงเป็นยอดต่อวัน)`;
+    setTitle(document.getElementById(`chip${RES_CAP[key]}`), `${RESOURCE_NAMES[key]} ${fmtInt(top.resources?.[key])}\n${rateTitle(top, key)}${covNote}${extra}`);
+  }
 
-  // ค้างค่าจ้างมืออาชีพ (econ.wages ของผู้ช้วย5): ป้ายเตือนแดงข้างความไม่สงบ ซ่อนเมื่อจ่ายครบ
+  setText('topPopBeds', `${top.pop}/${top.beds}`);
+  const homeless = mood?.homeless ?? Math.max(0, top.pop - top.beds);
+  setTitle(document.getElementById('chipPop'), `ประชากร ${top.pop} คน • เตียง ${top.beds}${homeless ? ` • ไร้บ้าน ${homeless} คน` : ''}\nเตียงเต็ม = คนใหม่ย้ายเข้าไม่ได้ (สร้าง/อัปเกรดบ้านที่หมวดสร้าง)`);
+
+  setText('topHappiness', Math.round(top.happiness));
+  const m = moodSummary(top);
+  setTitle(document.getElementById('chipHappy'), [`ความสุข ${Math.round(top.happiness)}`, m.line, m.title, unrestSummary(top)].filter(Boolean).join('\n'));
+
+  const sick = Number(top.sickCount) || 0;
+  setText('topSickCount', sick);
+  const sickChip = document.getElementById('chipSick');
+  if (sickChip && sickChip.hidden !== !(sick > 0)) sickChip.hidden = !(sick > 0);
+
+  // ค้างค่าจ้างมืออาชีพ (econ.wages ของผู้ช้วย5): ป้ายเตือนแดง ซ่อนเมื่อจ่ายครบ
   const wagePill = document.getElementById('govWagePill');
   if (wagePill) {
-    const W = k.econ?.wages;
+    const W = top.econ?.wages;
     const unpaid = Number(W?.unpaidDays) || 0;
     if (wagePill.hidden !== !(unpaid > 0)) wagePill.hidden = !(unpaid > 0);
     if (unpaid > 0) {
@@ -200,37 +271,15 @@ function renderGovernance(k, ctx) {
       setTitle(wagePill, `เมื่อคืนจ่ายค่าจ้างมืออาชีพได้ ${Math.floor((Number(W.ratio) || 0) * 100)}% (ค้าง ${owed} ทอง จาก ${Math.ceil(Number(W.due) || 0)} ทอง)\nมืออาชีพ ${W.workers ?? '—'} คน • โบนัสอาชีพลดลงตามสัดส่วนที่จ่ายได้ • เพิ่มทองหรือลดจำนวนมืออาชีพเพื่อแก้`);
     }
   }
-  setText('govTax', `${Math.round(k.tax)}%`);
-  const taxFactor = mood?.factors?.find((f) => f.key === 'tax');
-  setText('govTaxHappy', taxFactor ? `${taxFactor.value > 0 ? '+' : ''}${Math.round(taxFactor.value)}` : '—');
-  // คอร์รัปชันเมื่อวาน (ผู้ช้วย5 ย้ายจาก kingdom.lastGoldLost มาไว้ใน econ)
-  setText('govGoldLost', (Number(k.econ?.lastGoldLost ?? k.econ?.summary?.tax?.lost) || 0).toFixed(1));
-  setText('govRation', k.ration || '—');
-  setText('govHomeless', mood?.homeless ?? Math.max(0, k.pop - k.beds));
-  setText('govRestScore', mood ? Math.round(mood.happinessTarget) : Math.round(k.happiness));
-  setText('govNoiseScore', mood ? Math.round(mood.disturbance) : 0);
-  const mood3 = moodSummary(k);
-  setTitle(setText('comfortBreakdownLine', mood3.line), mood3.title);
-
-  const hasSchool = hasBuilding(isoWorld, k.id, 'school');
-  const schoolEl = setText('govSchoolStatus', hasSchool ? 'เปิดสอนแล้ว' : 'ยังไม่สร้าง');
-  setTone(schoolEl, hasSchool ? 'ok' : 'danger');
-  const pros = (isoWorld.agents || []).filter((a) => a.kingdom === k.id && a.profession && a.profession !== 'villager').length;
-  setText('govClassCount', pros);
-  let level = 1;
-  try {
-    level = guildInfo(ctx, k.id)?.level ?? 1;
-  } catch {
-    // ระบบกิลด์ยังไม่พร้อม (เช่นระหว่างรับข้อมูลออนไลน์) ใช้ค่าเริ่มต้น
-  }
-  setText('govGuildLv', level);
 }
 
 function renderAiPanel(k) {
   const ai = k.ai || {};
-  const badge = setText('aiModelBadge', ai.enabled === false ? 'AI ปิด' : ai.manualPolicy ? 'ตั้งนโยบายเอง' : 'AI เปิด');
-  setTone(badge, ai.enabled === false ? 'muted' : ai.manualPolicy ? 'warn' : 'ok');
-  setTitle(badge, ai.manualPolicy ? 'คุณตั้งภาษี/ปันส่วนเอง AI จะไม่เปลี่ยน (คืนสิทธิ์ได้ในหน้าตั้งค่า)' : 'สถานะสมอง AI ของอาณาจักรนี้');
+  const mode = aiModeOf(k);
+  const manual = manualList(k);
+  const badge = setText('aiModelBadge', mode === 'off' ? 'AI ปิด' : manual.length ? 'ตั้งนโยบายเอง' : mode === 'advisor' ? 'ที่ปรึกษา' : 'AI เล่นเอง');
+  setTone(badge, mode === 'off' ? 'muted' : manual.length ? 'warn' : 'ok');
+  setTitle(badge, manual.length ? `คุณตั้ง${manual.join(', ')}เอง AI จะไม่เปลี่ยน (คืนสิทธิ์ได้ในหน้าตั้งค่า)` : `โหมด AI ของอาณาจักรนี้: ${AI_MODE_LABELS[mode]}`);
 
   setText('thoughtKingdom', `${k.color} ${k.name}`);
   const persona = setText('thoughtProviderBadge', personalityLabel(k));
@@ -243,23 +292,33 @@ function renderAiPanel(k) {
   setText('aiThoughtText', k.lastThought || '—');
   setText('aiLastAction', k.lastAction || '—');
 
-  // ⚡ ใช้ได้เฉพาะอาณาจักรที่ผู้เล่นควบคุม (ออนไลน์) และเปิด AI อยู่ — เหตุผลอื่น (cooldown) มาจาก reason ของคำสั่ง
+  // ⚡ ใช้ได้เฉพาะเมืองของผู้เล่นที่เปิด AI อยู่ — เหตุผลอื่น (cooldown) มาจาก reason ของคำสั่ง
   const thinkBtn = document.getElementById('btnForceAiThink');
   if (thinkBtn) {
-    const viewingOther = isOnline() && k.id !== myKingdomId();
-    const blocked = viewingOther || ai.enabled === false;
-    if (thinkBtn.disabled !== blocked) thinkBtn.disabled = blocked;
-    setTitle(thinkBtn, viewingOther ? 'สั่งได้เฉพาะอาณาจักรของคุณ' : ai.enabled === false ? 'อาณาจักรนี้ปิด AI อยู่ (เปิดได้ในหน้าตั้งค่า)' : 'สั่งให้ AI ของอาณาจักรนี้คิดทันที');
+    const reason = controlBlockReason(k.id) || (mode === 'off' ? 'อาณาจักรนี้ปิด AI อยู่ (เปิดได้ในหน้าตั้งค่า)' : null);
+    if (thinkBtn.disabled !== Boolean(reason)) thinkBtn.disabled = Boolean(reason);
+    setTitle(thinkBtn, reason || (mode === 'advisor' ? 'ให้ที่ปรึกษาคิดคำแนะนำใหม่ทันที' : 'สั่งให้ AI ของอาณาจักรนี้คิดทันที'));
   }
 }
 
-// ออนไลน์: ปุ่มคำสั่งในแผงซ้ายส่งคำสั่งของเมืองตัวเองเสมอ ถ้ากำลังดูเมืองอื่นให้ปิดไว้กันสับสน
-function syncActionButtons(k) {
-  const viewingOther = isOnline() && k.id !== myKingdomId();
-  document.querySelectorAll('#panelResources .action-grid .btn').forEach((btn) => {
-    if (btn.disabled !== viewingOther) btn.disabled = viewingOther;
-    setTitle(btn, viewingOther ? 'สั่งได้เฉพาะอาณาจักรของคุณ' : btn.dataset.title || btn.title);
-  });
+/** แถบ "กำลังดูเมืองคู่แข่ง (อ่านอย่างเดียว)" + ปุ่มกลับเมืองของฉัน (app/page.tsx #viewBanner) */
+function renderViewBanner(k) {
+  const banner = document.getElementById('viewBanner');
+  if (!banner) return;
+  const other = isViewingOther();
+  if (banner.hidden !== !other) banner.hidden = !other;
+  document.documentElement.dataset.viewing = other ? 'other' : 'own';
+  if (!other) return;
+  setText('viewBannerName', k.name);
+  banner.style.setProperty('--k-color', k.hex || '');
+  const mine = gameState.kingdoms[myKingdom()];
+  setText('viewBannerMine', mine?.name ?? '');
+}
+
+/** ปุ่ม "กลับเมืองของฉัน" */
+export function returnToMyKingdom() {
+  const mine = myKingdom();
+  if (mine) selectKingdomTab(mine);
 }
 
 // ---------------------------------------------------------------------------
@@ -273,8 +332,6 @@ export function updateUI() {
   const k = gameState.kingdoms[gameState.activeKingdom];
   const entries = Object.entries(gameState.kingdoms);
   const minutes = Number(gameState.minutes) || 0;
-  const ctx = simulation.context();
-  const crys = k.crystals || { small: 0, medium: 0, rare: 0 };
 
   // แถบบน — ออนไลน์ความเร็วมาจาก tick ของ server (admin เปลี่ยนได้) ทุกคนต้องเห็นว่าโลกหยุดอยู่หรือไม่
   setText('clockText', formatClock(minutes));
@@ -288,54 +345,37 @@ export function updateUI() {
   syncSpeedButtons();
   setText('topDay', dayNumber(minutes));
   setText('seasonDisplay', (seasonOf(minutes) || SEASONS[0]).name);
-  setText('topRegime', personalityLabel(k));
-  setText('topPopBeds', `${k.pop}/${k.beds}`);
-  setText('topHappiness', Math.round(k.happiness));
-  setText('topSickCount', k.sickCount || 0);
-  for (const key of RES_KEYS) setText(`top${RES_CAP[key]}`, fmtInt(k.resources?.[key]));
-  setText('topCrystals', `${crys.small}/${crys.medium}/${crys.rare}`);
+  // แถบบน = เมืองของผู้เล่นเสมอ (ดูเมืองอื่นอยู่ก็ยังเห็นทรัพยากรตัวเอง) | ยังไม่มีเมือง (ออนไลน์ยังไม่เลือก) = เมืองที่ดูอยู่
+  renderTopChips(gameState.kingdoms[myKingdom()] ?? k);
   setText('worldSeedDisplay', gameState.seed);
   setText('mapSizeBadge', `${gameState.mapSize}×${gameState.mapSize}`);
 
-  // แผงซ้าย
-  renderKingdomTabs(entries);
-  setText('resKingdomName', k.name);
-  for (const key of RES_KEYS) {
-    setText(`res${RES_CAP[key]}`, fmtInt(k.resources?.[key]));
-    formatRate(`rate${RES_CAP[key]}`, k.rates?.[key], rateTitle(k, key));
-  }
-  setText('resTerritoryCount', territoryCount(isoWorld, k.id));
-  setText('resSickCount', k.sickCount || 0);
-  setText('crysSmall', crys.small);
-  setText('crysMed', crys.medium);
-  setText('crysRare', crys.rare);
-  syncActionButtons(k);
-  renderGovernance(k, ctx);
+  // คอลัมน์ขวา + แถบ "กำลังดู" + ลิ้นชัก (AI ของเมือง, แชท — เนื้อหาคงที่ใน HudDrawer.tsx)
+  renderKingdomCard(k, entries);
+  renderRightColumn();
+  renderInspectCard();
+  renderViewBanner(k);
   renderAiPanel(k);
-
-  // แผงขวา
-  setText('rightKingdomHeader', `${entries.length} อาณาจักร • แผนที่ ${gameState.mapSize}×${gameState.mapSize}`);
-  renderKingdomList(entries);
-  renderChatFeed(document.getElementById('liveAiChatFeed'), gameState.aiChatLogs, 8);
+  renderChatFeed(document.getElementById('liveAiChatFeed'), gameState.aiChatLogs, 30);
   syncChatComposer();
   renderInboxBadge();
 }
 
 /**
  * ป้าย "📨 N" บนปุ่มเจรจา (แถบบน): ข้อเสนอค้า/ที่ดินที่รอผู้เล่นตอบ (kingdom.diplo.inbox — ENGINE.md §17)
- * ออนไลน์ = อาณาจักรของบัญชีนี้ | คนเดียว = อาณาจักรที่เลือกอยู่ (หน้าต่างเจรจาแสดงคิวของอาณาจักรนั้น)
+ * = เมืองของผู้เล่นเสมอ (§19) ไม่ขึ้นกับเมืองที่กำลังดู
  */
 function renderInboxBadge() {
   const badge = document.getElementById('inboxBadge');
   if (!badge) return;
-  const kId = isOnline() ? myKingdomId() : gameState.activeKingdom;
+  const kId = myKingdom();
   const inbox = kId ? gameState.kingdoms[kId]?.diplo?.inbox : null;
   // กรองแบบเดียวกับหน้าต่างเจรจา (modals.js ของผู้ช่วย3) ให้เลขบนป้ายตรงกับรายการที่เห็นเสมอ
   const n = Array.isArray(inbox) ? inbox.filter((o) => o && o.id && o.from).length : 0;
   if (badge.hidden !== (n === 0)) badge.hidden = n === 0;
   setText('inboxCount', n);
   const btn = badge.closest('button');
-  setTitle(btn, n ? `มีข้อเสนอรอคุณตอบ ${n} รายการ — กดเพื่อดูและตอบ` : 'เจรจาแลกเปลี่ยนทรัพยากร');
+  setTitle(btn, n ? `การทูต — มีข้อเสนอรอคุณตอบ ${n} รายการ (กดเพื่อดูและตอบ)` : btn?.dataset.title || 'การทูต');
 }
 
 /**
@@ -361,7 +401,11 @@ export function selectKingdomTab(kId) {
   isoWorld.focusKingdom(kId);
   updateZoomBadge();
   updateUI();
+  // ลิ้นชัก/หน้าต่างที่เปิดค้างแสดงข้อมูลของเมืองที่ดู → วาดใหม่ให้ตรงเมืองใหม่ (อ่านชื่อแบบ dynamic กันโมดูลยังไม่พร้อม)
+  const refresh = modals[REFRESH_OPEN];
+  if (typeof refresh === 'function') refresh();
 }
+const REFRESH_OPEN = 'refreshOpenModal';
 
 export function updateZoomBadge() {
   const badge = document.getElementById('zoomPercentBadge');
@@ -408,7 +452,7 @@ export function showAiExplanation() {
       <div class="card"><div class="card-body">
         <span class="card-title">${escapeHtml(personalityLabel(k))}</span>
         <span class="card-desc">${escapeHtml(PERSONALITY_INFO[k.personality]?.desc ?? '')}</span>
-        <span class="card-meta">${k.ai?.enabled === false ? 'อาณาจักรนี้ปิด AI อยู่ ตารางด้านล่างคือสิ่งที่ AI จะเลือกถ้าเปิด' : 'คะแนน = ความต้องการ × ความเหมาะกับระบอบการปกครอง (ไม่รวมการสุ่มเล็กน้อย)'}</span>
+        <span class="card-meta">${aiModeOf(k) === 'off' ? 'อาณาจักรนี้ปิด AI อยู่ ตารางด้านล่างคือสิ่งที่ AI จะเลือกถ้าเปิด' : 'คะแนน = ความต้องการ × ความเหมาะกับระบอบการปกครอง (ไม่รวมการสุ่มเล็กน้อย)'}</span>
       </div></div>
       ${needs.length ? `<h4 class="section-title">ความต้องการตอนนี้</h4>
       <div class="cluster">${needs.map(([key, v]) => `<span class="pill ${v >= 0.66 ? 'pill-danger' : v >= 0.33 ? 'pill-warn' : 'pill-muted'}">${escapeHtml(needLabel(key))} ${Math.round(v * 100)}%</span>`).join('')}</div>` : ''}

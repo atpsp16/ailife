@@ -2,8 +2,8 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { gameState, setGameState, cloneDefaultState } from '@/game/core/state';
 import { executeCommand, registerCommands } from '@/game/commands';
 import { clearListeners } from '@/game/core/events';
-import { kingdomCommands, PERSONALITY_REGIMES } from '@/game/commands/kingdom';
-import { dispatchCommand, setOnlineMode, setTransport, isOnline, isConnected, myKingdomId } from '@/game/client/dispatch';
+import { applyAiMode, kingdomCommands, PERSONALITY_REGIMES } from '@/game/commands/kingdom';
+import { dispatchCommand, setOnlineMode, setTransport, isOnline, isConnected, isViewingOwnKingdom, myKingdomId } from '@/game/client/dispatch';
 
 registerCommands(kingdomCommands);
 
@@ -53,12 +53,43 @@ describe('configureKingdom', () => {
     expect(gameState.kingdoms.K1.name).not.toBe('ทดลอง');
   });
 
-  it('dispatchCommand โหมดคนเดียวเลือกเมืองด้วย options.kingdomId ได้ (ค่าที่ไม่มีจริงใช้เมืองที่เลือกอยู่)', async () => {
-    gameState.activeKingdom = 'K1';
+  it('1 ผู้เล่น = 1 เมือง: คำสั่งลงเมืองของผู้เล่นเสมอ แม้กำลังดูเมืองอื่น หรือส่ง kingdomId มา (§19)', async () => {
+    gameState.playerKingdom = 'K1';
+    gameState.activeKingdom = 'K3';
+    expect(myKingdomId()).toBe('K1');
+    expect(isViewingOwnKingdom()).toBe(false);
     await dispatchCommand('configureKingdom', { name: 'เมืองสาม' }, { kingdomId: 'K3' });
-    expect(gameState.kingdoms.K3.name).toBe('เมืองสาม');
-    await dispatchCommand('configureKingdom', { name: 'เมืองหนึ่ง' }, { kingdomId: 'K9' });
-    expect(gameState.kingdoms.K1.name).toBe('เมืองหนึ่ง');
+    expect(gameState.kingdoms.K1.name).toBe('เมืองสาม');
+    expect(gameState.kingdoms.K3.name).not.toBe('เมืองสาม');
+    gameState.activeKingdom = 'K1';
+    expect(isViewingOwnKingdom()).toBe(true);
+  });
+
+  it('โหมด AI ของเมือง: aiMode, ค่าเดิม aiEnabled, และคืนสิทธิ์ให้ AI', async () => {
+    const k = gameState.kingdoms.K1;
+    expect(k.ai.mode).toBe('auto');
+    let res = await dispatchCommand('configureKingdom', { aiMode: 'advisor' });
+    expect(res.ok).toBe(true);
+    expect([k.ai.mode, k.ai.enabled, k.ai.playerMode]).toEqual(['advisor', false, 'advisor']);
+    res = await dispatchCommand('configureKingdom', { aiEnabled: false });
+    expect([k.ai.mode, k.ai.playerMode]).toEqual(['off', 'off']);
+    res = await dispatchCommand('configureKingdom', { aiMode: 'god' });
+    expect(res.ok).toBe(false);
+    k.ai.manual.tax = true;
+    res = await dispatchCommand('configureKingdom', { resetManual: true });
+    expect(res.ok).toBe(true);
+    expect(k.ai.manual).toEqual({ tax: false, ration: false, labor: false, hunt: false });
+    res = await dispatchCommand('configureKingdom', { resetManual: true });
+    expect(res.ok).toBe(false); // ไม่มีอะไรให้คืน
+  });
+
+  it('applyAiMode ตั้ง mode และ enabled ให้ตรงกัน', () => {
+    const k = gameState.kingdoms.K2;
+    expect(applyAiMode(k, 'advisor')).toBe(true);
+    expect([k.ai.mode, k.ai.enabled]).toEqual(['advisor', false]);
+    expect(applyAiMode(k, 'auto')).toBe(true);
+    expect(k.ai.enabled).toBe(true);
+    expect(applyAiMode(k, 'nope')).toBe(false);
   });
 });
 

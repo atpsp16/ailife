@@ -1,7 +1,7 @@
 import { gameState } from '@/game/core/state';
 import { gridToScreen, isVisibleAt, screenToWorld, tileAt, worldToGrid } from '@/game/render/iso';
 import { positionSmoother } from '@/game/render/interp';
-import { buildingSprite, resourceSprite, spriteBox, spriteFlip } from '@/game/render/assets';
+import { buildingSprite, characterFlip, characterSprite, monsterSprite, resourceSprite, spriteAlphaAt, spriteBox, spriteFlip } from '@/game/render/assets';
 import { doorSide, townhallLabelTop } from '@/game/world/render/objects';
 
 // ============================================================================
@@ -12,7 +12,16 @@ import { doorSide, townhallLabelTop } from '@/game/world/render/objects';
 //   → { kind: 'agent' | 'monster' | 'building' | 'object', ref, tile?, gx, gy } | null
 //   ref = ตัวชาวเมือง / มอนสเตอร์ / อาคาร (tile.building) / ทรัพยากร (tile.object)
 //   คืน null ถ้าไม่โดนอะไร (ให้ input ใช้ช่องพื้นใต้เมาส์ต่อเอง)
+// - อาคาร/ทรัพยากรที่เป็นภาพวาด: โดนเฉพาะพิกเซลที่ทึบ (มุมโปร่งของภาพไม่บังคนที่ยืนข้างหลัง)
+// - ชาวเมือง/มอนสเตอร์: กรอบภาพจริง + ระยะเผื่อ และไม่เล็กกว่า ~24×30 px บนจอ (ซูมออกแล้วยังแตะโดน)
 // ============================================================================
+
+// ระยะเผื่อรอบตัวละคร (หน่วยโลก) / ขนาดขั้นต่ำบนจอ (px)
+const CHAR_PAD = 3;
+const CHAR_MIN_HALF_PX = 12;
+const CHAR_MIN_H_PX = 30;
+// ความทึบขั้นต่ำที่นับว่า "โดนภาพ"
+const ALPHA_HIT = 60;
 
 // กรอบรูปในพิกัดโลก เทียบจุดยึด (ตัวละคร = ตำแหน่ง gx,gy; ของบนช่อง = มุมบนของช่อง)
 const AGENT_BOX = { x0: -10, x1: 10, y0: -20, y1: 19 };
@@ -34,6 +43,31 @@ function inBox(px, py, ax, ay, b) {
 
 function inFarm(px, py, ax, ay) {
   return Math.abs(px - ax) / 32 + Math.abs(py - ay - 17) / 16 <= 1;
+}
+
+// พิกเซลของภาพทึบไหม (ไม่มีภาพ/อ่านค่าไม่ได้ = ถือว่าโดนทั้งกรอบ)
+function opaque(spr, lx, ly, flip) {
+  if (!spr) return true;
+  const a = spriteAlphaAt(spr, lx, ly, flip);
+  return a < 0 || a >= ALPHA_HIT;
+}
+
+/** กรอบคลิกของตัวละคร: core = ตัวจริง (ภาพ/รูปเวกเตอร์) | box = core + ระยะเผื่อ ไม่เล็กกว่าขนาดขั้นต่ำบนจอ */
+function characterBoxes(e, isAgent, zoom) {
+  let core;
+  const f = isAgent ? characterSprite(e, e.dir === 'SE' || e.dir === 'SW', 'idle') : monsterSprite(e.type);
+  if (f) {
+    const flip = isAgent && characterFlip(e.dir);
+    const left = flip ? -(f.left + f.width) : f.left;
+    core = { x0: left, x1: left + f.width, y0: 15 + f.top, y1: 15 + f.top + f.height };
+  } else {
+    core = isAgent ? AGENT_BOX : MONSTER_BOX;
+  }
+  const cx = (core.x0 + core.x1) / 2;
+  const half = Math.max((core.x1 - core.x0) / 2 + CHAR_PAD, CHAR_MIN_HALF_PX / zoom);
+  const y1 = core.y1 + CHAR_PAD;
+  const h = Math.max(core.y1 - core.y0 + CHAR_PAD * 2, CHAR_MIN_H_PX / zoom);
+  return { core: f ? core : isAgent ? AGENT_CORE : MONSTER_CORE, box: { x0: cx - half, x1: cx + half, y0: y1 - h, y1 } };
 }
 
 export function hitTest(world, sx, sy, width, height, overlays = gameState.overlays) {
@@ -64,22 +98,27 @@ export function hitTest(world, sx, sy, width, height, overlays = gameState.overl
         const b = t.building;
         // มีภาพวาดสำเร็จรูป: ใช้กรอบภาพ | ป้ายศาลากลางอยู่เหนือยอดอาคาร (townhallLabelTop)
         const spr = buildingSprite(b);
-        const box = spr ? spriteBox(spr, 16, spriteFlip(spr, doorSide(b))) : BUILDING_BOX;
+        const flip = spr ? spriteFlip(spr, doorSide(b)) : false;
+        const box = spr ? spriteBox(spr, 16, flip) : BUILDING_BOX;
         const lt = b.type === 'townhall' ? townhallLabelTop(b.kingdom) : 0;
         const labelBox = b.type === 'townhall' ? { x0: TOWNHALL_LABEL_BOX.x0, x1: TOWNHALL_LABEL_BOX.x1, y0: lt - 1, y1: lt + 18 } : null;
-        const hit = b.type === 'farm' && !spr ? inFarm(w.x, w.y, a.x, a.y)
-          : inBox(w.x, w.y, a.x, a.y, box) || (labelBox !== null && inBox(w.x, w.y, a.x, a.y, labelBox));
+        const hit = (labelBox !== null && inBox(w.x, w.y, a.x, a.y, labelBox))
+          || (b.type === 'farm' && !spr ? inFarm(w.x, w.y, a.x, a.y)
+            : inBox(w.x, w.y, a.x, a.y, box) && opaque(spr, w.x - a.x, w.y - a.y - 16, flip));
         if (hit) consider(gx + gy, order, { kind: 'building', ref: b, tile: t, gx, gy });
       } else {
         const type = t.object.type;
         const spr = resourceSprite(type);
         const box = spr ? spriteBox(spr, type === 'fish_spot' ? 20 : 16) : TREES.has(type) ? TREE_BOX : type === 'fish_spot' ? FISH_BOX : SMALL_OBJECT_BOX;
-        if (inBox(w.x, w.y, a.x, a.y, box)) consider(gx + gy, order, { kind: 'object', ref: t.object, tile: t, gx, gy });
+        // แหล่งปลาเฟรมเปลี่ยนตลอด ใช้กรอบวงน้ำ | ภาพอื่นนับเฉพาะพิกเซลทึบ
+        const hit = inBox(w.x, w.y, a.x, a.y, box) && (type === 'fish_spot' || opaque(spr, w.x - a.x, w.y - a.y - 16, false));
+        if (hit) consider(gx + gy, order, { kind: 'object', ref: t.object, tile: t, gx, gy });
       }
     }
   }
 
-  // ตัวละคร: ใช้ตำแหน่งที่วาดอยู่จริง (รวมการ interpolate)
+  // ตัวละคร: ใช้ตำแหน่งที่วาดอยู่จริง (รวมการ interpolate) + กรอบภาพจริงขยายระยะเผื่อ
+  const zoom = world.camera.zoom > 0 ? world.camera.zoom : 1;
   let order = N * N;
   for (const list of [world.monsters, world.agents]) {
     if (!list) continue;
@@ -90,9 +129,10 @@ export function hitTest(world, sx, sy, width, height, overlays = gameState.overl
       if (!isVisibleAt(grid, e.gx, e.gy, fog)) continue;
       const p = positionSmoother.positionOf(e);
       const a = gridToScreen(p.gx, p.gy);
-      if (inBox(w.x, w.y, a.x, a.y, isAgent ? AGENT_BOX : MONSTER_BOX)) {
-        const core = inBox(w.x, w.y, a.x, a.y, isAgent ? AGENT_CORE : MONSTER_CORE);
-        consider(p.gx + p.gy + (isAgent ? 0.15 : 0.1), order, { kind: isAgent ? 'agent' : 'monster', ref: e, gx: e.gx, gy: e.gy }, core);
+      const { box, core } = characterBoxes(e, isAgent, zoom);
+      if (inBox(w.x, w.y, a.x, a.y, box)) {
+        const isCore = inBox(w.x, w.y, a.x, a.y, core);
+        consider(p.gx + p.gy + (isAgent ? 0.15 : 0.1), order, { kind: isAgent ? 'agent' : 'monster', ref: e, gx: e.gx, gy: e.gy }, isCore);
       }
     }
   }

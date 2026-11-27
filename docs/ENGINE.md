@@ -231,6 +231,8 @@ canExecute(kingdomId, type, params)  // dryRun
 | ชื่ออาคาร: `buildingLabel(type)` = "🏠 กระท่อมไม้" (อีโมจิ + เว้นวรรค + ชื่อ) | ต่อสตริงเอง ("สร้าง🏠") | ผู้ช้วย5 เพิ่มใน `game/config/buildings.js` — `name` ไม่มีอีโมจิและไม่มี "(ไม่จำกัด)" |
 | การปันส่วนอาหาร: **ประหยัด / ปกติ / อิ่มหนำ** | ฟุ่มเฟือย | เปลี่ยนแค่ป้าย — คีย์ `frugal/normal/generous` ในเซฟเหมือนเดิม |
 | ชื่ออาคารล้วน (ในประโยค): `buildingName(type)` = "กระท่อมไม้" | ชื่อจาก config ที่มีอีโมจิ | ทั้งสองตัวอยู่ใน `game/config/buildingNames.js` (re-export จาก buildings.js) |
+| กิจกรรมชาวเมือง: `activityLabel(agent.activity)` = "🪓 ไปตัดต้นโอ๊ก", "⛏️ สกัดหินที่เหมืองหิน", "😴 นอนหลับ" | รหัสดิบ (`gather:oak`), ต่อสตริงเอง | ตารางทั้งหมดใน `game/ai/dialogue/activity.js` (ผู้ช่วย2) — รหัสผิด/ไม่รู้จัก → "💤 ว่างอยู่" เสมอ |
+| **ภารกิจ** / ภารกิจช่วงต้น / "✅ ภารกิจสำเร็จ: …" | เควส, quest, ภาระกิจ | ข้อความพร้อมแสดงจาก `questView` / `questList` (`game/sim/systems/quests.js`) — ชื่อปุ่ม/หน้าต่างใน `desc` ของ `game/config/quests.js` ต้องตรงกับ UI |
 
 ## 17. รอบ "คิวข้อเสนอ + แชทผู้เล่น" (สัญญา — ทำพร้อมกันได้)
 
@@ -260,14 +262,65 @@ canExecute(kingdomId, type, params)  // dryRun
 ผู้ใช้เลือกบ้านแบบ 1 (ยุโรปแบบนิทาน) และต้องการให้ "บ้านพัฒนาไปได้เรื่อยๆ"
 
 **บ้านชนิดเดียว อัปเกรดในที่เดิม**
-- อาคารชนิดใหม่ \`house\` มี \`level\` 1–4 (\`Building.level\`) แทน \`hut\` / \`stone_house\` / \`mansion\` | สร้างใหม่ (\`build { type: 'house' }\`) = ระดับ 1 เสมอ
-- เตียงและค่าบำรุงตามระดับ (balance: \`buildings.house.levels[]\` = \`{ beds, cost, upkeep, tech? }\`) — ระดับ 1 = เท่ากระท่อมเดิม, 2 = บ้านหินเดิม, 3 = ใหม่ (ระหว่างกลาง), 4 = คฤหาสน์เดิม
-- คำสั่ง \`upgradeBuilding { buildingId }\` (อาคารของอาณาจักรตัวเอง, ยังไม่ถึงระดับสูงสุด, จ่ายค่าระดับถัดไป, เงื่อนไขเทค ถ้ามี) | ระหว่างอัปเกรดยังใช้เตียงระดับเดิม | แบบเดียวกับการก่อสร้างที่มีอยู่ (ช่างทำงาน/ใช้เวลา) หรือทันที ให้ผู้ช่วย3 เลือกให้สอดคล้องระบบเดิม
-- \`HOUSING_TYPES\` / \`bedsOf\` อ่านเตียงตามระดับ | log/บทพูด: "🏠 [ชื่อ] อัปเกรดบ้านเป็นระดับ N"
-- เซฟเก่า: \`hut\` → house L1, \`stone_house\` → L2, \`mansion\` → L4 (SAVE_VERSION 6 + migrate) | โลกออนไลน์โหลด snapshot ผ่าน migrate เดียวกัน
+- อาคารชนิดใหม่ `house` มี `level` 1–4 (`Building.level`) แทน `hut` / `stone_house` / `mansion` | สร้างใหม่ (`build { type: 'house' }`) = ระดับ 1 เสมอ
+- เตียงและค่าบำรุงตามระดับ (balance: `buildings.house.levels[]` = `{ beds, cost, upkeep, tech? }`) — ระดับ 1 = เท่ากระท่อมเดิม, 2 = บ้านหินเดิม, 3 = ใหม่ (ระหว่างกลาง), 4 = คฤหาสน์เดิม
+- คำสั่ง `upgradeBuilding { buildingId }` (อาคารของอาณาจักรตัวเอง, ยังไม่ถึงระดับสูงสุด, จ่ายค่าระดับถัดไป, เงื่อนไขเทค ถ้ามี) | ระหว่างอัปเกรดยังใช้เตียงระดับเดิม | แบบเดียวกับการก่อสร้างที่มีอยู่ (ช่างทำงาน/ใช้เวลา) หรือทันที ให้ผู้ช่วย3 เลือกให้สอดคล้องระบบเดิม
+- `HOUSING_TYPES` / `bedsOf` อ่านเตียงตามระดับ | log/บทพูด: "🏠 [ชื่อ] อัปเกรดบ้านเป็นระดับ N"
+- เซฟเก่า: `hut` → house L1, `stone_house` → L2, `mansion` → L4 (SAVE_VERSION 6 + migrate) | โลกออนไลน์โหลด snapshot ผ่าน migrate เดียวกัน
 - ต่อยอด "เรื่อยๆ" หลังระดับ 4 (ตกแต่ง/โบนัสความสุข) เป็นงานรอบหน้า
 
-**ภาพใหม่** (ผู้ช่วย4: \`scripts/art/build-atlas.mjs\` + \`game/render/assets.js\`)
-- ชื่อชิ้น: \`building.house.L1..L4\` (+ \`.night\`), \`building.<type>\`, \`building.townhall.<K1..K5>\`, \`resource.<type>\`, \`monster.<type>\`, \`drop.<tier>\` | ไม่มีภาพ = วาดเวกเตอร์เดิม
+**ภาพใหม่** (ผู้ช่วย4: `scripts/art/build-atlas.mjs` + `game/render/assets.js`)
+- ชื่อชิ้น: `building.house.L1..L4` (+ `.night`), `building.<type>`, `building.townhall.<K1..K5>`, `resource.<type>`, `monster.<type>`, `drop.<tier>` | ไม่มีภาพ = วาดเวกเตอร์เดิม
 - ประตู: ภาพหันประตูไปผนังด้านหน้าซ้าย → ประตูผนังขวาใช้ภาพกลับซ้ายขวา
 - ตัวละครยังวาดด้วยโค้ด (ยังไม่เปลี่ยนเป็นภาพ)
+
+## 19. รอบ "ผู้เล่นเล่นเอง" (รอบ A + B — สัญญา, ทำพร้อมกันได้)
+
+ผู้ใช้: "ผู้เล่นไม่ค่อยมีอะไรทำ / ไม่รู้ต้องทำอะไร / ชาวเมืองทำตัวแปลก / สมดุลไม่ดี" และ **"1 ผู้เล่น คุม 1 เมือง ไม่ใช่คุมทุกเมือง"**
+
+**กติกาหลัก: 1 ผู้เล่น = 1 อาณาจักร**
+- โหมดคนเดียว: `gameState.playerKingdom` (ใหม่, เซฟ v7) = เมืองของผู้เล่น (ค่าเริ่มต้น `K1`, เลือกได้ในหน้า "โลกใหม่") | `gameState.activeKingdom` = เมืองที่ **กำลังดู** เท่านั้น (UI)
+- คำสั่งของผู้เล่นลงที่เมืองของผู้เล่นเสมอ: `myKingdomId()` คนเดียว = `playerKingdom`, ออนไลน์ = เมืองที่ claim | `dispatchCommand` ไม่รับ `options.kingdomId` แล้ว
+- ดูเมืองอื่น = อ่านอย่างเดียว: ปุ่มสั่งงานทุกปุ่ม disabled พร้อมเหตุผล "ดูอยู่: <ชื่อ> (เมืองคู่แข่ง)" + ปุ่ม "กลับเมืองของฉัน"
+- ระบบเกม (sim/ai/commands) ห้ามอ่าน `playerKingdom` / `activeKingdom` (กติกา purity เดิม) — ใครเป็นผู้เล่นดูจาก `kingdom.ai.mode`
+
+**โหมด AI ต่อเมือง: `kingdom.ai.mode = 'auto' | 'advisor' | 'off'`** (แทน `ai.enabled`; v7 migrate: true → auto, false → off)
+- auto = AI เล่นเองทั้งหมด (เมืองคู่แข่ง, เมืองออนไลน์ที่ไม่มีเจ้าของ) | advisor = **ค่าเริ่มต้นของเมืองผู้เล่น**: AI ทำงานจุกจิก (จุดเน้นแรงงาน, ล่ามอน, รักษาคนป่วย, ปันส่วนฉุกเฉิน, ซื้ออาหารตอนอด) แต่เรื่องใหญ่ (สร้าง/อัปเกรด/วิจัย/ที่ดิน/ค้าขาย/ของขวัญ/สงคราม/เทศกาล/เชิญคน/ภาษี/อาชีพ/กิลด์) **เสนอเท่านั้น** | off = AI ไม่ทำอะไรเลย
+- `isPlayerControlled(k)` = `mode !== 'auto'` (คิวข้อเสนอ §17 ใช้ตัวนี้)
+- คนเดียว: โลกใหม่ → `playerKingdom` = advisor, ที่เหลือ = auto | ออนไลน์: ไม่มีเจ้าของ = auto, claim = advisor, เจ้าของออฟไลน์ + aiWhenOffline = auto ชั่วคราว (กลับมาออนไลน์ = advisor)
+- `configureKingdom { aiMode?: 'advisor'|'off'|'auto' }` เฉพาะเมืองตัวเอง (ออนไลน์ห้าม auto) — แทน `aiEnabled` (ยังรับ aiEnabled เดิม: true → advisor, false → off)
+- ผู้เล่นตั้งเองแล้ว AI ไม่ทับ: `ai.manual = { tax, ration, labor, hunt }` (boolean) ตั้งเมื่อผู้เล่นสั่ง setTax/setRation/setLaborFocus/toggleHunt | คืนสิทธิ์: `configureKingdom { resetManual: true }` (แทน manualPolicy)
+
+**คำแนะนำของที่ปรึกษา**
+- `ai.memory.advice[]` ≤ 3 รายการ = `{ id, key, command, params, title, reason, cost: { food?, wood?, stone?, gold?, herbs? }, createdAt, expiresAt }` (title/reason = ข้อความไทยล้วน) — คิดในรอบคิดปกติจากระบบให้คะแนนเดิม
+- คำสั่ง `respondAdvice { adviceId, accept }`: รับ = `executeCommand(kingdom, command, params, { source: 'advice' })` (ตรวจใหม่ทุกครั้ง ทำไม่ได้ = ok:false + เหตุผล, คำแนะนำยังอยู่) | ปฏิเสธ = ลบ + cooldown ของ key (balance)
+- แจ้ง: คำแนะนำใหม่ → toast `ownerOnly` "💡 ที่ปรึกษา: <title>" (จำกัดความถี่) + `pushKingdomLog`
+
+**ภารกิจ** (ระบบ + เนื้อหา: ผู้ช่วย2 | ตัวเลขรางวัล: ผู้ช้วย5)
+- `kingdom.quest = { active: id|null, done: [id], base: { houses, tiles }, streak: {} }` เฉพาะเมืองที่ `mode !== 'auto'` | config `game/config/quests.js`, ระบบ `game/sim/systems/quests.js` (onDay/ทุกชั่วโมงเกม)
+- สำเร็จ → รางวัลผ่าน `addResource(..., 'quest')` + `EVENTS.QUEST { kingdomId, questId, kind: 'start'|'done' }` + toast ownerOnly + log | ไม่ใช้ rng
+- pure สำหรับ UI: `questView(state, kingdomId) → { id, icon, title, desc, progress: { cur, max }, reward } | null`
+- `gameState.victory = null` (จองไว้ให้รอบ C — ทางชนะ, ออนไลน์ชนะ = จบซีซั่นแล้วเริ่มโลกใหม่)
+
+**ข้อมูลให้ UI (pure, ไม่แก้ state)**
+- ผู้ช้วย5: `forecastPolicy(state, kId, { tax?, rationKey? }) → { goldPerDay, foodPerDay, happinessTarget }` | `foodDaysLeft(state, kId)` | ยอด 24 ชม. ล่าสุด (อัปเดตทุกชั่วโมงเกม) ให้ตัวเลข "/วัน" บนจอ
+- ผู้ช่วย3: `freeBeds(state, kId)`, `staffing(state, kId) → { slots, staffed }`, `listBuildSites(state, kId, type) → [{ gx, gy }]`
+- ผู้ช่วย1: `getAlerts(state, kId) → [{ key, level: 'info'|'warn'|'danger', text, action? }]` (game/ui/alerts.js) — อาหาร < 2 วัน, เตียงเต็ม, คนป่วย, 📨 ข้อเสนอ, 💡 คำแนะนำ, ความสุข < 50, ค้างค่าจ้าง, อาคารขาดคน
+
+**ชาวเมือง**
+- `agent.activity` = รหัสสั้น (ไม่ใช่ข้อความ): `gather:<objectType>` `work:<buildingType>` `carry:<resource>` `build:<buildingType>` `home` `sleep` `school` `guild` `flee` `idle` `play` — ป้ายภาษาไทยอยู่ที่ UI | ออนไลน์ส่งใน AGENT_FIELDS
+- `build { buildingType, gx?, gy? }`: ไม่ส่งพิกัด = วางอัตโนมัติแบบเดิม (AI ใช้แบบนี้) | ส่งพิกัด = ตรวจกติกาเดิมครบ, dryRun บอกเหตุผลรายช่อง
+- โหมดวางอาคาร (ผู้ช่วย4, ใน `game/engine/input.js` + renderer): `startPlacement(buildingType, { onPick, onCancel })` → เงาอาคาร + ช่องเขียว/แดง + เหตุผล, คลิกวาง, Esc/คลิกขวายกเลิก, มือถือแตะแล้วยืนยัน
+
+**เวอร์ชัน**: SAVE_VERSION 7 (ผู้ช่วย2: playerKingdom, ai.mode, ai.manual, ai.memory.advice, quest, victory) | PROTOCOL_VERSION 4 (ai-01) | game server กับเว็บต้อง restart/build พร้อมกัน
+
+**แบ่งงาน**
+| ใคร | งาน |
+| --- | --- |
+| ai-01 | playerKingdom + dispatch + local.js ค่าเริ่มต้น, configureKingdom aiMode/resetManual, server (claim/ออฟไลน์ → mode, AGENT_FIELDS activity, PROTOCOL 4), รวมงาน/build/push |
+| ผู้ช้วย6 | ai.mode ทั้งระบบ AI, advisor + advice + respondAdvice, ai.manual, ข้อเสนอหมดเวลา 48 ชม.เกม + AI ส่งข้อเสนอการค้าถึงเมืองผู้เล่น ≤ 1 ครั้ง/2 วันต่อเมือง |
+| ผู้ช่วย2 | เซฟ v7 + migrate + schema, ภารกิจ (config + ระบบ + ข้อความ), ข้อความไทยของคำแนะนำ/ป้ายกิจกรรม (§16) |
+| ผู้ช้วย5 | ทองเริ่ม 30, forecastPolicy, foodDaysLeft, ยอด 24 ชม., ความสุขปรับตัวเร็วขึ้น (approach 0.25 → 0.4), ตัวเลขรางวัลภารกิจ |
+| ผู้ช่วย3 | ประชากรเริ่ม 7, agent.activity, คนประจำอาคารเข้าไปทำงานในอาคาร + ขนผลผลิตไปลาน, ทยอยเลิกงาน 20–21 น., จำจุดอันตราย, คนตกปลาไปส่งที่คลัง, build {gx,gy} + listBuildSites + ปุ่ม "เลือกที่วาง" ในหน้าต่างอาคาร, freeBeds/staffing |
+| ผู้ช่วย4 | โหมดวางอาคาร (input.js + overlay), เป้าคลิกชาวเมืองใหญ่ขึ้น, ไอคอนเหนือหัว (หนีมอน "!", ถือของ), คนทำงานในอาคารไม่แสดงหน้าประตู |
+| ผู้ช่วย1 | ดูเมืองอื่น = อ่านอย่างเดียว, หน้าตั้งค่าใหม่ (เมืองของฉัน + เลือกโหมด AI, คู่แข่งอ่านอย่างเดียว), การ์ดคำแนะนำ, แถบ "ต้องตัดสินใจ", แผงภารกิจ, การ์ดชาวเมือง (activity), แสดงผลพรุ่งนี้ของภาษี/ปันส่วน, พับแผงที่มือใหม่ไม่ใช้ |

@@ -32,22 +32,31 @@ export const isOnline = () => onlineMode || transport !== null;
 /** ต่อ game server ติดและได้ข้อมูลโลกแล้ว */
 export const isConnected = () => transport !== null;
 
-/** อาณาจักรที่ผู้เล่นคุม: ออนไลน์ = ของบัญชีนี้ (ยังไม่ต่อ/ยังไม่เลือก = null) | คนเดียว = ที่เลือกอยู่ */
+/** อาณาจักรของผู้เล่น (1 ผู้เล่น = 1 เมือง): ออนไลน์ = ของบัญชีนี้ (ยังไม่ต่อ/ยังไม่เลือก = null)
+ *  | คนเดียว = gameState.playerKingdom (ไม่ใช่เมืองที่กำลังดู activeKingdom) */
 export const myKingdomId = () => {
   if (transport) return transport.kingdomId ?? null;
-  return onlineMode ? null : gameState.activeKingdom;
+  if (onlineMode) return null;
+  const id = gameState.playerKingdom;
+  return id && gameState.kingdoms[id] ? id : null;
+};
+
+/** กำลังดูเมืองของตัวเองอยู่ไหม — ไม่ใช่ = หน้าจออ่านอย่างเดียว ปุ่มสั่งงาน disabled */
+export const isViewingOwnKingdom = () => {
+  const mine = myKingdomId();
+  return Boolean(mine) && gameState.activeKingdom === mine;
 };
 
 /**
  * @param {string} type ชื่อคำสั่ง (docs/ENGINE.md §6)
  * @param {object} [params]
- * @param {{ kingdomId?: string }} [options] kingdomId ใช้ได้เฉพาะโหมดคนเดียว (เช่น หน้าตั้งค่าแก้ได้ทุกเมือง)
- *   ตอนออนไลน์ server ใช้อาณาจักรของบัญชีนี้เสมอ ค่านี้จึงถูกเมิน
+ * คำสั่งลงที่เมืองของผู้เล่นเสมอ (myKingdomId) — สั่งแทนเมืองอื่นไม่ได้ทั้งสองโหมด
  * @returns {Promise<{ ok: boolean, reason?: string, message?: string, data?: any }>}
  */
-export function dispatchCommand(type, params = {}, options = {}) {
+export function dispatchCommand(type, params = {}) {
   if (transport) return transport.send(type, params);
   if (onlineMode) return Promise.resolve(rejectLocally('ยังไม่ได้เชื่อมต่อโลกออนไลน์ (รอเชื่อมต่อ หรือเข้าสู่ระบบก่อน)'));
-  const kingdomId = options.kingdomId && gameState.kingdoms[options.kingdomId] ? options.kingdomId : gameState.activeKingdom;
+  const kingdomId = myKingdomId();
+  if (!kingdomId) return Promise.resolve(rejectLocally('ยังไม่มีเมืองของคุณในโลกนี้'));
   return Promise.resolve(executeCommand(kingdomId, type, params, { source: 'player' }));
 }

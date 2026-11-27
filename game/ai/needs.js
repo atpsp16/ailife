@@ -158,7 +158,7 @@ export function needReason(need, s, ctx = null) {
   switch (need) {
     case 'food':
       if (s.foodDays < 1) return 'อาหารใกล้หมดแล้ว';
-      return s.foodDays < 30 ? `อาหารพอกินอีกราว ${fmt(s.foodDays)} วัน` : 'อาหารสำรองยังมีไม่มาก';
+      return s.foodDays < 30 ? `อาหารพอกินอีกราว ${Math.floor(s.foodDays)} วัน` : 'อาหารสำรองยังมีไม่มาก';
     case 'housing':
       if (s.homeless > 0) return `มีคนไร้บ้าน ${s.homeless} คน`;
       return s.freeBeds > 0 ? `เตียงว่างเหลือ ${s.freeBeds} เตียง` : 'เตียงเต็มแล้ว';
@@ -171,11 +171,11 @@ export function needReason(need, s, ctx = null) {
     case 'storage': return 'คลังใกล้เต็ม';
     case 'land': return s.freeSlots < comfortSlots ? `ที่ว่างสำหรับก่อสร้างเหลือ ${s.freeSlots} ช่อง` : 'พื้นที่ของเมืองยังแคบอยู่';
     case 'stability': return s.unrest >= 40 ? `ความไม่สงบสูงถึง ${fmt(s.unrest)}` : `ความสุขของชาวเมืองต่ำ (${fmt(s.happiness)})`;
-    case 'safety': return s.monstersNear > 0 ? `มีมอนสเตอร์ ${s.monstersNear} ตัวใกล้เมือง` : 'เพื่อนบ้านบางเมืองเป็นภัย';
+    case 'safety': return s.monstersNear > 0 ? `มีมอนสเตอร์ ${s.monstersNear} ตัวใกล้เมือง` : 'อาณาจักรเพื่อนบ้านบางแห่งเป็นภัย';
     case 'military': return 'กองทัพยังอ่อนกว่าเพื่อนบ้าน';
     case 'research': return 'วิทยาการของเมืองยังพัฒนาได้อีก';
     case 'education': return `ชาวบ้าน ${s.villagers.length} คนยังไม่มีอาชีพ`;
-    case 'diplomacy': return 'ความสัมพันธ์กับเพื่อนบ้านบางเมืองไม่ค่อยดี';
+    case 'diplomacy': return 'ความสัมพันธ์กับอาณาจักรเพื่อนบ้านบางแห่งไม่ค่อยดี';
     case 'trade': return 'มีของเหลือบางอย่างแต่ขาดบางอย่าง';
     default: return '';
   }

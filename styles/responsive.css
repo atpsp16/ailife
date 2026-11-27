@@ -63,7 +63,8 @@
      (เดิมแถบสถานะถูกบีบในช่องกลางแคบๆ ตัวหนังสือเรียงคำละบรรทัดและดันปุ่มแถบข้างให้สูง) */
   .session-bar { display: contents; }
   .session-bar > .user-menu { grid-area: user; justify-self: center; align-self: center; }
-  .net-banner { grid-area: banner; justify-self: stretch; justify-content: center; }
+  .notice-stack { grid-area: banner; justify-self: stretch; }
+  .net-banner, .view-banner { justify-content: center; }
   .drawer-toggle-btn { align-self: center; }
   .left-panels, .right-panels {
     grid-column: 1 / -1;
@@ -120,7 +121,7 @@
 @media (max-width: 900px) {
   .settings-grid { grid-template-columns: 1fr; }
   .session-bar { justify-content: center; }
-  .net-banner { font-size: 11.5px; }
+  .net-banner, .view-banner { font-size: 11.5px; }
 }
 
 /* ≤1120px กล่องสถานะแคบลง: รวมชิปสองแถวเป็นแถวเดียวที่ตัดบรรทัดเอง (ไม่ให้ชิปตกบรรทัดเดี่ยวๆ ท้ายแถวแรก) */

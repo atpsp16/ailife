@@ -39,6 +39,48 @@ export function migrateV5toV6(v5) {
   return { raw: { ...v5, version: 6, world: { ...v5.world, grid } }, upgraded };
 }
 
+// ---------------------------------------------------------------------------
+// v6 → v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือง — ย้ายโครงสร้างเท่านั้น ค่าละเอียดตรวจต่อใน buildFromSaveV5
+// ---------------------------------------------------------------------------
+//   - ai.enabled true → mode 'auto', false → 'off' (enabled คงไว้ช่วงย้ายระบบ = mode === 'auto')
+//   - ai.manualPolicy true → manual.tax + manual.ration (ผู้เล่นเคยตั้งภาษี/ปันส่วนเอง)
+//   - kingdom.quest = null (ระบบภารกิจเริ่มให้ใน onReset ข้อที่ทำสำเร็จอยู่แล้วนับว่าผ่านโดยไม่ให้รางวัลย้อนหลัง)
+//   - gameState.victory = null (จองไว้รอบทางชนะ)
+//   - gameState.playerKingdom = เมืองแรกที่ผู้เล่นปิด AI ไว้ (v6 = ผู้เล่นคุมเมืองนั้นเอง) ไม่มี → K1 → เมืองแรก
+const KINGDOM_ORDER = ['K1', 'K2', 'K3', 'K4', 'K5'];
+const orderOf = (id) => (KINGDOM_ORDER.includes(id) ? KINGDOM_ORDER.indexOf(id) : KINGDOM_ORDER.length);
+
+/**
+ * @param {object} v6 object ไฟล์ v6 แบบดิบ (หลัง JSON.parse / หลังแปลงจากเวอร์ชันก่อน) — ไม่แตะของเดิม
+ * @returns {{ raw: object, playerKingdom: string|null }}
+ */
+export function migrateV6toV7(v6) {
+  const gs = isPlainObject(v6?.gameState) ? v6.gameState : null;
+  if (!gs) return { raw: { ...v6, version: 7 }, playerKingdom: null };
+  const kingdoms = {};
+  const rawKingdoms = isPlainObject(gs.kingdoms) ? gs.kingdoms : {};
+  for (const [id, k] of Object.entries(rawKingdoms)) {
+    if (!isPlainObject(k)) {
+      kingdoms[id] = k;
+      continue;
+    }
+    const ai = isPlainObject(k.ai) ? k.ai : {};
+    const mode = ai.enabled === false ? 'off' : 'auto';
+    const manual = ai.manualPolicy === true;
+    kingdoms[id] = {
+      ...k,
+      ai: { ...ai, mode, enabled: mode === 'auto', manual: { tax: manual, ration: manual, labor: false, hunt: false } },
+      quest: null,
+    };
+  }
+  const ids = Object.keys(kingdoms).sort((a, b) => orderOf(a) - orderOf(b));
+  const playerKingdom = ids.find((id) => kingdoms[id]?.ai?.mode === 'off') ?? (ids.includes('K1') ? 'K1' : ids[0] ?? null);
+  return {
+    raw: { ...v6, version: 7, gameState: { ...gs, kingdoms, playerKingdom, victory: null } },
+    playerKingdom,
+  };
+}
+
 /** ไฟล์ v4: ไม่มี version แต่มี gameState และ grid อยู่ระดับบน */
 export function isV4Save(obj) {
   return isPlainObject(obj) && obj.version === undefined && isPlainObject(obj.gameState) && Array.isArray(obj.grid);

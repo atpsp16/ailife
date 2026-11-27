@@ -54,3 +54,64 @@ export function agentPose(agent, walkPhase = agent.walkPhase, animTime = 0) {
   }
   return { moving, working, pose: 'idle', bob: 0, rot: 0, sy: 1, armWave: 0, footStep: 0 };
 }
+
+// ---------------------------------------------------------------------------
+// ไอคอนเหนือหัว (docs/ENGINE.md §19): หนีมอนสเตอร์ = "!" แดง | ถือของ = ไอคอนของชิ้นเล็กบนวงกลมขาว
+// อ่าน agent.activity ('flee' / 'carry:<food|wood|stone|gold|herbs|crystal>') และ agent.carrying (ชนิดเดิม: berry/fish/oak/...)
+// ---------------------------------------------------------------------------
+const ITEM_ICONS = {
+  wood: '🪵', oak: '🪵', pine: '🪵', jungle_tree: '🪵', tree: '🪵',
+  stone: '🪨', gold: '🪙', gold_ore: '🪙',
+  food: '🍞', berry: '🫐', fish: '🐟',
+  herbs: '🌿', herb: '🌿',
+  crystal: '💎', crystal_small: '💎', crystal_medium: '💎', crystal_rare: '💎',
+};
+const iconCache = new Map();
+
+function itemIcon(res) {
+  if (!res) return null;
+  const k = String(res);
+  return ITEM_ICONS[k] || (k.includes('tree') ? ITEM_ICONS.tree : k.startsWith('crystal') ? ITEM_ICONS.crystal : null);
+}
+
+/** ไอคอนที่ต้องแสดงเหนือหัว: null | { key, alert?: true, emoji? } (object เดิมต่อ key — ใช้เป็น cache ได้) */
+export function agentIcon(agent) {
+  const act = typeof agent.activity === 'string' ? agent.activity : '';
+  let key = null, alert = false, emoji = null;
+  if (act === 'flee') { key = 'flee'; alert = true; }
+  else {
+    // ชนิดของที่ถือจริง (carrying) ละเอียดกว่า carry:<ทรัพยากร>
+    emoji = itemIcon(agent.carrying) || (act.startsWith('carry:') ? itemIcon(act.slice(6)) : null);
+    if (emoji) key = `item:${emoji}`;
+  }
+  if (!key) return null;
+  let icon = iconCache.get(key);
+  if (!icon) { icon = { key, alert, emoji }; iconCache.set(key, icon); }
+  return icon;
+}
+
+/** วาดไอคอนให้กึ่งกลางอยู่ที่ (x, y) (รัศมี ~6.5 หน่วยโลก) */
+export function drawAgentIcon(ctx, x, y, icon) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, 6.2, 0, Math.PI * 2);
+  ctx.fillStyle = icon.alert ? '#dc2626' : 'rgba(255, 255, 255, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = icon.alert ? '#7f1d1d' : 'rgba(51, 65, 85, 0.55)';
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (icon.alert) {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = "bold 10px system-ui, sans-serif";
+    ctx.fillText('!', x, y + 0.6);
+  } else {
+    ctx.font = "8px 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
+    ctx.fillText(icon.emoji, x, y + 0.6);
+  }
+  ctx.restore();
+}
+
+/** y ของกึ่งกลางไอคอน เทียบจุดยึดชาวเมือง (ตำแหน่งเดียวกับกล่องของที่ถือเดิม) */
+export const AGENT_ICON_Y = -29.5;

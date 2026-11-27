@@ -6,6 +6,21 @@ const SAME_EVENT_MS = 600;
 const TONES = new Set(['ok', 'warn', 'info', 'danger']);
 const live = new Map(); // message → { el, timer, count, lastAt }
 
+/**
+ * คำแนะนำใหม่ของที่ปรึกษา ("💡 ที่ปรึกษา: …" — toast ownerOnly ของเอนจิ้น): ถ้าการ์ดที่ปรึกษาในคอลัมน์ขวาเห็นอยู่บนจอ
+ * ไม่ต้องขึ้น toast ซ้ำ แค่กระพริบการ์ด | จอแคบที่คอลัมน์ซ่อนอยู่ = ขึ้น toast ตามเดิม
+ */
+const ADVICE_PREFIX = '💡 ที่ปรึกษา';
+function flashAdviceCardInstead(text) {
+  if (!text.startsWith(ADVICE_PREFIX)) return false;
+  const card = document.getElementById('advicePanel');
+  if (!card || card.hidden || card.getClientRects().length === 0) return false;
+  card.classList.remove('is-flash');
+  void card.offsetWidth; // เริ่มแอนิเมชันใหม่
+  card.classList.add('is-flash');
+  return true;
+}
+
 function schedule(entry, message) {
   clearTimeout(entry.timer);
   entry.timer = setTimeout(() => {
@@ -22,6 +37,7 @@ export function showToast(message, tone) {
   const container = typeof document !== 'undefined' ? document.getElementById('toastContainer') : null;
   if (!container || !message) return;
   const text = String(message);
+  if (flashAdviceCardInstead(text)) return;
 
   const existing = live.get(text);
   const now = Date.now();

@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { executeCommand } from "@/game/commands";
+import { applyAiMode } from "@/game/commands/kingdom";
 import { on, EVENTS } from "@/game/core/events";
 import { PROTOCOL_VERSION, CLOSE_OUTDATED } from "@/game/core/protocol";
 import { verifyGameTicket } from "@/lib/game-ticket";
@@ -24,7 +25,7 @@ type Conn = {
 };
 
 /** ฟิลด์ของชาวเมืองที่ renderer/UI ใช้ (docs/ENGINE.md §5.3) ไม่ส่งฟิลด์ภายในของเอนจิ้น */
-const AGENT_FIELDS = ["id", "name", "kingdom", "gx", "gy", "dir", "walkPhase", "state", "profession", "rank", "achProgress", "inGuild", "isSick", "carrying", "skinTone", "hairColor", "casualColor", "age", "health", "indoors"]; // ฟิลด์ที่หน้าจอใช้ (เพิ่มเมื่อ UI อ่านฟิลด์ใหม่ของชาวเมือง)
+const AGENT_FIELDS = ["id", "name", "kingdom", "gx", "gy", "dir", "walkPhase", "state", "profession", "rank", "achProgress", "inGuild", "isSick", "carrying", "skinTone", "hairColor", "casualColor", "age", "health", "indoors", "activity"]; // ฟิลด์ที่หน้าจอใช้ (เพิ่มเมื่อ UI อ่านฟิลด์ใหม่ของชาวเมือง)
 const MAX_CMDS_PER_SECOND = 10;
 const SAY_MIN_INTERVAL_MS = 3000; // แชทผู้เล่น (say) ไม่เกิน 1 ครั้ง/3 วินาทีต่อการเชื่อมต่อ กันสแปม
 const WORLD_SPEEDS = [0, 1, 2, 4]; // เท่ากับปุ่มความเร็วในโหมดคนเดียว
@@ -69,6 +70,8 @@ export class GameNet {
       on(EVENTS.KINGDOM_LOG, (e: any) => this.pendingLogs.kingdomLogs.push(e.entry)),
       on(EVENTS.TOAST, (e: any) => this.sendEvent("toast", e)),
       on(EVENTS.SFX, (e: any) => this.sendEvent("sfx", e)),
+      // ภารกิจเริ่ม/สำเร็จ (§19) มี kingdomId เสมอ → ส่งถึงเจ้าของเมืองนั้นคนเดียว
+      on(EVENTS.QUEST, (e: any) => this.sendEvent(EVENTS.QUEST, e)),
       on(EVENTS.WORLD_RESET, () => this.resetTileSigs()),
     );
 
@@ -197,10 +200,11 @@ export class GameNet {
     if (!conn.member) return reply({ ok: false, reason: "ยังไม่ได้เลือกอาณาจักร" });
     const type = typeof msg.type === "string" ? msg.type.slice(0, 40) : "";
     const params = msg.params && typeof msg.params === "object" && !Array.isArray(msg.params) ? { ...msg.params } : {};
-    // ออนไลน์ server คุม ai.enabled เอง (updateAiSteward) → ผู้เล่นใช้สวิตช์ "AI ดูแลตอนออฟไลน์" แทน
-    if (type === "configureKingdom" && "aiEnabled" in params) {
-      delete params.aiEnabled;
-      if (!Object.keys(params).length) return reply({ ok: false, reason: "โหมดออนไลน์เปิด/ปิด AI ที่นี่ไม่ได้ ใช้สวิตช์ \"ให้ AI ดูแลเมืองตอนคุณออฟไลน์\" แทน" });
+    // ออนไลน์: เลือกได้แค่ ที่ปรึกษา / เล่นเองทั้งหมด (AI เล่นแทนทั้งเมือง = สวิตช์ "ให้ AI ดูแลเมืองตอนคุณออฟไลน์" เท่านั้น)
+    if (type === "configureKingdom" && (params.aiMode === "auto" || params.aiEnabled !== undefined)) {
+      if (params.aiMode === "auto") delete params.aiMode;
+      if (params.aiEnabled !== undefined) { if (params.aiMode === undefined) params.aiMode = params.aiEnabled ? "advisor" : "off"; delete params.aiEnabled; }
+      if (!Object.keys(params).length) return reply({ ok: false, reason: "โหมดออนไลน์ให้ AI เล่นแทนทั้งเมืองไม่ได้ ใช้สวิตช์ \"ให้ AI ดูแลเมืองตอนคุณออฟไลน์\" แทน" });
     }
     const now = Date.now();
     conn.cmdTimes = conn.cmdTimes.filter((t) => now - t < 1000);
@@ -222,7 +226,7 @@ export class GameNet {
     if (!conn.member) return;
     conn.member.aiWhenOffline = Boolean(msg.value);
     await repo.setAiWhenOffline(this.runtime.row.id, conn.userId!, conn.member.aiWhenOffline);
-    this.send(conn, { t: "event", type: "toast", payload: { message: conn.member.aiWhenOffline ? "AI จะดูแลเมืองตอนคุณออฟไลน์" : "เมืองจะไม่ทำอะไรเองตอนคุณออฟไลน์", tone: "info" } });
+    this.send(conn, { t: "event", type: "toast", payload: { message: conn.member.aiWhenOffline ? "AI จะดูแลเมืองแทนทั้งหมดตอนคุณออฟไลน์" : "ตอนคุณออฟไลน์ เมืองทำแค่งานประจำ (ตามโหมดที่เลือก) และเก็บเรื่องใหญ่ไว้รอคุณ", tone: "info" } });
   }
 
   /** ความเร็วโลก (คูณกับ timeScale) ปรับได้เฉพาะผู้ดูแลโลก ทุกคนเห็นผ่าน tick.speed และ toast */
@@ -254,14 +258,16 @@ export class GameNet {
     }
   }
 
-  /** เจ้าของออนไลน์ = คุมเอง (AI ปิด) | ออฟไลน์ = AI ดูแลแทนถ้าเปิด aiWhenOffline */
+  /** โหมด AI ของเมืองที่มีเจ้าของ (§19): ออนไลน์ = โหมดที่ผู้เล่นเลือก (ค่าเริ่มต้น ที่ปรึกษา)
+   *  | ออฟไลน์ + aiWhenOffline = AI เล่นแทนชั่วคราว | ออฟไลน์ไม่เปิด = โหมดที่เลือกเหมือนตอนออนไลน์ */
   private updateAiSteward(userId: string): void {
     const member = this.members.get(userId);
     if (!member) return;
     const k = this.runtime.state.kingdoms[member.kingdomId];
     if (!k?.ai) return;
     const online = [...this.conns].some((c) => c.userId === userId);
-    k.ai.enabled = online ? false : member.aiWhenOffline;
+    const chosen = k.ai.playerMode === "off" ? "off" : "advisor";
+    applyAiMode(k, !online && member.aiWhenOffline ? "auto" : chosen);
   }
 
   private resetTileSigs(): void {

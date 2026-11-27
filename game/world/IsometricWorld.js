@@ -20,7 +20,11 @@ const FIT_MIN_ZOOM = 0.3;
 const FIT_MAX_ZOOM = 0.85;
 const FIT_MARGIN = 12;
 
-/** พื้นที่จอที่ HUD บัง (top bar, แถบเครื่องมือล่าง, แผงซ้าย/ขวาที่ไม่ได้พับ) */
+/**
+ * พื้นที่จอที่ HUD บัง (top bar, แถบเครื่องมือล่าง, แผงซ้าย/ขวาที่ไม่ได้พับ)
+ * UI ใหม่: แผงที่บังแผนที่ถาวรใส่ data-map-inset="right|left|top|bottom" (ผู้ช่วย4/ผู้ช่วย1, UI แบบ A คอลัมน์ขวา ~330px)
+ * ซ่อน/พับแผง (hidden, collapsed-drawer, display:none) = ไม่นับ
+ */
 function hudInsets() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -36,12 +40,22 @@ function hudInsets() {
   const bottom = box(document.querySelector('.bottom-toolbar'));
   const left = box(document.getElementById('leftSidebar'));
   const right = box(document.getElementById('rightSidebar'));
-  return {
+  const out = {
     top: top ? Math.min(h * 0.4, Math.max(0, top.bottom)) : 0,
     bottom: bottom ? Math.min(h * 0.4, Math.max(0, h - bottom.top)) : 0,
     left: left && left.left < w / 2 ? Math.min(w * 0.4, Math.max(0, left.right)) : 0,
     right: right && right.right > w / 2 ? Math.min(w * 0.4, Math.max(0, w - right.left)) : 0,
   };
+  for (const el of document.querySelectorAll('[data-map-inset]')) {
+    const r = box(el);
+    if (!r) continue;
+    const side = el.getAttribute('data-map-inset');
+    if (side === 'right') out.right = Math.max(out.right, Math.min(w * 0.4, w - r.left));
+    else if (side === 'left') out.left = Math.max(out.left, Math.min(w * 0.4, r.right));
+    else if (side === 'top') out.top = Math.max(out.top, Math.min(h * 0.4, r.bottom));
+    else if (side === 'bottom') out.bottom = Math.max(out.bottom, Math.min(h * 0.4, h - r.top));
+  }
+  return out;
 }
 
 export class IsometricWorld {
@@ -95,12 +109,17 @@ export class IsometricWorld {
     return { gx, gy };
   }
 
+  /** เลื่อนกล้องให้ศาลากลางอยู่กลางพื้นที่ที่ HUD ไม่บัง (คอลัมน์ขวาบัง = จุดกึ่งกลางเลื่อนไปทางซ้าย) */
   focusKingdom(kId) {
     const spawn = KINGDOM_SPAWNS[kId] || Object.values(KINGDOM_SPAWNS)[0];
     if (!spawn) return;
     const pos = this.gridToScreen(spawn.gx, spawn.gy);
-    this.camera.x = -pos.x * this.camera.zoom;
-    this.camera.y = (window.innerHeight / 2) - pos.y * this.camera.zoom;
+    const inset = hudInsets();
+    const w = window.innerWidth, h = window.innerHeight;
+    const cx = inset.left + Math.max(0, w - inset.left - inset.right) / 2;
+    const cy = inset.top + Math.max(0, h - inset.top - inset.bottom) / 2;
+    this.camera.x = cx - w / 2 - pos.x * this.camera.zoom;
+    this.camera.y = cy - (pos.y + TILE_H / 2) * this.camera.zoom;
   }
 
   /** ซูมให้เห็นทั้งแผนที่ในพื้นที่ที่ HUD ไม่บัง แล้วจัดกึ่งกลาง (QA ผู้ช่วย4 ข้อ 4) */

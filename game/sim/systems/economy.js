@@ -2,11 +2,13 @@
 //
 // กติกา: ทุกการเพิ่ม/ลดทรัพยากรของเมือง "ต้อง" ผ่าน addResource / removeResource / spend / transferResource
 //   - ไม่มีทางเกินคลัง ไม่ติดลบ ไม่เป็น NaN
-//   - ลงบัญชีรายวันแยกตามแหล่ง (source) ใน kingdom.econ.ledger แล้วสรุปเป็น kingdom.rates ตอนเที่ยงคืน (history system เรียก closeDay)
+//   - ลงบัญชีรายวันแยกตามแหล่ง (source) ใน kingdom.econ.ledger ปิดบัญชีตอนเที่ยงคืน (history system เรียก closeDay)
+//   - kingdom.rates = ยอดสุทธิ 24 ชม.ล่าสุด อัปเดตทุกชั่วโมงเกม (econ.roll) — UI แสดงเป็น "/วัน" | econ.lastDay = ยอดของวันก่อนแยกแหล่ง
 //
 // ข้อมูลภายในของระบบนี้อยู่ใน kingdom.econ (เซฟไปกับเกม):
 //   ledger   { in: { food: { gather: 12, building: 30 } }, out: { food: { eat: 20 } }, wasted: { food: 3 } } ของวันปัจจุบัน
-//   lastDay  ledger ของวันก่อน + net (ที่มาของ kingdom.rates)
+//   lastDay  ledger ของวันก่อน + net
+//   roll     ยอดสุทธิรายชั่วโมง 24 ช่องล่าสุด (ที่มาของ kingdom.rates) | basis ตัวเลขจากโลกให้ forecastPolicy
 //   summary  สรุปการคำนวณรายวันล่าสุด (แรงงาน ผลผลิต การบริโภค ภาษี การขาดแคลน) ให้ UI/AI อ่าน
 //   mood     ค่าเป้าหมายความสุข/ความไม่สงบ + รายการปัจจัย (UI แสดงที่มาได้)
 //   effects  ผลชั่วคราว (เหตุการณ์ เทศกาล สงคราม) [{ key, label, until, happiness?, unrest?, production? }]
@@ -18,6 +20,7 @@ import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { BALANCE } from '@/game/config/balance';
 import { pushEventLog } from '@/game/core/logs';
 import { EVENTS } from '@/game/core/events';
+import { manualOf } from '@/game/ai/mode';
 
 export { RESOURCE_KEYS, RESOURCE_LABELS };
 
@@ -754,8 +757,72 @@ function approach(cur, target, rate) {
   return clamp(Math.round(cur + step), 0, 100);
 }
 
+// ============================================================================
+// ยอด "/วัน" บนจอ = ยอดสุทธิ 24 ชม.ล่าสุด อัปเดตทุกชั่วโมงเกม (docs/ENGINE.md §19)
+//   econ.roll = { h: [[อาหาร, ไม้, หิน, ทอง, สมุนไพร], …] ยอดสุทธิรายชั่วโมง (ลำดับ RESOURCE_KEYS) ≤ 24 ช่อง ใหม่สุดอยู่ท้าย,
+//                 mark: [...] ยอดสุทธิของบัญชีวันนี้ ณ ชั่วโมงที่บันทึกล่าสุด }
+//   ผลผลิต/ภาษี/การกินตอนเที่ยงคืนถูกรวมเข้าช่องของชั่วโมงเที่ยงคืน → ใน 24 ช่องมีรอบเที่ยงคืนพอดี 1 รอบเสมอ
+//   โลกใหม่ = ยังไม่ครบ 24 ช่องก็รวมเท่าที่มี (ก่อนเริ่มโลกไม่มีอะไร) | เซฟเก่าที่ยังไม่มี roll = เติม 24 ช่องด้วยค่าเฉลี่ยรายชั่วโมงของเมื่อวานก่อน
+// econ.basis = { adults, children, taxPerPoint } ตัวเลขจากโลกที่ forecastPolicy ต้องใช้ อัปเดตทุกชั่วโมงเกม
+// ============================================================================
+const ROLL_HOURS = 24;
+
+function ledgerNet(led) {
+  return RESOURCE_KEYS.map((key) => {
+    const ins = Object.values(led?.in?.[key] || {}).reduce((s, v) => s + num(v), 0);
+    const outs = Object.values(led?.out?.[key] || {}).reduce((s, v) => s + num(v), 0);
+    return round2(ins - outs);
+  });
+}
+
+const isNumRow = (row) => Array.isArray(row) && row.length === RESOURCE_KEYS.length && row.every((v) => typeof v === 'number' && Number.isFinite(v));
+const validRoll = (roll) => Boolean(roll) && typeof roll === 'object' && Array.isArray(roll.h) && roll.h.every(isNumRow) && isNumRow(roll.mark);
+
+/** k.rates จาก econ.roll (ไม่มี roll = ไม่แตะ) */
+function applyRollingRates(k) {
+  const roll = k.econ.roll;
+  if (!validRoll(roll)) return;
+  k.rates = Object.fromEntries(RESOURCE_KEYS.map((key, i) => [key, round2(roll.h.reduce((s, row) => s + row[i], 0))]));
+}
+
+/** ทุกต้นชั่วโมงเกม: บันทึกยอดสุทธิของชั่วโมงที่ผ่านมา แล้วคิด k.rates ใหม่ */
+function rollHour(ctx, kId, k) {
+  const econ = ensureEcon(k);
+  const net = ledgerNet(econ.ledger);
+  if (!validRoll(econ.roll)) {
+    // ยังไม่มีวันก่อนหน้า (โลกใหม่) = บัญชีวันนี้เริ่มพร้อมโลก นับได้ทั้งหมด
+    // เซฟเก่าที่โหลดกลางวัน = เริ่มนับจากชั่วโมงนี้ ช่องก่อนหน้าใช้ค่าเฉลี่ยรายชั่วโมงของเมื่อวาน (หลุดออกไปเองภายใน 24 ชม.)
+    const lastNet = econ.lastDay?.net;
+    const avg = RESOURCE_KEYS.map((key) => round2(num(lastNet?.[key]) / ROLL_HOURS));
+    econ.roll = { h: lastNet ? Array.from({ length: ROLL_HOURS }, () => [...avg]) : [net], mark: net };
+  } else {
+    const roll = econ.roll;
+    roll.h.push(net.map((v, i) => round2(v - roll.mark[i])));
+    if (roll.h.length > ROLL_HOURS) roll.h.splice(0, roll.h.length - ROLL_HOURS);
+    roll.mark = net;
+  }
+  refreshBasis(ctx, kId, k);
+  applyRollingRates(k);
+}
+
+/** ตัวเลขจากโลกที่ forecastPolicy ต้องใช้ (สูตรภาษีเดียวกับ dailyEconomy) */
+function refreshBasis(ctx, kId, k) {
+  const bal = ctx.balance.economy;
+  const t = bal.tax;
+  const age = workingAge(ctx);
+  const citizens = citizensOf(ctx, kId);
+  const adults = citizens.filter((a) => num(a.age) >= age).length;
+  const pros = activeProfessionals(ctx, kId);
+  const taxBonus = professionTotal(ctx, kId, 'tax', null, pros);
+  const corruption = clamp(t.corruption - techEffect(k.techs || [], 'corruptionReduction') + professionTotal(ctx, kId, 'corruption', null, pros), t.minCorruption, 1);
+  const perPoint = adults * 0.01 * t.goldPerWorkerAtFull * (1 + taxBonus) * (1 - (num(k.unrest) / 100) * t.unrestLoss) * bal.timeScale.production * (1 - corruption);
+  const basis = { adults, children: citizens.length - adults, taxPerPoint: Math.round(perPoint * 10000) / 10000 };
+  const old = k.econ.basis;
+  if (!old || old.adults !== basis.adults || old.children !== basis.children || old.taxPerPoint !== basis.taxPerPoint) k.econ.basis = basis;
+}
+
 /**
- * ปิดบัญชีของวัน: rates = ยอดสุทธิจริงของวัน (รวมของที่ชาวเมืองขนมา) แล้วเริ่มบัญชีใหม่
+ * ปิดบัญชีของวัน: econ.lastDay = ยอดของวัน (แยกแหล่ง) แล้วเริ่มบัญชีใหม่ | k.rates = ยอด 24 ชม.ล่าสุด (ยังไม่มี econ.roll = ยอดของวันนี้)
  * history system เรียกตอนท้าย onDay (หลังทุกระบบทำงานของเที่ยงคืนแล้ว)
  */
 export function closeDay(ctx, kId) {
@@ -763,16 +830,102 @@ export function closeDay(ctx, kId) {
   if (!k) return;
   const econ = ensureEcon(k);
   const led = econ.ledger;
-  const net = {};
-  for (const key of RESOURCE_KEYS) {
-    const ins = Object.values(led.in[key] || {}).reduce((s, v) => s + v, 0);
-    const outs = Object.values(led.out[key] || {}).reduce((s, v) => s + v, 0);
-    net[key] = round2(ins - outs);
+  const netRow = ledgerNet(led);
+  const net = Object.fromEntries(RESOURCE_KEYS.map((key, i) => [key, netRow[i]]));
+  const roll = econ.roll;
+  if (validRoll(roll)) {
+    // รอบเที่ยงคืน (ผลผลิต ภาษี การกิน ค่าบำรุง ฯลฯ) เกิดหลังบันทึกชั่วโมงเที่ยงคืน → รวมเข้าช่องนั้น
+    const extra = netRow.map((v, i) => round2(v - roll.mark[i]));
+    if (roll.h.length) roll.h[roll.h.length - 1] = roll.h[roll.h.length - 1].map((v, i) => round2(v + extra[i]));
+    else roll.h.push(extra);
+    roll.mark = RESOURCE_KEYS.map(() => 0);
   }
   econ.lastDay = { day: Math.floor((ctx.minutes - 1) / 1440) + 1, in: led.in, out: led.out, wasted: led.wasted, net };
   econ.ledger = newLedger();
   econ.effects = econ.effects.filter((e) => e.until > ctx.minutes);
-  k.rates = { ...net };
+  if (validRoll(roll)) {
+    refreshBasis(ctx, kId, k);
+    applyRollingRates(k);
+  } else k.rates = { ...net };
+}
+
+// ============================================================================
+// ตัวเลขพยากรณ์ให้ UI (pure: อ่าน state อย่างเดียว ไม่ใช้ world/rng) — docs/ENGINE.md §19
+// ============================================================================
+const taxHappiness = (bal, rate) => (bal.tax.happiness.find((r) => rate <= r.upTo) || bal.tax.happiness.at(-1)).value;
+const round1 = (v) => Math.round(v * 10) / 10;
+
+/**
+ * ผลของนโยบาย "ต่อวัน" ถ้าตั้งภาษี/ปันส่วนตามนี้ (ไม่ส่ง = ใช้ค่าปัจจุบัน) — คิดจากยอด 24 ชม.ล่าสุดแล้วแทนส่วนภาษี/การกินด้วยค่าใหม่
+ * @param {object} state gameState
+ * @param {string} kId
+ * @param {{ tax?: number, rationKey?: string }} [opts]
+ * @returns {{ goldPerDay: number, foodPerDay: number, happinessTarget: number, unrestTarget: number, taxGold: number, foodNeed: number, tax: number, rationKey: string } | null}
+ *   goldPerDay / foodPerDay = ยอดสุทธิต่อวันที่คาด (รวมทุกแหล่ง) | happinessTarget / unrestTarget = ค่าที่ความสุข/ความไม่สงบจะค่อยๆ เข้าหา
+ *   taxGold = ทองภาษีต่อวัน (หลังคอร์รัปชัน) | foodNeed = อาหารที่ชาวเมืองกินต่อวัน
+ */
+export function forecastPolicy(state, kId, opts = {}) {
+  const k = state?.kingdoms?.[kId];
+  if (!k) return null;
+  const bal = BALANCE.economy;
+  const econ = k.econ || {};
+  const t = bal.tax;
+  const rawTax = opts?.tax ?? k.tax;
+  const tax = clamp(Math.round(Number(rawTax) || 0), t.min, t.max);
+  const rationKey = typeof opts?.rationKey === 'string' && Object.hasOwn(bal.rations, opts.rationKey) ? opts.rationKey
+    : Object.hasOwn(bal.rations, k.rationKey) ? k.rationKey : 'normal';
+  const ration = bal.rations[rationKey];
+  const basis = econ.basis || {};
+  const summary = econ.summary || {};
+
+  const taxGold = num(basis.taxPerPoint) * tax;
+  const foodNeed = (num(basis.adults) + num(basis.children) * bal.consumption.childFoodMult) * ration.perAdult * bal.timeScale.consumption;
+  // ยอด 24 ชม. มีรอบเที่ยงคืนล่าสุด 1 รอบ = ภาษี/การกินใน econ.summary → แทนด้วยค่าที่คาด
+  const goldPerDay = num(k.rates?.gold) - num(summary.tax?.net) + taxGold;
+  const foodPerDay = num(k.rates?.food) + num(summary.foodEaten) - foodNeed;
+
+  const shortage = clamp(num(econ.foodShortage), 0, 1);
+  const factors = Array.isArray(econ.mood?.factors) ? econ.mood.factors : [];
+  let happinessTarget = bal.happiness.base;
+  for (const f of factors) if (f.key !== 'tax' && f.key !== 'ration') happinessTarget += num(f.value);
+  happinessTarget += taxHappiness(bal, tax) + ration.happiness * (1 - shortage);
+
+  const U = bal.unrest;
+  const uf = (Array.isArray(econ.mood?.unrestFactors) ? econ.mood.unrestFactors : []).filter((f) => f.key !== 'tax').map((f) => num(f.value));
+  uf.push(Math.max(0, tax - U.highTaxFrom) * U.perTaxAbove);
+  const pressure = uf.reduce((s, v) => s + Math.max(0, v), 0);
+  const relief = -uf.reduce((s, v) => s + Math.min(0, v), 0);
+  const unrestTarget = clamp(pressure - Math.min(relief, pressure * U.reliefCap), 0, 100);
+
+  return {
+    goldPerDay: round1(goldPerDay),
+    foodPerDay: round1(foodPerDay),
+    happinessTarget: Math.round(clamp(happinessTarget, 0, 100)),
+    unrestTarget: Math.round(unrestTarget),
+    taxGold: round1(taxGold),
+    foodNeed: round1(foodNeed),
+    tax,
+    rationKey,
+  };
+}
+
+/** อาหารในคลังพอกินอีกกี่วัน ตามยอดสุทธิที่คาด (ปันส่วนปัจจุบัน) | อาหารไม่ลดลง = Infinity */
+export function foodDaysLeft(state, kId) {
+  const k = state?.kingdoms?.[kId];
+  if (!k) return Infinity;
+  const perDay = forecastPolicy(state, kId)?.foodPerDay ?? 0;
+  if (perDay >= 0) return Infinity;
+  return round1(Math.max(0, num(k.resources?.food)) / -perDay);
+}
+
+/**
+ * ยอด "/วัน" (k.rates) เก็บมากี่ชั่วโมงแล้ว — โลกใหม่ยังไม่ครบ 24 ชม. ยอดคือของที่ได้/ใช้เท่าที่ผ่านมา
+ * @returns {{ hours: number, ready: boolean }} hours 0–24 | ready = ครบ 24 ชม. (เซฟเก่าที่เพิ่งโหลด = ครบทันที เพราะเติมด้วยค่าเฉลี่ยของเมื่อวาน)
+ */
+export function rateCoverage(state, kId) {
+  const h = state?.kingdoms?.[kId]?.econ?.roll?.h;
+  const hours = Array.isArray(h) ? Math.min(ROLL_HOURS, h.length) : 0;
+  return { hours, ready: hours >= ROLL_HOURS };
 }
 
 // ============================================================================
@@ -913,7 +1066,9 @@ export const economySystem = {
     invalidateBuildingCache();
     for (const k of Object.values(ctx.state.kingdoms)) {
       ensureEcon(k);
-      if (k.econ.lastDay?.net) k.rates = { ...k.rates, ...k.econ.lastDay.net };
+      // มียอด 24 ชม. (econ.roll) = k.rates ที่เซฟไว้ถูกอยู่แล้ว | เซฟเก่า = ใช้ยอดของวันก่อนไปจนกว่าจะครบชั่วโมงแรก
+      if (validRoll(k.econ.roll)) applyRollingRates(k);
+      else if (k.econ.lastDay?.net) k.rates = { ...k.rates, ...k.econ.lastDay.net };
       k.tax = clamp(Math.round(num(k.tax)), ctx.balance.economy.tax.min, ctx.balance.economy.tax.max);
       if (!ctx.balance.economy.rations[k.rationKey]) k.rationKey = 'normal';
       k.ration = rationLabel(ctx, k.rationKey);
@@ -922,6 +1077,10 @@ export const economySystem = {
   onTick(ctx) {
     // สำเนาข้อมูลจากโลกที่ marketQuote ต้องใช้ (จำนวนร้านค้า ความจุคลัง) — เขียนเฉพาะเมื่อเปลี่ยน
     for (const [kId, k] of Object.entries(ctx.state.kingdoms)) refreshMarket(ctx, kId, k);
+  },
+  onHour(ctx) {
+    // ยอด "/วัน" = 24 ชม.ล่าสุด (เห็นผลภายใน 1 ชม. แทนการรอเที่ยงคืน) + ตัวเลขให้ forecastPolicy
+    for (const [kId, k] of Object.entries(ctx.state.kingdoms)) rollHour(ctx, kId, k);
   },
   onDay(ctx) {
     for (const [kId, k] of Object.entries(ctx.state.kingdoms)) dailyEconomy(ctx, kId, k);
@@ -936,13 +1095,13 @@ function setTax(ctx, params) {
   if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < t.min || rate > t.max) {
     return { ok: false, reason: `อัตราภาษีต้องเป็นจำนวนเต็ม ${t.min}–${t.max}%` };
   }
-  if (rate === k.tax && !(ctx.source === 'player' && !k.ai?.manualPolicy)) {
+  // ผู้เล่นกดค่าเดิมซ้ำได้ครั้งแรก = ยึดสิทธิ์ตั้งภาษีเอง (ai.manual.tax §19)
+  if (rate === k.tax && !(ctx.source === 'player' && !manualOf(k).tax)) {
     return { ok: false, reason: `ภาษีเป็น ${rate}% อยู่แล้ว` };
   }
   if (ctx.dryRun) return { ok: true };
   const before = k.tax;
-  k.tax = rate;
-  if (ctx.source === 'player' && k.ai) k.ai.manualPolicy = true;
+  k.tax = rate; // ผู้เล่นสั่ง → executeCommand ตั้ง ai.manual.tax เอง (markManual §19)
   const text = rate > before ? `ขึ้นภาษีเป็น ${rate}%` : rate < before ? `ลดภาษีเป็น ${rate}%` : `คงภาษีไว้ที่ ${rate}%`;
   return { ok: true, message: `[${k.name}] ${text}`, data: { rate, before } };
 }
@@ -954,13 +1113,12 @@ function setRation(ctx, params) {
   if (typeof key !== 'string' || !Object.hasOwn(rations, key)) {
     return { ok: false, reason: `ไม่รู้จักรูปแบบการปันส่วนนี้ (เลือก ${Object.values(rations).map((r) => r.label).join(' / ')})` };
   }
-  if (key === k.rationKey && !(ctx.source === 'player' && !k.ai?.manualPolicy)) {
+  if (key === k.rationKey && !(ctx.source === 'player' && !manualOf(k).ration)) {
     return { ok: false, reason: `ปันส่วนแบบ${rations[key].label}อยู่แล้ว` };
   }
   if (ctx.dryRun) return { ok: true };
   k.rationKey = key;
-  k.ration = rationLabel(ctx, key);
-  if (ctx.source === 'player' && k.ai) k.ai.manualPolicy = true;
+  k.ration = rationLabel(ctx, key); // ผู้เล่นสั่ง → executeCommand ตั้ง ai.manual.ration เอง
   return { ok: true, message: `[${k.name}] เปลี่ยนการปันส่วนอาหารเป็นแบบ${k.ration}`, data: { key } };
 }
 

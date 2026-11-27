@@ -8,6 +8,7 @@ import { chatBubbles, drawBubbles } from '@/game/render/chatBubbles';
 import { glowRadius } from '@/game/world/render/objects';
 import { mountainSprite, resourceSprite } from '@/game/render/assets';
 import { monsterAnim } from '@/game/render/monsterAnim';
+import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 
 export class SceneRenderer {
   render(ctx, width, height, overlays) {
@@ -47,10 +48,34 @@ export class SceneRenderer {
     const ht = this.hoveredTile;
     const hoverTile = ht && ht.gx >= 0 && ht.gy >= 0 && ht.gx < N && ht.gy < N ? grid[ht.gx][ht.gy] : null;
     // ช่องภูเขาที่ยกสูงจะมีตัวบังวาดทับ จึงวาดกรอบของช่องนั้นบนยอดเขาหลังวัตถุแทน
-    const hoverOnMountain = hoverTile && isRaisedMountain(hoverTile, fog) && !hoverTile.hasWaterfall;
-    if (hoverTile && !hoverOnMountain) {
+    const hoverOnMountain = hoverTile && isRaisedMountain(hoverTile, fog) && !hoverTile.hasWaterfall && !placement.active;
+    if (hoverTile && !hoverOnMountain && !placement.active) {
       const hpos = gridToScreen(ht.gx, ht.gy);
       this.drawFlatDiamond(ctx, hpos.x, hpos.y, 'rgba(250, 204, 21, 0.35)', '#facc15');
+    }
+
+    // โหมดวางอาคาร (game/render/placement.js): ช่องวางได้สีเขียว / ช่องอื่นในเขตเมืองแดงจาง / ช่องที่ชี้เข้มพร้อมกรอบ
+    const ghost = placementGhost();
+    if (placement.active) {
+      const C = PLACEMENT_COLORS;
+      for (const [set, fill, edge] of [[placement.sites, C.ok, C.okEdge], [placement.zone, C.bad, C.badEdge]]) {
+        for (const i of set) {
+          const p = gridToScreen((i / N) | 0, i % N);
+          this.drawFlatDiamond(ctx, p.x, p.y, fill, null);
+          ctx.save(); ctx.translate(p.x, p.y + 16); ctx.scale(0.86, 0.86); ctx.translate(-p.x, -p.y - 16);
+          this.drawFlatDiamond(ctx, p.x, p.y, null, edge);
+          ctx.restore();
+        }
+      }
+      if (ghost) {
+        const p = gridToScreen(ghost.gx, ghost.gy);
+        ctx.save();
+        this.drawFlatDiamond(ctx, p.x, p.y, ghost.ok ? C.hoverOk : C.hoverBad, null);
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = ghost.ok ? C.okStroke : C.badStroke;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // ส่วนของโลกที่อยู่บนจอ (พิกัดโลก): ของที่อยู่นอกจอไม่ต้องวาด (ตอนคนเยอะ/อาคารเยอะ ประหยัดคำสั่งวาดมาก)
@@ -113,6 +138,8 @@ export class SceneRenderer {
       renderables.push({ depth: p.gx + p.gy + 0.15, type: 'agent', agent, gx: p.gx, gy: p.gy, walkPhase: p.walkPhase });
     });
     positionSmoother.endFrame();
+    // เงาอาคารที่จะวาง (โปร่ง) อยู่ในลำดับความลึกเดียวกับอาคารจริง
+    if (ghost) renderables.push({ depth: ghost.gx + ghost.gy + 0.01, type: 'ghost', ghost });
 
     renderables.sort((a, b) => a.depth - b.depth);
 
@@ -124,6 +151,12 @@ export class SceneRenderer {
           this.drawBuilding(ctx, pos.x, pos.y, item.tile.building, isWinter, lit);
         }
         else if (item.tile.object) this.drawResourceObject(ctx, pos.x, pos.y, item.tile.object, isWinter);
+      } else if (item.type === 'ghost') {
+        const pos = gridToScreen(item.ghost.gx, item.ghost.gy);
+        ctx.save();
+        ctx.globalAlpha = item.ghost.ok ? 0.72 : 0.45;
+        this.drawBuilding(ctx, pos.x, pos.y, item.ghost.building, isWinter, false);
+        ctx.restore();
       } else if (item.type === 'occluder') {
         this.drawMountainOccluder(ctx, item.tile.gx, item.tile.gy, overlays, isWinter);
       } else if (item.type === 'drop') {

@@ -1,7 +1,8 @@
 // ผู้ดูแล: ผู้ช้วย6 — ให้เมืองพูดในแชท ผ่านบทพูดของผู้ช่วย2 (game/ai/dialogue)
-// เมืองที่ปิด AI (ผู้เล่นคุมเอง) จะไม่พูดเอง
+// เมืองที่ผู้เล่นคุม (ai.mode ไม่ใช่ auto) จะไม่พูดเอง
 import { composeChat } from '@/game/ai/dialogue';
 import { pushChat } from '@/game/core/logs';
+import { isAutoAi } from '@/game/ai/mode';
 
 const RECENT_CHAT = 6;
 
@@ -17,7 +18,8 @@ export function dialogueContext(ctx, kingdomId, extra = {}) {
   };
 }
 
-export const canSpeak = (ctx, kingdomId) => Boolean(ctx.state.kingdoms[kingdomId]?.ai?.enabled);
+/** เมืองที่ผู้เล่นคุม (โหมดที่ปรึกษา/เล่นเอง) ไม่พูดเอง — ผู้เล่นพูดผ่านคำสั่ง say */
+export const canSpeak = (ctx, kingdomId) => { const k = ctx.state.kingdoms[kingdomId]; return Boolean(k) && isAutoAi(k); };
 
 /**
  * ให้เมืองพูดตาม intent (ไม่พูดถ้าเป็น dryRun, ปิด AI, หรือบทพูดคืน null)

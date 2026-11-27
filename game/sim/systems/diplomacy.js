@@ -13,6 +13,7 @@ import { pushEventLog, pushKingdomLog } from '@/game/core/logs';
 import { EVENTS } from '@/game/core/events';
 import { nextId } from '@/game/core/ids';
 import { speak } from '@/game/ai/speech';
+import { isAutoAi } from '@/game/ai/mode';
 import { canAfford, exchangeResources, exchangeStatus, freeSpace, notEnoughReason, transferResource } from '@/game/sim/systems/economy';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -198,15 +199,16 @@ function giftCommand(ctx, params) {
 }
 
 // ============================================================================
-// คิวข้อเสนอ (ENGINE §17): ข้อเสนอการค้า/ซื้อที่ดินถึงเมืองที่ผู้เล่นคุมอยู่ (ai.enabled === false) รอผู้เล่นตอบ
+// คิวข้อเสนอ (ENGINE §17): ข้อเสนอการค้า/ซื้อที่ดินถึงเมืองที่ผู้เล่นคุมอยู่ (ai.mode ไม่ใช่ auto — §19) รอผู้เล่นตอบ
 // kingdom.diplo.inbox = [{ id, type: 'trade'|'land', from, terms, createdAt, expiresAt }] (นาทีเกม)
 //   terms มุมผู้เสนอ: trade = { give: {resource, amount}, get: {resource, amount} } | land = { tiles, price }
 // ตอบเองด้วยคำสั่ง respondOffer | หมดเวลา (offers.expireHours) → สภาเมืองตัดสินแทนด้วย evaluateProposal
-// AI กลับมาดูแลเมือง (ai.enabled) → AI ตัดสินข้อเสนอที่ค้างทันทีในชั่วโมงถัดไป
+// AI กลับมาดูแลเมือง (ai.mode = auto) → AI ตัดสินข้อเสนอที่ค้างทันทีในชั่วโมงถัดไป
+// เมือง AI ยื่นข้อเสนอการค้าถึงเมืองผู้เล่นเดียวกันได้ ≤ 1 ครั้งต่อ offers.aiTradeGapDays (cooldown 'tradeOffer' ของผู้เสนอ)
 // ============================================================================
 
-/** เมืองนี้ผู้เล่นคุมอยู่ตอนนี้ → ข้อเสนอเข้าคิวรอผู้เล่นตอบ */
-export const isPlayerControlled = (kingdom) => kingdom?.ai?.enabled === false;
+/** เมืองนี้ผู้เล่นคุมอยู่ตอนนี้ (โหมดที่ปรึกษา/เล่นเอง) → ข้อเสนอเข้าคิวรอผู้เล่นตอบ */
+export const isPlayerControlled = (kingdom) => Boolean(kingdom) && !isAutoAi(kingdom);
 
 /** ข้อเสนอที่ fromId ยื่นถึง toId ที่ยังค้างอยู่ (type ไม่ใส่ = ชนิดไหนก็ได้) อ่านอย่างเดียว */
 export function pendingOffer(state, toId, fromId, type = null) {
@@ -388,8 +390,13 @@ function tradeCommand(ctx, params) {
   const proposal = { type: 'trade', from: meId, give, get };
   if (isPlayerControlled(partner)) {
     // ผู้เล่นคุมเมืองนั้นอยู่ → เข้าคิวรอผู้เล่นตอบ (advice = สภาเมืองจะตัดสินอย่างไรถ้าไม่มีคำตอบ)
+    // เมือง AI ยื่นถึงผู้เล่นคนเดิมได้ไม่ถี่กว่า aiTradeGapDays (ผู้เล่นยื่นหากันเองไม่จำกัด — มีคิว/แทนที่ของเก่าอยู่แล้ว)
+    const gapped = isAutoAi(me);
+    const wait = gapped ? cooldownLeft(ctx, meId, 'tradeOffer', partnerId) : 0;
+    if (wait > 0) return { ok: false, reason: `เพิ่งยื่นข้อเสนอการค้าถึง ${partner.name} ไป รอ${formatWait(wait)}` };
     const queued = queueOffer(ctx, partnerId, 'trade', meId, { give, get });
     if (!queued.ok) return queued;
+    if (gapped && !ctx.dryRun) setCooldown(ctx, meId, 'tradeOffer', partnerId, ctx.balance.diplomacy.offers.aiTradeGapDays);
     if (ctx.dryRun) {
       const advice = evaluateProposal(ctx, partnerId, proposal);
       return { ok: true, data: { queued: true, advice: { accept: advice.accept, reason: advice.reason } } };

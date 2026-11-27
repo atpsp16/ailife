@@ -9,7 +9,7 @@ import {
   kingdomBuildings, plazaTiles, territoryCount, tileIsWalkable, townHallOf,
 } from '@/game/sim/world/grid';
 import { countReachable, findNearest, findNearestRanked, findPath } from '@/game/sim/world/pathfinding';
-import { findBuildSite, placeBuilding } from '@/game/sim/world/placement';
+import { checkBuildSite, findBuildSite, listBuildSites, placeBuilding } from '@/game/sim/world/placement';
 import { buildingById } from '@/game/sim/world/housing';
 
 const W = BALANCE.world;
@@ -320,6 +320,93 @@ describe('การวางอาคาร (QA 1: ศาลากลางต�
     const res = findBuildSite(world, 'K1', 'house', W);
     expect(res.ok).toBe(false);
     expect(res.reason).toMatch(/พื้นที่|ที่ว่าง/);
+  });
+});
+
+// §19: ผู้เล่นเลือกช่องเอง — checkBuildSite (ช่องเดียว, BFS ก่อน/หลัง) กับ listBuildSites (Tarjan รอบเดียว) ต้องตอบตรงกันทุกช่อง
+describe('ผู้เล่นเลือกช่องวางอาคารเอง (§19)', () => {
+  const key = (p) => `${p.gx},${p.gy}`;
+  const ownTiles = (world, kId) => world.grid.flat().filter((t) => t.owner === kId);
+
+  it.each([[28, 5, 11], [48, 3, 777], [64, 2, 4242]])('แผนที่ %i (%i เมือง, seed %i): listBuildSites ตรงกับ checkBuildSite ทีละช่องทุกชนิด แม้หลังสร้างไปหลายหลัง', (size, n, seed) => {
+    const world = make(seed, size, n);
+    let next = 5000;
+    for (const kId of ids(n)) {
+      for (let round = 0; round < 2; round++) {
+        for (const type of ['house', 'farm', 'fishing_dock']) {
+          const listed = listBuildSites(world, kId, type, W).map(key).sort();
+          const checked = ownTiles(world, kId).filter((t) => checkBuildSite(world, kId, type, t.gx, t.gy, W).ok).map(key).sort();
+          expect(listed, `${kId} ${type} รอบ ${round}`).toEqual(checked);
+          if (type === 'house') expect(listed.length, `${kId} มีที่วางบ้าน`).toBeGreaterThan(0);
+        }
+        // สร้างเพิ่มแบบอัตโนมัติแล้วตรวจใหม่ (ทางเดินแคบลง มีจุดตัดมากขึ้น)
+        for (let i = 0; i < 8; i++) {
+          const s = findBuildSite(world, kId, 'house', W);
+          if (s.ok) placeBuilding(world, kId, 'house', s, { id: `bld_${next++}`, level: 1 });
+        }
+      }
+    }
+  });
+
+  it('เหตุผลรายช่องเป็นภาษาไทย: ศาลากลาง / ลาน / นอกเขต / เมืองอื่น / มีของ / ทางเข้าอาคารอื่น / ต้องติดน้ำ / มีอาคารแล้ว', () => {
+    const world = make(777, 48, 3);
+    const kId = 'K1';
+    const hall = townHallOf(world, kId);
+    const r = (type, gx, gy) => checkBuildSite(world, kId, type, gx, gy, W);
+    expect(r('house', hall.gx, hall.gy).reason).toMatch(/ศาลากลาง/);
+    expect(r('house', hall.gx + 1, hall.gy).reason).toMatch(/ลาน/);
+    const all = world.grid.flat();
+    const other = all.find((t) => t.owner === 'K2' && t.terrain === 'grass' && !t.building && !t.reserved);
+    expect(r('house', other.gx, other.gy).reason).toMatch(/อาณาจักรอื่น/);
+    const wild = all.find((t) => !t.owner && t.terrain === 'grass');
+    expect(r('house', wild.gx, wild.gy).reason).toMatch(/นอกเขต/);
+    const obj = ownTiles(world, kId).find((t) => t.object && t.terrain === 'grass' && !t.reserved && chebyshev(t.gx, t.gy, hall.gx, hall.gy) > W.town.plazaRadius);
+    expect(r('house', obj.gx, obj.gy).reason).toMatch(/ต้องเก็บให้หมดก่อน/);
+    const house = kingdomBuildings(world, kId).find((b) => b.type === 'house');
+    expect(r('farm', house.gx, house.gy).reason).toMatch(/มีอาคาร/);
+    // ทางเข้าของอาคารที่อยู่นอกลาน
+    let next = 7000, door = null;
+    for (let i = 0; i < 30 && !door; i++) {
+      const s = findBuildSite(world, kId, 'house', W);
+      if (!s.ok) break;
+      const b = placeBuilding(world, kId, 'house', s, { id: `bld_${next++}`, level: 1 });
+      const dt = getTile(world, b.door.gx, b.door.gy);
+      if (!dt.reserved && !dt.object && !dt.building && chebyshev(b.door.gx, b.door.gy, hall.gx, hall.gy) > W.town.plazaRadius) door = b.door;
+    }
+    expect(door).toBeTruthy();
+    expect(r('house', door.gx, door.gy).reason).toMatch(/ทางเข้าของอาคารอื่น/);
+    const inland = listBuildSites(world, kId, 'house', W).find((p) => !NEIGHBORS4.some(([dx, dy]) => getTile(world, p.gx + dx, p.gy + dy)?.terrain === 'water'));
+    expect(r('fishing_dock', inland.gx, inland.gy).reason).toMatch(/ติดน้ำ/);
+    expect(r('house', inland.gx, inland.gy)).toMatchObject({ ok: true, gx: inland.gx, gy: inland.gy });
+    expect(r('house', inland.gx, inland.gy).door).toBeTruthy();
+  });
+
+  it('ช่องที่วางแล้วตัดทางเดิน (ทางเข้าซอยตัน) = ปิดทางเดินของเมือง ทั้งตรวจช่องเดียวและรายการรวม | ช่องปลายซอยวางได้', () => {
+    const world = make(777, 48, 3);
+    const kId = 'K1';
+    const hall = townHallOf(world, kId);
+    const free = (t) => t && t.owner === kId && t.terrain === 'grass' && !t.building && !t.object && !t.reserved && chebyshev(t.gx, t.gy, hall.gx, hall.gy) > W.town.plazaRadius + 1;
+    // หาซอยตัน: c (ทางเข้า) → d (ปลาย) แล้วทำรอบ d ด้านอื่นเป็นน้ำ
+    let found = null;
+    for (const c of listBuildSites(world, kId, 'house', W)) {
+      for (const [dx, dy] of NEIGHBORS4) {
+        const d = getTile(world, c.gx + dx, c.gy + dy);
+        if (!free(d)) continue;
+        const walls = NEIGHBORS4.map(([ex, ey]) => getTile(world, d.gx + ex, d.gy + ey)).filter((t) => t && !(t.gx === c.gx && t.gy === c.gy));
+        if (walls.length === 3 && walls.every(free)) { found = { c, d, walls }; break; }
+      }
+      if (found) break;
+    }
+    expect(found).toBeTruthy();
+    for (const t of found.walls) t.terrain = 'water';
+    const res = checkBuildSite(world, kId, 'house', found.c.gx, found.c.gy, W);
+    expect(res.ok).toBe(false);
+    expect(res.reason).toMatch(/ปิดทางเดิน/);
+    const listed = new Set(listBuildSites(world, kId, 'house', W).map(key));
+    expect(listed.has(key(found.c))).toBe(false);
+    expect(listed.has(key(found.d))).toBe(checkBuildSite(world, kId, 'house', found.d.gx, found.d.gy, W).ok);
+    // ฟาร์มเดินผ่านได้ → วางที่ทางเข้าซอยได้
+    expect(checkBuildSite(world, kId, 'farm', found.c.gx, found.c.gy, W).ok).toBe(true);
   });
 });
 

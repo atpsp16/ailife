@@ -1,5 +1,5 @@
 // ผู้ดูแล: ผู้ช่วย3 — ตัวส่งคำสั่งจากหน้าต่างต่างๆ ไปที่เอนจิ้น (ผ่าน dispatchCommand เท่านั้น ใช้ได้ทั้งโหมดคนเดียวและออนไลน์)
-// actions.js (ผู้ช่วย1) ลงทะเบียนฟังก์ชันในไฟล์นี้เป็น data-action: "runCommand", "runCommandWithValue", "sendChatTopic"
+// actions.js (ผู้ช่วย1) ลงทะเบียนฟังก์ชันในไฟล์นี้เป็น data-action: "runCommand", "runCommandWithValue", "sendChatTopic", "pickBuildSite"
 // ผลลัพธ์ (toast/บันทึก) จัดการโดย executeCommand / ตัวส่งออนไลน์ หน้าต่างแค่รอ promise แล้วเปิดซ้ำ (data-reopen)
 import { dispatchCommand, isOnline } from '@/game/client/dispatch';
 import { EVENTS, on } from '@/game/core/events';
@@ -57,6 +57,31 @@ export function runCommand(type, params = {}) {
 export function runCommandWithValue(type, baseParams, key, value) {
   const base = baseParams && typeof baseParams === 'object' && !Array.isArray(baseParams) ? baseParams : {};
   return runCommand(type, { ...base, [key]: coerce(key, value) });
+}
+
+/**
+ * ปุ่ม "📍 เลือกที่วาง" (§19): ปิดหน้าต่าง → โหมดวางอาคารของผู้ช่วย4 (game/engine/input.js startPlacement)
+ * เลือกช่อง → build { buildingType, gx, gy } (ตรวจกติกาครบที่เอนจิ้น) | ยกเลิก → เปิดหน้าต่างเดิมกลับ (reopenId เช่น shopModal:build)
+ * import แบบ dynamic: กัน import วน (modals ↔ commands) และไม่พังถ้าโหมดวางยังไม่พร้อม
+ */
+export function pickBuildSite(buildingType, reopenId = 'shopModal') {
+  const type = String(buildingType ?? '');
+  if (!type || typeof document === 'undefined') return undefined;
+  const reopenShop = () => import('@/game/ui/modals').then((m) => m['openModal']?.(String(reopenId || 'shopModal')));
+  document.getElementById('genericModal')?.classList.add('hidden');
+  return import('@/game/engine/input').then((input) => {
+    const start = input['startPlacement'];
+    if (typeof start !== 'function') {
+      reopenShop();
+      return undefined;
+    }
+    const started = start(type, {
+      onPick: (pick) => runCommand('build', { buildingType: type, gx: pick?.gx, gy: pick?.gy }),
+      onCancel: reopenShop,
+    });
+    if (started === false) reopenShop();
+    return undefined;
+  });
 }
 
 /** ส่งหัวข้อจากช่องพิมพ์ให้ AI คุยกัน (ว่าง = คุยตามสถานการณ์) แล้วล้างช่อง */

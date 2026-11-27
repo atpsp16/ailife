@@ -1,5 +1,5 @@
-// ผู้ดูแล: ผู้ช่วย2 — เซฟ/โหลดเกม v5 (docs/ENGINE.md หัวข้อ 11)
-// ไฟล์: { version: 5, gameState, world: { grid, agents, monsters, drops } } — ไม่มี key, ไม่มีข้อมูลกล้อง/การวาด
+// ผู้ดูแล: ผู้ช่วย2 — เซฟ/โหลดเกม (docs/ENGINE.md หัวข้อ 11, รูปแบบปัจจุบัน v7 — §19)
+// ไฟล์: { version: SAVE_VERSION, gameState, world: { grid, agents, monsters, drops } } — ไม่มี key, ไม่มีข้อมูลกล้อง/การวาด
 // UI เป็นคนดาวน์โหลด/อ่านไฟล์และแสดงข้อความเอง (ไฟล์นี้ไม่ import UI ไม่ส่ง toast)
 //   เซฟ:  const text = serializeGame(); ดาวน์โหลดเป็น saveFileName()
 //   โหลด: const res = loadGameFromText(await file.text()) → { ok: true, message, notes } | { ok: false, reason }
@@ -11,8 +11,8 @@ import { MAP_SIZE, updateKingdomSpawnsForMapSize } from '@/game/core/map';
 import { dayNumber } from '@/game/core/clock';
 import { SAVE_VERSION } from '@/game/core/defaults';
 import { simulation } from '@/game/sim/Simulation';
-import { buildFromSaveV5, SaveError, isPlainObject } from '@/game/schemas/save';
-import { convertV4, isV4Save, migrateV5toV6 } from '@/game/persistence/migrate';
+import { buildFromSaveV5, SaveError, cleanText, isPlainObject } from '@/game/schemas/save';
+import { convertV4, isV4Save, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
 
 /** ขนาดไฟล์สูงสุดที่ยอมอ่าน (ไบต์) ให้ UI เช็ค file.size ก่อนอ่าน */
 export const MAX_SAVE_BYTES = 30 * 1024 * 1024;
@@ -46,7 +46,7 @@ export function saveFileName(state = gameState) {
 }
 
 /**
- * อ่านและตรวจข้อความไฟล์เซฟโดยยังไม่แตะเกม — แปลงไฟล์เก่าทีละขั้น v4 → v5 → v6 (ถึง SAVE_VERSION) ก่อนตรวจ
+ * อ่านและตรวจข้อความไฟล์เซฟโดยยังไม่แตะเกม — แปลงไฟล์เก่าทีละขั้น v4 → v5 → v6 → v7 (ถึง SAVE_VERSION) ก่อนตรวจ
  * @param {string} text
  * @returns {{ ok: true, state: object, world: object, notes: string[], fromVersion: number } | { ok: false, reason: string }}
  */
@@ -83,6 +83,12 @@ export function parseSaveText(text) {
       const migrated = migrateV5toV6(raw);
       raw = migrated.raw;
       if (migrated.upgraded > 0) notes.push(`บ้านเดิม ${migrated.upgraded} หลังเปลี่ยนเป็นบ้านแบบอัปเกรดได้ (ระดับตามชนิดเดิม)`);
+    }
+    if (raw.version === 6 && SAVE_VERSION >= 7) {
+      const migrated = migrateV6toV7(raw);
+      raw = migrated.raw;
+      const name = cleanText(raw.gameState?.kingdoms?.[migrated.playerKingdom]?.name ?? '', 40);
+      if (name) notes.push(`เมืองของคุณคือ ${name} (เปลี่ยนโหมด AI ของเมืองได้ในหน้าตั้งค่า) และมีภารกิจช่วงต้นให้ทำ`);
     }
     if (raw.version !== SAVE_VERSION) return { ok: false, reason: 'ไฟล์เซฟนี้เป็นเวอร์ชันที่เกมไม่รู้จัก' };
     const built = buildFromSaveV5(raw, { passthrough });

@@ -1,7 +1,9 @@
 // ทางเดียวที่ UI และสมอง AI ใช้เปลี่ยนสถานะเกม: executeCommand(kingdomId, type, params, { source })
 // - ตรวจเงื่อนไขทั้งหมดใน handler (ไม่พึ่งการ disable ปุ่มใน UI)
 // - source: 'player' จะแสดง toast ผลลัพธ์ | 'ai' จะไม่แสดง toast (AI บันทึก log เอง)
+//   'advice' = ผู้เล่นกดรับคำแนะนำของที่ปรึกษา (respondAdvice เป็นคนรายงานผล → ไม่บันทึก/ไม่ toast ซ้ำที่นี่)
 // - dryRun: true = ตรวจอย่างเดียว ห้ามแก้ state (สมอง AI ใช้เช็คว่าทำได้ไหม)
+// - ผู้เล่นสั่ง setTax/setRation/setLaborFocus/toggleHunt เองสำเร็จ → ai.manual ช่องนั้น = true (AI ไม่ทับ, §19)
 //
 // handler: (ctx, params) => { ok: boolean, reason?: string, message?: string, sfx?: string, data?: any }
 //   ctx = simulation.context() + { kingdomId, kingdom, source, dryRun }
@@ -10,6 +12,7 @@ import { gameState } from '@/game/core/state';
 import { emit, EVENTS } from '@/game/core/events';
 import { pushEventLog } from '@/game/core/logs';
 import { simulation } from '@/game/sim/Simulation';
+import { markManual } from '@/game/ai/mode';
 
 const handlers = Object.create(null);
 
@@ -49,7 +52,8 @@ export function executeCommand(kingdomId, type, params = {}, options = {}) {
 
   // คำสั่งของผู้เล่นทำงานนอก step และอาจใช้ ctx.rng (เช่น สงคราม) เก็บ state ไว้ทันที เซฟก่อน step ถัดไปจะได้สุ่มต่อถูก
   gameState.rngState = simulation.rng.getState();
-  if (result.ok && result.message) pushEventLog(result.message, kingdomId);
+  if (result.ok && result.message && source !== 'advice') pushEventLog(result.message, kingdomId);
+  if (result.ok && source === 'player') markManual(kingdom, type);
   if (source === 'player') {
     const message = result.ok ? result.message : result.reason && `⚠️ ${result.reason}`;
     if (message) emit(EVENTS.TOAST, { message, tone: result.ok ? 'ok' : 'warn', kingdomId });

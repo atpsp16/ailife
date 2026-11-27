@@ -13,6 +13,8 @@ import '@/styles/modals.css';
 import '@/styles/toast.css';
 import '@/styles/auth.css';
 import '@/styles/responsive.css';
+// UI แบบ A (เมนูหมวดด้านล่าง) — ทับโครงเดิมด้วยตัวเลือก .hud-a จึงต้องมาหลัง responsive.css
+import '@/styles/layout-a.css';
 
 // ฟอนต์ทั้ง UI (self-host ผ่าน next/font) — styles/tokens.css อ้าง --font-k2d
 // ใช้ 3 น้ำหนักตามแบบที่ผู้ใช้เลือก (400 เนื้อหา / 600 ปุ่ม-ป้าย-หัวข้อ / 700 ตัวเลข-ชื่อ) × thai+latin = preload 6 ไฟล์ที่ใช้ตั้งแต่หน้าแรก

@@ -209,6 +209,33 @@
 .net-banner.tone-danger { border-color: rgba(248, 113, 113, 0.6); }
 .net-banner > span:not(.spinner) { min-width: 0; }
 .net-banner .btn { min-height: 28px; }
+
+/* แถวประกาศกลางจอใต้แถบบน: สถานะออนไลน์ + "กำลังดูเมืองคู่แข่ง" (ซ้อนกันได้) */
+.notice-stack { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.notice-stack:not(:has(> :not([hidden]))) { display: none; }
+/* ดูเมืองคู่แข่ง = อ่านอย่างเดียว (game/ui/hud.js renderViewBanner) — ขอบสีเมืองที่กำลังดู */
+.view-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ctl-h);
+  padding: 4px 6px 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--k-color, var(--gold)) 60%, transparent);
+  border-radius: var(--r-ctl);
+  background: var(--surface-glass-strong);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--fs-meta);
+  color: var(--text);
+  pointer-events: auto;
+}
+.view-banner-text { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.view-banner .k-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--k-color, var(--gold)); flex-shrink: 0; }
+.view-banner strong { color: #fff; }
+.view-banner-note { color: var(--text-2); }
+.view-banner .btn { min-height: 28px; }
 .net-pill { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
 /* การ์ดหน้าต่างรับ focus ได้ (tabIndex -1) แต่ไม่ต้องโชว์กรอบ focus ทั้งการ์ด */

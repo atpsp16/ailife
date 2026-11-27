@@ -1,7 +1,7 @@
 // ผู้ดูแล: ผู้ช่วย3 — เนื้อหาหน้าต่างทั้งหมดที่ใช้ generic modal (#genericModal) + เปิด/ปิดหน้าต่าง
 // อ่านข้อมูลจากเอนจิ้นใหม่ (query ของ grid, ฟังก์ชันข้อมูลของแต่ละระบบ, gameState) และส่งคำสั่งด้วย data-action "runCommand"
 // (game/ui/commands.js → dispatchCommand) แล้วเปิดหน้าต่างซ้ำหลังผลกลับมา (data-reopen)
-// ออนไลน์: ดูเมืองอื่นได้ แต่ปุ่มสั่งการใช้ได้เฉพาะเมืองของเรา (myKingdomId)
+// 1 ผู้เล่น = 1 เมือง (§19): ดูเมืองอื่นได้ทั้งสองโหมด แต่ปุ่มสั่งการใช้ได้เฉพาะเมืองของเรา (controlBlockReason ใน game/ui/control.js)
 // ข้อความทุกตัวผ่าน escapeHtml ก่อนใส่ HTML
 import { BUILDABLE_TYPES, BUILDING_BLUEPRINTS, TECH_TREE, RESOURCE_KEYS, RESOURCE_LABELS, buildingLabel, buildingLevel, buildingName, maxLevel } from '@/game/config/buildings';
 import { PROFESSIONS, getAgentRankTitle } from '@/game/config/professions';
@@ -10,6 +10,7 @@ import { formatClock, seasonOf } from '@/game/core/clock';
 import { gameState } from '@/game/core/state';
 import { LOG_LIMITS } from '@/game/core/logs';
 import { isConnected, isOnline, myKingdomId } from '@/game/client/dispatch';
+import { controlBlockReason } from '@/game/ui/control';
 import { simulation } from '@/game/sim/Simulation';
 import { canExecute } from '@/game/commands';
 import { buildingCost, canAfford, formatCost, storageCap } from '@/game/sim/systems/economy';
@@ -46,7 +47,7 @@ const resName = (key) => RESOURCE_LABELS[key] ?? key;
 /** ตัดอีโมจินำหน้า ("🌸 ฤดูใบไม้ผลิ" → "ฤดูใบไม้ผลิ") ใช้เมื่อชื่อต่อท้ายคำในประโยค */
 const plainLabel = (text) => String(text ?? '').replace(/^[^฀-๿A-Za-z0-9]+/, '');
 /** เหตุผลที่ปุ่มถูกปิดเมื่อสั่งการอาณาจักรนี้ไม่ได้ (ดูอาณาจักรอื่น หรือยังไม่ได้ต่อเซิร์ฟเวอร์) — คำศัพท์ตาม docs/ENGINE.md §16 */
-const notYours = () => (offline() ? NOT_CONNECTED : 'สั่งการได้เฉพาะอาณาจักรของคุณ');
+const notYours = () => (offline() ? NOT_CONNECTED : controlBlockReason(gameState.activeKingdom) || 'สั่งการได้เฉพาะอาณาจักรของคุณ');
 
 /** ปุ่มส่งคำสั่ง (ปิดเองเมื่อสั่งการเมืองนี้ไม่ได้) */
 function cmdButton(label, type, params = {}, { tone = '', reopen = null, disabled = false, title = '', small = false } = {}) {
@@ -66,7 +67,8 @@ function view() {
   const ctx = simulation.context();
   const kId = gameState.activeKingdom;
   const k = gameState.kingdoms[kId];
-  const canControl = !isOnline() || kId === myKingdomId();
+  // ดูเมืองอื่น/ยังไม่ต่อ server/ยังไม่มีเมือง → อ่านอย่างเดียว (คำสั่งจาก UI ลงเมืองของผู้เล่นเสมอ ห้ามให้กดแล้วไปเกิดที่เมืองตัวเอง)
+  const canControl = !controlBlockReason(kId);
   return { ctx, kId, k, canControl, world: ctx.world };
 }
 
@@ -77,7 +79,11 @@ const NOT_CONNECTED = 'ยังไม่ได้เชื่อมต่อโ
 const controlNote = (canControl) => {
   if (canControl) return '';
   if (offline()) return `<p class="hint text-warn">⏳ ${escapeHtml(NOT_CONNECTED)}</p>`;
-  return `<p class="hint text-warn">👁️ กำลังดูข้อมูลอาณาจักรอื่น — ${escapeHtml(notYours())}</p>`;
+  // ปุ่มกลับเมืองของผู้เล่น (action รวมของผู้ช่วย1 ใน hud.js) แล้วเปิดหน้าต่างเดิมซ้ำ
+  const back = myKingdomId() && gameState.activeKingdom !== myKingdomId()
+    ? ` <button type="button" class="btn btn-sm btn-primary" ${actionAttr('returnToMyKingdom')}${renderingId ? ` data-reopen="${escapeHtml(renderingId)}"` : ''}>👑 กลับเมืองของฉัน</button>`
+    : '';
+  return `<p class="hint text-warn">👁️ ${escapeHtml(notYours())}${back}</p>`;
 };
 /**
  * แถบแท็บในหน้าต่าง: สลับด้วย openModal('<modalId>:<key>') (actions.js เรียก openModal ด้วย id เต็ม ไม่ต้องลงทะเบียน action ใหม่)
@@ -511,7 +517,7 @@ const clipText = (key) => (economyApi[CLIP_TEXT] ?? CLIP_FALLBACK)[key] ?? 'ถ�
  * ป้ายปุ่มใช้จำนวนที่จะซื้อขายจริง (quote.amount อาจถูกตัดตามเพดาน/คลัง/ของที่มี) และราคารวมค่าธรรมเนียม
  * ปุ่มจำนวนใหญ่ที่ได้ผลเท่าปุ่มก่อนหน้า (ถูกตัดเหลือเท่ากัน) ไม่แสดงซ้ำ | ปุ่ม "สูงสุด" = quote.maxAmount (เช่น ทองไม่พอซื้อ 10 แต่ซื้อได้ 6)
  */
-function marketSection(state, kId, k, canControl, cap) {
+function marketSection(state, kId, k, canControl, cap, reopenId = 'shopModal') {
   if (!marketOpen()) return '';
   const money = (v) => (Number.isFinite(v) ? fmt(v) : '–');
   // ราคาต่อหน่วยเป็นเศษสตางค์ (0.75) ปัด 1 ตำแหน่งจะเพี้ยน → แสดง 2 ตำแหน่ง
@@ -535,7 +541,7 @@ function marketSection(state, kId, k, canControl, cap) {
         const label = buy ? `${verb} ${qty} (ทอง ${money(q.gold)})` : `${verb} ${qty} (+ทอง ${money(q.gold)})`;
         const clip = q.ok && q.clippedBy ? ` — ขอ ${amount} หน่วย ${clipText(q.clippedBy)}` : '';
         const tip = block || `${buy ? 'ซื้อ' : 'ขาย'}${name} ${qty} หน่วย ${buy ? 'จ่าย' : 'ได้'}ทอง ${money(q.gold)}${q.fee ? ` (รวมค่าธรรมเนียม ${money(q.fee)})` : ''}${clip}`;
-        return cmdButton(label, 'market', params, { small: true, tone: buy ? 'btn-primary' : '', reopen: 'shopModal', disabled: Boolean(block), title: tip });
+        return cmdButton(label, 'market', params, { small: true, tone: buy ? 'btn-primary' : '', reopen: reopenId, disabled: Boolean(block), title: tip });
       };
       const presets = MARKET_AMOUNTS.map((amount) => button(amount, false));
       const max = canControl && maxAmount > 0 && !shown.has(maxAmount) ? button(maxAmount, true) : '';
@@ -555,97 +561,145 @@ function marketSection(state, kId, k, canControl, cap) {
   }).join('');
   return `
       ${sectionTitle(`🏪 ตลาดกลาง (ทอง ${Math.floor(k.resources.gold ?? 0)})`)}
-      ${hint('ซื้อขายทรัพยากรด้วยทอง มีค่าธรรมเนียมและเพดานต่อวัน มีร้านค้าในเมืองค่าธรรมเนียมถูกลงและเพดานสูงขึ้น — ทางรอดเมื่ออาหารหมดแต่ยังมีทอง')}
+      ${moreBox(hint('ซื้อขายทรัพยากรด้วยทอง มีค่าธรรมเนียมและเพดานต่อวัน มีร้านค้าในเมืองค่าธรรมเนียมถูกลงและเพดานสูงขึ้น — ทางรอดเมื่ออาหารหมดแต่ยังมีทอง'), 'ตลาดทำงานอย่างไร')}
       <div class="stack">${rows}</div>`;
 }
 
 // ---------------------------------------------------------------------------
+// การ์ดแบบสั้น (ลิ้นชัก UI แบบ A): ผล 1 บรรทัด + ชิปราคา + รายละเอียดพับไว้
+// ---------------------------------------------------------------------------
+/** ผลเด่นของอาคารที่ไม่มีตัวเลข (ข้อความเต็มอยู่ในรายละเอียด) */
+const SHORT_NOTE = { school: 'ปลดล็อกการฝึกอาชีพ', guild_hall: 'รับนักผจญภัยล่ามอน', hospital: 'ผู้ป่วยหายเร็วขึ้น', police_station: 'ช่วยกันเมืองจากมอน' };
+
+/** ผลของอาคาร 1 บรรทัด เช่น "อาหาร +14/วัน · ใช้คน 2" หรือ "+4 เตียง · อัปเกรดได้ถึงระดับ 4" */
+function effectLine(type, bp) {
+  const parts = [];
+  if (bp.beds) parts.push(`+${bp.beds} เตียง`);
+  if (bp.levels?.length > 1) parts.push(`อัปเกรดได้ถึงระดับ ${bp.levels.length}`);
+  for (const [r, v] of Object.entries(bp.yield ?? {})) if (Number(v)) parts.push(`${resName(r)} +${fmt(v)}/วัน`);
+  if (bp.happiness) parts.push(`ความสุข +${fmt(bp.happiness)}`);
+  if (bp.unrest) parts.push(`ความไม่สงบ ${bp.unrest > 0 ? '+' : '−'}${fmt(Math.abs(bp.unrest))}`);
+  const store = Object.entries(bp.storage ?? {}).filter(([, v]) => Number(v) > 0);
+  if (store.length === 1) parts.push(`คลัง${resName(store[0][0])} +${fmt(store[0][1])}`);
+  else if (store.length > 1) parts.push(`ขยายคลัง +${fmt(Math.max(...store.map(([, v]) => v)))}`);
+  if (SHORT_NOTE[type]) parts.push(SHORT_NOTE[type]);
+  if (bp.staff) parts.push(`ใช้คน ${bp.staff}`);
+  if (Number(bp.upkeep?.gold)) parts.push(`บำรุง ทอง ${fmt2(bp.upkeep.gold)}/วัน`);
+  if (bp.placement === 'shore') parts.push('ต้องติดน้ำ');
+  return parts.join(' · ');
+}
+
+const RES_ICON = { food: '🌾', wood: '🪵', stone: '🪨', gold: '🪙', herbs: '🌿' };
+
+/** ชิปราคา (CSS ของผู้ช่วย1): ไอคอน + จำนวน | ทรัพยากรที่มีไม่พอ = is-short (แดง) พร้อม title บอกว่าขาดเท่าไร */
+function costChips(k, cost) {
+  const chips = Object.entries(cost ?? {})
+    .filter(([, v]) => Number(v) > 0)
+    .map(([r, v]) => {
+      const have = Number(k.resources?.[r] ?? 0);
+      const short = have < v;
+      const tip = `${resName(r)} ${fmt(v)}${short ? ` (ขาด ${fmt(v - have)})` : ''}`;
+      return `<span class="cost-chip${short ? ' is-short' : ''}" title="${escapeHtml(tip)}">${RES_ICON[r] ?? ''} ${fmt(v)}<span class="visually-hidden"> ${escapeHtml(resName(r))}</span></span>`;
+    })
+    .join('');
+  return chips ? `<span class="cost-chips">${chips}</span>` : '';
+}
+
+/** ส่วนพับ "รายละเอียด" (ข้อความยาว ไม่บังการ์ด) */
+const moreBox = (html, label = 'รายละเอียด') => (html ? `<details class="build-card-more"><summary>${escapeHtml(label)}</summary>${html}</details>` : '');
+
+// ---------------------------------------------------------------------------
 // บ้านอัปเกรด (docs/ENGINE.md §18): บ้านของเมืองแยกตามระดับ + ปุ่มอัปเกรดทีละหลัง (หลังที่ id น้อยสุดของระดับนั้น)
 // ---------------------------------------------------------------------------
-function houseSection(kId, canControl, world) {
+function houseSection(kId, canControl, world, reopenId = 'shopModal') {
   const bp = BUILDING_BLUEPRINTS.house;
   if (!bp?.levels?.length) return '';
+  const k = gameState.kingdoms[kId] ?? { resources: {} };
   const houses = [];
   for (const col of world?.grid ?? []) for (const t of col) if (t.building?.kingdom === kId && t.building.type === 'house') houses.push(t.building);
   houses.sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true }));
   const max = maxLevel('house');
+  // แสดงเฉพาะระดับที่มีบ้านอยู่ (ทุกระดับดูได้ใน "รายละเอียดระดับบ้าน")
   const rows = bp.levels.map((spec, i) => {
     const level = i + 1;
     const here = houses.filter((h) => buildingLevel(h) === level);
+    if (!here.length) return '';
     let action = '';
+    let next = '';
     if (level < max && here.length) {
       const target = here[0];
-      const next = bp.levels[level];
+      const up = bp.levels[level];
       const dry = canExecute(kId, 'upgradeBuilding', { buildingId: target.id });
       const block = !canControl ? notYours() : dry?.ok ? '' : dry?.reason || 'อัปเกรดไม่ได้ตอนนี้';
-      const cost = dry?.data?.cost ?? next.cost;
-      const label = `⬆️ อัปเกรด 1 หลังเป็นระดับ ${level + 1} (${formatCost(cost)})`;
-      const tip = block || `${next.name ?? `ระดับ ${level + 1}`}: +${(Number(next.beds) || 0) - (Number(spec.beds) || 0)} เตียงต่อหลัง ไม่ต้องใช้ที่ดินเพิ่ม`;
-      action = cmdButton(label, 'upgradeBuilding', { buildingId: target.id }, { small: true, tone: 'btn-primary', reopen: 'shopModal', disabled: Boolean(block), title: tip });
+      const cost = dry?.data?.cost ?? up.cost;
+      const tip = block || `${up.name ?? `ระดับ ${level + 1}`}: +${(Number(up.beds) || 0) - (Number(spec.beds) || 0)} เตียงต่อหลัง ไม่ต้องใช้ที่ดินเพิ่ม (${formatCost(cost)})`;
+      action = cmdButton(`⬆️ อัปเกรดเป็นระดับ ${level + 1}`, 'upgradeBuilding', { buildingId: target.id }, { small: true, tone: 'btn-primary', reopen: reopenId, disabled: Boolean(block), title: tip });
+      next = `<div class="cluster">อัปเกรดทีละหลัง → ${up.beds} เตียง/หลัง ${costChips(k, cost)}</div>`;
     } else if (level >= max && here.length) action = pill('ok', 'ระดับสูงสุด');
-    const need = spec.tech && level > 1 ? ` • ต้องวิจัย "${escapeHtml(TECH_NAME(spec.tech))}"` : '';
     return `
       <div class="card card-row">
         <div class="card-body">
           <div class="card-title">🏠 ระดับ ${level} · ${escapeHtml(spec.name ?? '')} ${pill(here.length ? 'info' : 'muted', `${here.length} หลัง`)}</div>
-          <div class="card-meta">${spec.beds} เตียง/หลัง • ความสบาย ${fmt(spec.comfort ?? 0)}${Number(spec.upkeep?.gold) ? ` • ค่าบำรุง ทอง ${fmt2(spec.upkeep.gold)}/วัน` : ''}${need}</div>
+          <div class="card-meta">${spec.beds} เตียง/หลัง</div>
+          ${next}
         </div>
         ${action ? `<div class="card-actions">${action}</div>` : ''}
       </div>`;
   }).join('');
   const beds = houses.reduce((n, h) => n + (Number(bp.levels[buildingLevel(h) - 1]?.beds) || 0), 0);
+  const detail = bp.levels.map((spec, i) => {
+    const need = spec.tech && i > 0 ? ` • ต้องวิจัย "${escapeHtml(TECH_NAME(spec.tech))}"` : '';
+    return `<div class="card-meta">ระดับ ${i + 1} ${escapeHtml(spec.name ?? '')}: ${spec.beds} เตียง • ความสบาย ${fmt(spec.comfort ?? 0)}${Number(spec.upkeep?.gold) ? ` • ค่าบำรุง ทอง ${fmt2(spec.upkeep.gold)}/วัน` : ''} • ราคา ${escapeHtml(formatCost(spec.cost))}${need}</div>`;
+  }).join('');
   return `
       ${sectionTitle(`🏠 บ้านในเมือง (${houses.length} หลัง • ${beds} เตียง)`)}
-      ${hint('บ้านอัปเกรดในที่เดิมได้ทีละระดับ เตียงเพิ่มทันที ไม่ต้องใช้ที่ดินเพิ่ม — สร้างบ้านใหม่ได้ที่ "อาคารที่สร้างได้" (เริ่มระดับ 1)')}
-      <div class="stack">${rows}</div>`;
+      <div class="stack">${rows || emptyState('ยังไม่มีบ้าน — สร้างบ้านได้จากรายการด้านบน')}</div>
+      ${moreBox(`${hint('บ้านอัปเกรดในที่เดิมได้ทีละระดับ เตียงเพิ่มทันที ไม่ต้องใช้ที่ดินเพิ่ม — สร้างบ้านใหม่เริ่มระดับ 1')}${detail}`, 'รายละเอียดระดับบ้าน')}`;
 }
 const TECH_TREE_BY_ID = new Map(TECH_TREE.map((t) => [t.id, t]));
 const TECH_NAME = (id) => TECH_TREE_BY_ID.get(id)?.name ?? id;
 
-function shopModal() {
+/** เหตุผลที่กด "เลือกที่วาง" ไม่ได้ (สั่งการไม่ได้ / ราคาไม่พอ) — ช่องที่วางได้ตรวจในโหมดวางทีละช่อง */
+function pickBlock(kId, k, canControl, cost) {
+  if (!canControl) return notYours();
+  if (!canAfford(k, cost)) return economyApi.notEnoughReason?.(k, cost, 'ทรัพยากรไม่พอ') ?? 'ทรัพยากรไม่พอ';
+  return '';
+}
+
+/** ปุ่มเข้าโหมดวางอาคาร (game/ui/commands.js pickBuildSite → startPlacement ของผู้ช่วย4) */
+function pickSiteButton(type, block, reopenId) {
+  const tip = block || 'เลือกช่องบนแผนที่เอง (ช่องเขียว = วางได้, Esc = ยกเลิก)';
+  return `<button type="button" class="btn btn-ghost btn-sm"${block ? ' disabled' : ''} title="${escapeHtml(tip)}" ${actionAttr('pickBuildSite', type, reopenId)}>📍 เลือกที่วาง</button>`;
+}
+
+/** แท็บของหน้าต่างอาคาร (ลิ้นชักหมวด "สร้าง/ประชาชน/นโยบาย" ของผู้ช่วย1 เปิดด้วย openModal('shopModal:<แท็บ>')) */
+const SHOP_TABS = ['build', 'people', 'policy', 'storage'];
+
+/**
+ * หน้าต่างอาคาร | tab: build = อาคารที่สร้างได้ (สร้างได้ขึ้นก่อน) + บ้าน 4 ระดับ | people = ประชากร + เชิญ/เทศกาล/จ่ายยา
+ * | policy = นโยบายเมือง + ความสุข | storage = คลัง + ตลาด | ไม่มีแท็บ/แท็บไม่รู้จัก = ทุกส่วนแบบเดิม
+ */
+function shopModal(tab) {
   const { ctx, kId, k, canControl, world } = view();
+  const which = SHOP_TABS.includes(tab) ? tab : null;
+  const R = which ? `shopModal:${which}` : 'shopModal'; // ปุ่มสั่งงานเปิดแท็บเดิมซ้ำ
   const S = BALANCE.society;
-  const citizens = people(world, kId);
-  const beds = bedsOf(world, kId);
-  const free = Math.max(0, beds - citizens.length);
-  // ค่าระดับเมืองจากเอนจิ้น (ออนไลน์ไม่มี homeId ของชาวเมืองฝั่ง client) — ไม่มีค่า = ไม่แสดง ดีกว่าแสดงผิด
-  const homeless = Number.isFinite(k.homeless) ? k.homeless : isOnline() ? 0 : citizens.filter((a) => !a.homeId).length;
-  const sick = citizens.filter((a) => a.isSick).length;
-  const cap = storageCap(ctx, kId);
-  const inviteCost = { food: S.invite.foodCost };
-  const festivalCost = { food: S.festival.foodCost, gold: S.festival.goldCost };
   const blockOf = (type, params, fallback) => (!canControl ? notYours() : commandBlock(kId, type, params, fallback));
-  const inviteBlock = blockOf('inviteImmigrant', {}, 'เชิญผู้อพยพไม่ได้ตอนนี้');
-  const festivalBlock = blockOf('holdFestival', {}, 'จัดเทศกาลไม่ได้ตอนนี้');
-  const healCost = S.sickness.herbCostPerPerson;
-  const healBlock = blockOf('healSick', {}, 'จ่ายยาไม่ได้ตอนนี้');
-  const rations = BALANCE.economy.rations;
-  const mood = k.econ?.mood;
-  const moodPills = (mood?.factors ?? []).map((f) => pill(f.value >= 0 ? 'ok' : 'danger', `${f.label} ${f.value >= 0 ? '+' : ''}${fmt(f.value)}`)).join(' ');
-  const unrestPills = (mood?.unrestFactors ?? []).map((f) => pill(f.value > 0 ? 'warn' : 'ok', `${f.label} ${f.value >= 0 ? '+' : ''}${fmt(f.value)}`)).join(' ');
 
-  const buildings = BUILDABLE_TYPES.filter((type) => type !== 'townhall').map((type) => [type, BUILDING_BLUEPRINTS[type]]).map(([type, bp]) => {
-    const cost = buildingCost(ctx, kId, type);
-    const afford = canAfford(k, cost);
-    // เหตุผลจากคำสั่งจริง: ทรัพยากรไม่พอ (บอกว่าขาดอะไร) / ไม่มีที่ว่างในเขต / ต้องติดน้ำ ฯลฯ
-    const buildBlock = !canControl ? notYours() : commandBlock(kId, 'build', { buildingType: type }, 'สร้างไม่ได้ตอนนี้');
-    const owned = world ? (world.grid ?? []).reduce((n, col) => n + col.filter((t) => t.building?.kingdom === kId && t.building.type === type).length, 0) : 0;
+  const peopleSection = () => {
+    const citizens = people(world, kId);
+    const beds = bedsOf(world, kId);
+    const free = Math.max(0, beds - citizens.length);
+    // ค่าระดับเมืองจากเอนจิ้น (ออนไลน์ไม่มี homeId ของชาวเมืองฝั่ง client) — ไม่มีค่า = ไม่แสดง ดีกว่าแสดงผิด
+    const homeless = Number.isFinite(k.homeless) ? k.homeless : isOnline() ? 0 : citizens.filter((a) => !a.homeId).length;
+    const sick = citizens.filter((a) => a.isSick).length;
+    const inviteCost = { food: S.invite.foodCost };
+    const festivalCost = { food: S.festival.foodCost, gold: S.festival.goldCost };
+    const inviteBlock = blockOf('inviteImmigrant', {}, 'เชิญผู้อพยพไม่ได้ตอนนี้');
+    const festivalBlock = blockOf('holdFestival', {}, 'จัดเทศกาลไม่ได้ตอนนี้');
+    const healCost = S.sickness.herbCostPerPerson;
+    const healBlock = blockOf('healSick', {}, 'จ่ายยาไม่ได้ตอนนี้');
     return `
-      <div class="card card-row">
-        <div class="card-body">
-          <div class="card-title">${escapeHtml(buildingLabel(type))} ${bp.beds ? pill('info', `+${bp.beds} เตียง`) : ''} ${owned ? pill('muted', `มี ${owned}`) : ''}</div>
-          <div class="card-desc">${escapeHtml(bp.desc ?? '')}</div>
-          <div class="card-meta"><span class="${afford ? 'text-gold' : 'text-danger'}">ราคา ${escapeHtml(formatCost(cost))}</span>${bp.placement === 'shore' ? ' • ต้องติดน้ำ' : ''}</div>
-        </div>
-        <div class="card-actions">
-          ${cmdButton('ก่อสร้าง', 'build', { buildingType: type }, { tone: 'btn-primary', reopen: 'shopModal', disabled: Boolean(buildBlock), title: buildBlock })}
-        </div>
-      </div>`;
-  }).join('');
-
-  return {
-    html: `
-      ${controlNote(canControl)}
       ${sectionTitle('👥 ประชากร')}
       <div class="card card-row">
         <div class="card-body">
@@ -656,27 +710,33 @@ function shopModal() {
             ${homeless ? pill('danger', `ไร้บ้าน ${homeless}`) : ''}
             ${sick ? pill('warn', `ป่วย ${sick}`) : ''}
           </div>
-          <div class="card-desc">ประชากรเพิ่มเองเมื่อมีเตียงว่าง อาหารพอ และชาวเมืองมีความสุข ถ้าอดอาหารหรือไม่มีความสุขนานๆ จะมีคนย้ายออก</div>
+          ${moreBox('<div class="card-desc">ประชากรเพิ่มเองเมื่อมีเตียงว่าง อาหารพอ และชาวเมืองมีความสุข ถ้าอดอาหารหรือไม่มีความสุขนานๆ จะมีคนย้ายออก</div>', 'ประชากรเพิ่ม/ลดอย่างไร')}
         </div>
         <div class="card-actions">
-          ${cmdButton(`🧳 เชิญผู้อพยพ (${formatCost(inviteCost)})`, 'inviteImmigrant', {}, { tone: 'btn-primary', reopen: 'shopModal', disabled: Boolean(inviteBlock), title: inviteBlock })}
-          ${cmdButton(`🎉 จัดเทศกาล (${formatCost(festivalCost)})`, 'holdFestival', {}, { tone: 'btn-warning', reopen: 'shopModal', disabled: Boolean(festivalBlock), title: festivalBlock })}
-          ${cmdButton(`💊 จ่ายยา (สมุนไพร ${healCost}/คน)`, 'healSick', {}, { reopen: 'shopModal', disabled: Boolean(healBlock), title: healBlock || 'จ่ายยารักษาผู้ป่วย' })}
+          ${cmdButton(`🧳 เชิญผู้อพยพ (${formatCost(inviteCost)})`, 'inviteImmigrant', {}, { tone: 'btn-primary', reopen: R, disabled: Boolean(inviteBlock), title: inviteBlock })}
+          ${cmdButton(`🎉 จัดเทศกาล (${formatCost(festivalCost)})`, 'holdFestival', {}, { tone: 'btn-warning', reopen: R, disabled: Boolean(festivalBlock), title: festivalBlock })}
+          ${cmdButton(`💊 จ่ายยา (สมุนไพร ${healCost}/คน)`, 'healSick', {}, { reopen: R, disabled: Boolean(healBlock), title: healBlock || 'จ่ายยารักษาผู้ป่วย' })}
         </div>
-      </div>
+      </div>`;
+  };
 
-${houseSection(kId, canControl, world)}
+  const policySection = () => {
+    const rations = BALANCE.economy.rations;
+    const mood = k.econ?.mood;
+    const moodPills = (mood?.factors ?? []).map((f) => pill(f.value >= 0 ? 'ok' : 'danger', `${f.label} ${f.value >= 0 ? '+' : ''}${fmt(f.value)}`)).join(' ');
+    const unrestPills = (mood?.unrestFactors ?? []).map((f) => pill(f.value > 0 ? 'warn' : 'ok', `${f.label} ${f.value >= 0 ? '+' : ''}${fmt(f.value)}`)).join(' ');
+    return `
       ${sectionTitle('⚖️ นโยบายเมือง')}
       <div class="card">
         <div class="card-body">
           ${k.ai?.manualPolicy ? hint('ผู้เล่นตั้งภาษี/ปันส่วนเอง AI จะไม่เปลี่ยนจนกว่าจะคืนสิทธิ์ในหน้าตั้งค่า') : hint('AI ปรับภาษี/ปันส่วนเองได้ ถ้าเปลี่ยนที่นี่ AI จะไม่เขียนทับ')}
           <div class="form-grid">
             <label class="field"><span class="field-label">อัตราภาษี (ตอนนี้ ${Math.round(k.tax)}%)</span>
-              ${cmdSelect('setTax', {}, 'rate', taxOptions(k.tax), Math.round(k.tax), { disabled: !canControl, label: 'อัตราภาษี', reopen: 'shopModal' })}</label>
+              ${cmdSelect('setTax', {}, 'rate', taxOptions(k.tax), Math.round(k.tax), { disabled: !canControl, label: 'อัตราภาษี', reopen: R })}</label>
             <label class="field"><span class="field-label">การปันส่วนอาหาร</span>
-              ${cmdSelect('setRation', {}, 'key', Object.entries(rations).map(([key, r]) => ({ value: key, label: `${r.label} (คนละ ${fmt(r.perAdult)} หน่วย/วัน)` })), k.rationKey, { disabled: !canControl, label: 'การปันส่วนอาหาร', reopen: 'shopModal' })}</label>
+              ${cmdSelect('setRation', {}, 'key', Object.entries(rations).map(([key, r]) => ({ value: key, label: `${r.label} (คนละ ${fmt(r.perAdult)} หน่วย/วัน)` })), k.rationKey, { disabled: !canControl, label: 'การปันส่วนอาหาร', reopen: R })}</label>
             <label class="field"><span class="field-label">งานเก็บทรัพยากรที่เน้น</span>
-              ${cmdSelect('setLaborFocus', {}, 'focus', LABOR_FOCUS.map((f) => ({ value: f, label: LABOR_FOCUS_LABELS[f] })), k.society?.laborFocus ?? 'balanced', { disabled: !canControl, label: 'งานที่เน้น', reopen: 'shopModal' })}</label>
+              ${cmdSelect('setLaborFocus', {}, 'focus', LABOR_FOCUS.map((f) => ({ value: f, label: LABOR_FOCUS_LABELS[f] })), k.society?.laborFocus ?? 'balanced', { disabled: !canControl, label: 'งานที่เน้น', reopen: R })}</label>
           </div>
         </div>
       </div>
@@ -684,18 +744,61 @@ ${houseSection(kId, canControl, world)}
       <div class="card"><div class="card-body">
         ${moodPills ? `<div class="cluster">${moodPills}</div>` : ''}
         ${unrestPills ? `<div class="cluster">${unrestPills}</div>` : ''}
-      </div></div>` : ''}
+      </div></div>` : ''}`;
+  };
 
+  const storageSection = () => {
+    const cap = storageCap(ctx, kId);
+    return `
       ${sectionTitle('📦 คลังทรัพยากร')}
       <div class="card"><div class="card-body"><div class="cluster">
         ${RESOURCE_KEYS.map((r) => pill((k.resources[r] ?? 0) >= (cap[r] ?? Infinity) ? 'warn' : 'muted', `${resName(r)} ${Math.floor(k.resources[r] ?? 0)}/${cap[r] ?? '–'}`)).join(' ')}
       </div></div></div>
-${marketSection(gameState, kId, k, canControl, cap)}
+${marketSection(gameState, kId, k, canControl, cap, R)}`;
+  };
 
+  const buildSection = () => {
+    const cards = BUILDABLE_TYPES.filter((type) => type !== 'townhall').map((type) => {
+      const bp = BUILDING_BLUEPRINTS[type];
+      const cost = buildingCost(ctx, kId, type);
+      const afford = canAfford(k, cost);
+      // เหตุผลจากคำสั่งจริง: ทรัพยากรไม่พอ (บอกว่าขาดอะไร) / ไม่มีที่ว่างในเขต / ต้องติดน้ำ ฯลฯ
+      const buildBlock = !canControl ? notYours() : commandBlock(kId, 'build', { buildingType: type }, 'สร้างไม่ได้ตอนนี้');
+      const owned = world ? (world.grid ?? []).reduce((n, col) => n + col.filter((t) => t.building?.kingdom === kId && t.building.type === type).length, 0) : 0;
+      // ขาดของ = ชิปราคาเป็นสีแดงอยู่แล้ว | เหตุผลอื่น (ที่ดินเต็ม/ต้องติดน้ำ) แสดงบรรทัดเดียว
+      const why = canControl && buildBlock && afford ? `<p class="build-card-effect text-warn">⚠️ ${escapeHtml(buildBlock)}</p>` : '';
+      return {
+        ok: !buildBlock,
+        rank: !buildBlock ? 0 : afford ? 1 : 2,
+        html: `
+      <div class="card build-card${buildBlock ? ' is-locked' : ''}">
+        <div class="build-card-head"><span class="build-icon">${escapeHtml(bp.icon ?? buildingLabel(type).replace(buildingName(type), '').trim())}</span><strong class="card-title">${escapeHtml(buildingName(type))}</strong>${owned ? ` ${pill('muted', `มี ${owned}`)}` : ''}</div>
+        <p class="build-card-effect">${escapeHtml(effectLine(type, bp))}</p>
+        ${why}
+        <div class="build-card-foot">
+          ${costChips(k, cost)}
+          <span class="card-actions">${cmdButton('ก่อสร้าง', 'build', { buildingType: type }, { small: true, tone: 'btn-primary', reopen: R, disabled: Boolean(buildBlock), title: buildBlock || 'ระบบเลือกช่องที่เหมาะให้' })}${pickSiteButton(type, pickBlock(kId, k, canControl, cost), R)}</span>
+        </div>
+        ${moreBox(bp.desc ? `<div class="card-desc">${escapeHtml(bp.desc)}</div>` : '')}
+      </div>`,
+      };
+    });
+    // สร้างได้ตอนนี้ขึ้นก่อน → ของพอแต่ติดเรื่องอื่น → ขาดของ (เรียงคงที่ตามลำดับเดิมในแต่ละกลุ่ม)
+    const sorted = [0, 1, 2].flatMap((r) => cards.filter((c) => c.rank === r));
+    return `
       ${sectionTitle(`🏗️ อาคารที่สร้างได้ (ที่ว่างในเขต ${freeBuildSlots(world, kId)} ช่อง)`)}
       ${k.society?.needsLand ? hint('ที่ดินในเขตไม่พอ ขยายเขตได้ที่หน้าต่าง "การทูต" (ผนวกที่ว่าง/ซื้อที่ดิน)') : ''}
-      <div class="stack">${buildings}</div>`,
+      <div class="build-grid">${sorted.map((c) => c.html).join('')}</div>`;
   };
+
+  const houses = () => houseSection(kId, canControl, world, R);
+  const parts = {
+    build: [buildSection, houses],
+    people: [peopleSection],
+    policy: [policySection],
+    storage: [storageSection],
+  }[which] ?? [peopleSection, houses, policySection, storageSection, buildSection];
+  return { html: `${controlNote(canControl)}${parts.map((fn) => fn()).join('')}` };
 }
 
 function techModal() {
@@ -766,9 +869,9 @@ function logList(logs, emptyText) {
   return `<div class="stack">${list}</div>`;
 }
 
-/** อาณาจักรของแท็บ "ของคุณ": ออนไลน์ = อาณาจักรของบัญชีนี้ (ผู้ชม/ยังไม่ได้ต่อ = ไม่มีแท็บนี้) | เล่นคนเดียว = อาณาจักรที่เลือกอยู่ */
+/** อาณาจักรของแท็บ "ของคุณ" = เมืองของผู้เล่น (ออนไลน์ผู้ชม/ยังไม่ได้ต่อ = ไม่มีแท็บนี้) */
 function ownLogKingdom() {
-  const id = isOnline() ? myKingdomId() : gameState.activeKingdom;
+  const id = myKingdomId();
   return id && gameState.kingdoms[id] ? id : null;
 }
 
@@ -838,6 +941,8 @@ const RENDERERS = {
 // เปิด/ปิดหน้าต่าง
 // ---------------------------------------------------------------------------
 let currentId = null;
+/** id เต็มของหน้าต่างที่กำลังวาด (ปุ่มในเนื้อหาใช้เปิดหน้าต่างนี้ซ้ำ — currentId ตั้งหลังวาดเสร็จ) */
+let renderingId = null;
 
 /** หน้าต่างที่ settings.js ของผู้ช่วย1 เป็นคนเติมฟอร์มและเปิดเอง (อ่านชื่อแบบ dynamic: bundler จะไม่ error ถ้ายังไม่ได้ export) */
 const SETTINGS_OPENERS = { settingsModal: 'openSettingsModal', newGameModal: 'openNewWorldModal' };
@@ -858,7 +963,14 @@ export function openModal(id) {
   const body = document.getElementById('genericModalBody');
   const title = document.getElementById('genericModalTitle');
   if (!body || !title || !k) return;
-  const { html, after } = render(tab);
+  renderingId = id;
+  let out;
+  try {
+    out = render(tab);
+  } finally {
+    renderingId = null;
+  }
+  const { html, after } = out;
   title.textContent = TITLES[baseId] ?? 'ข้อมูล';
   body.innerHTML = html;
   currentId = id;

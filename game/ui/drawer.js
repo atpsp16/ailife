@@ -1,0 +1,244 @@
+// ผู้ดูแล: ผู้ช่วย1 — แถบหมวดล่าง + ลิ้นชัก (UI แบบ A)
+// หมวด = ปุ่มบนแถบล่าง (components/hud/CategoryBar.tsx) | แท็บ = หัวข้อในหมวด
+//   แท็บ modal   → เนื้อหาจาก game/ui/modals.js (ผู้ช่วย3) ผ่าน openModal(id) ลง #genericModal ที่จัดรูปเป็นลิ้นชัก (class is-drawer)
+//   แท็บ section → เนื้อหาคงที่ใน #hudDrawer (เมนู / AI ของเมือง / แชท — components/hud/HudDrawer.tsx)
+// เปิดได้ทีละลิ้นชัก | กดปุ่มหมวดเดิมซ้ำ / Esc / ปุ่มปิด = ปิด (Esc + focus: game/ui/events.js initModalKeyboard)
+import * as modals from '@/game/ui/modals';
+import { escapeHtml, actionAttr } from '@/game/utils/dom';
+
+/** @typedef {{ key: string, label: string, modal?: string, section?: string }} DrawerTab */
+/** @type {Record<string, { title: string, tabs: DrawerTab[] }>} */
+export const CATEGORIES = {
+  build: { title: '🏗️ สร้าง', tabs: [{ key: 'build', label: 'อาคารและบ้าน', modal: 'shopModal:build' }] },
+  people: {
+    title: '👥 ประชาชน',
+    tabs: [
+      { key: 'people', label: 'ประชากร', modal: 'shopModal:people' },
+      { key: 'school', label: 'โรงเรียน & อาชีพ', modal: 'schoolModal' },
+      { key: 'guild', label: 'กิลด์ & ล่ามอน', modal: 'guildModal' },
+    ],
+  },
+  policy: {
+    title: '⚖️ นโยบาย',
+    tabs: [
+      { key: 'policy', label: 'ภาษี & ปันส่วน', modal: 'shopModal:policy' },
+      { key: 'storage', label: 'คลัง & ตลาด', modal: 'shopModal:storage' },
+      { key: 'ai', label: 'AI ของเมือง', section: 'ai' },
+    ],
+  },
+  research: { title: '🔬 วิจัย', tabs: [{ key: 'tech', label: 'ผังเทคโนโลยี', modal: 'techModal' }] },
+  diplomacy: {
+    title: '🤝 การทูต',
+    tabs: [
+      { key: 'relations', label: 'ความสัมพันธ์ & ดินแดน', modal: 'diplomacyModal' },
+      { key: 'trade', label: 'เจรจา & ข้อเสนอ', modal: 'negotiateModal' },
+      { key: 'chat', label: 'แชท', section: 'chat' },
+      { key: 'council', label: 'ห้องสภา', modal: 'aiChatModal' },
+    ],
+  },
+  menu: { title: '☰ เมนู', tabs: [{ key: 'menu', label: 'เมนู', section: 'menu' }] },
+};
+
+const baseOf = (id) => String(id ?? '').split(':')[0];
+const $ = (id) => (typeof document === 'undefined' ? null : document.getElementById(id));
+const isShown = (el) => Boolean(el && !el.classList.contains('hidden'));
+
+/** ลิ้นชักที่เปิดอยู่ { cat, tab } | null */
+let current = null;
+/** แท็บล่าสุดของแต่ละหมวด (เปิดหมวดเดิมอีกครั้ง = กลับไปแท็บเดิม) */
+const lastTab = {};
+
+function findTab(cat, key) {
+  const tabs = CATEGORIES[cat]?.tabs ?? [];
+  return tabs.find((t) => t.key === key) ?? null;
+}
+
+/** แท็บที่แสดง id ของหน้าต่างนี้ (ค้นในหมวดที่เปิดอยู่ก่อน) */
+function findByModal(id) {
+  const base = baseOf(id);
+  const order = current ? [current.cat, ...Object.keys(CATEGORIES).filter((c) => c !== current.cat)] : Object.keys(CATEGORIES);
+  for (const cat of order) {
+    const tab = CATEGORIES[cat].tabs.find((t) => t.modal && (t.modal === id || baseOf(t.modal) === base));
+    if (tab) return { cat, tab };
+  }
+  return null;
+}
+
+function tabsHtml(cat, activeKey) {
+  const tabs = CATEGORIES[cat]?.tabs ?? [];
+  if (tabs.length < 2) return '';
+  return tabs.map((t) => `<button type="button" class="drawer-tab${t.key === activeKey ? ' is-active' : ''}" role="tab" aria-selected="${t.key === activeKey}" ${actionAttr('openCategory', cat, t.key)}>${escapeHtml(t.label)}</button>`).join('');
+}
+
+function setTabs(navId, cat, activeKey) {
+  const nav = $(navId);
+  if (!nav) return;
+  const html = tabsHtml(cat, activeKey);
+  if (nav.innerHTML !== html) nav.innerHTML = html;
+  nav.hidden = !html;
+}
+
+/** ปุ่มบนแถบหมวด: ปุ่มของลิ้นชักที่เปิดอยู่ = is-open + aria-expanded */
+function syncBar() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.category-bar .cat-btn').forEach((btn) => {
+    const open = Boolean(current) && btn.id === `cat-${current.cat}`;
+    btn.classList.toggle('is-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  });
+}
+
+function showSection(name) {
+  document.querySelectorAll('#hudDrawer [data-drawer-section]').forEach((sec) => {
+    const on = sec.getAttribute('data-drawer-section') === name;
+    if (sec.hidden === on) sec.hidden = !on;
+  });
+}
+
+/** ลิ้นชักจาก modals.js: หัวเป็นชื่อหมวด ("🏗️ สร้าง") แทนชื่อหน้าต่างเดิม — แท็บที่เลือกอยู่บอกหัวข้อย่อยแล้ว */
+function applyDrawerTitle() {
+  const gm = $('genericModal');
+  const title = $('genericModalTitle');
+  if (!gm || !title || !current || !gm.classList.contains('is-drawer')) return;
+  const text = CATEGORIES[current.cat]?.title;
+  if (text && title.textContent !== text) title.textContent = text;
+}
+
+function closeHudDrawer() {
+  const d = $('hudDrawer');
+  if (isShown(d)) d.classList.add('hidden');
+}
+
+function closeGeneric() {
+  if (isShown($('genericModal'))) modals.closeModal('genericModal');
+}
+
+/** แท็บแรกที่จะเปิดของหมวด: การทูตที่มีข้อเสนอรอตอบ → เจรจา, ไม่งั้นแท็บล่าสุด/แท็บแรก */
+function defaultTab(cat) {
+  if (cat === 'diplomacy' && $('inboxBadge') && !$('inboxBadge').hidden) return 'trade';
+  return lastTab[cat] ?? CATEGORIES[cat].tabs[0].key;
+}
+
+/**
+ * เปิดลิ้นชักของหมวด (data-action "openCategory") — กดปุ่มหมวดที่เปิดอยู่ซ้ำ (ไม่ระบุแท็บ) = ปิด
+ * @param {string} cat build | people | policy | research | diplomacy | menu
+ * @param {string} [tabKey]
+ */
+export function openCategory(cat, tabKey) {
+  const def = CATEGORIES[cat];
+  if (!def) return;
+  if (!tabKey && current?.cat === cat && (isShown($('genericModal')) || isShown($('hudDrawer')))) {
+    closeDrawers();
+    return;
+  }
+  const tab = findTab(cat, tabKey ?? defaultTab(cat)) ?? def.tabs[0];
+  lastTab[cat] = tab.key;
+  current = { cat, tab: tab.key };
+
+  if (tab.modal) {
+    closeHudDrawer();
+    const gm = $('genericModal');
+    gm?.classList.add('is-drawer');
+    setTabs('genericModalTabs', cat, tab.key);
+    modals.openModal(tab.modal);
+    applyDrawerTitle();
+  } else {
+    closeGeneric();
+    const d = $('hudDrawer');
+    const title = $('hudDrawerTitle');
+    if (title) title.textContent = tab.key === 'menu' ? def.title : `${def.title} • ${tab.label}`;
+    setTabs('hudDrawerTabs', cat, tab.key);
+    showSection(tab.section);
+    d?.classList.remove('hidden');
+  }
+  syncBar();
+}
+
+/** ปิดลิ้นชักทั้งหมด */
+export function closeDrawers() {
+  closeHudDrawer();
+  if ($('genericModal')?.classList.contains('is-drawer')) closeGeneric();
+  current = null;
+  syncBar();
+}
+
+/**
+ * openModal ของทั้ง UI (actions.js ใช้แทน modals.openModal ตรงๆ): ถ้าลิ้นชักเปิดอยู่และหน้าต่างนั้นอยู่ในหมวดใด
+ * ให้แสดงในลิ้นชักต่อ (อัปเดตแท็บ) — data-reopen แบบไม่มีแท็บย่อย ("shopModal") ใช้แท็บที่เปิดอยู่ ("shopModal:build")
+ * หน้าต่างที่ไม่อยู่ในหมวด (ตั้งค่า โลกใหม่ บันทึก กราฟ วิธีเล่น) = หน้าต่างกลางจอแบบเดิม
+ */
+export function openPanel(id) {
+  const gm = $('genericModal');
+  const drawerMode = isShown(gm) && gm.classList.contains('is-drawer');
+  if (!drawerMode) return modals.openModal(id);
+  const openTab = current ? findTab(current.cat, current.tab) : null;
+  let target = String(id ?? '');
+  if (openTab?.modal && !target.includes(':') && baseOf(openTab.modal) === target) target = openTab.modal;
+  const hit = findByModal(target);
+  if (hit) {
+    current = { cat: hit.cat, tab: hit.tab.key };
+    lastTab[hit.cat] = hit.tab.key;
+    setTabs('genericModalTabs', hit.cat, hit.tab.key);
+    syncBar();
+    const result = modals.openModal(target);
+    applyDrawerTitle();
+    return result;
+  }
+  // ไม่อยู่ในหมวด: ปิดลิ้นชักแล้วเปิดเป็นหน้าต่างกลางจอ
+  closeDrawers();
+  return modals.openModal(target);
+}
+
+/** ปุ่มในเมนู: ปิดลิ้นชักก่อนแล้วเปิดหน้าต่างกลางจอ */
+export function menuOpen(id) {
+  closeDrawers();
+  return modals.openModal(id);
+}
+
+/** แชท/AI ฯลฯ ที่อยู่ในลิ้นชักเปิดอยู่ไหม (hud.js ใช้ลดงานวาด) */
+export const isSectionOpen = (name) => {
+  const d = $('hudDrawer');
+  if (!isShown(d)) return false;
+  return document.querySelector(`#hudDrawer [data-drawer-section="${name}"]`)?.hidden === false;
+};
+
+/** คอลัมน์ขวาบนจอแคบ (≤900px): ปุ่ม #btnToggleRightColumn เปิด/ปิด */
+export function toggleRightColumn(force) {
+  const col = $('rightColumn');
+  if (!col) return;
+  const open = typeof force === 'boolean' ? force : !col.classList.contains('is-open');
+  col.classList.toggle('is-open', open);
+  const btn = $('btnToggleRightColumn');
+  btn?.setAttribute('aria-expanded', String(open));
+}
+
+let watching = false;
+/**
+ * ติดตามการปิดลิ้นชักจากทางอื่น (Esc, ปุ่มปิด, closeModal ของ modals.js): เคลียร์สถานะปุ่มหมวด + เอา is-drawer ออก
+ * เรียกครั้งเดียวตอนเริ่มหน้า (game/ui/events.js initEvents)
+ */
+export function initDrawers() {
+  if (watching || typeof MutationObserver === 'undefined') return;
+  const gm = $('genericModal');
+  const hd = $('hudDrawer');
+  if (!gm || !hd) return;
+  watching = true;
+  const observer = new MutationObserver(() => {
+    const gmOpen = isShown(gm);
+    if (!gmOpen && gm.classList.contains('is-drawer')) gm.classList.remove('is-drawer');
+    if (!gmOpen && !isShown(hd) && current) {
+      current = null;
+      syncBar();
+    }
+    // genericModal เปิดเป็นหน้าต่างกลางจอ (ไม่ใช่ลิ้นชัก) → ซ่อนแถบแท็บหมวด
+    if (gmOpen && !gm.classList.contains('is-drawer')) {
+      const nav = $('genericModalTabs');
+      if (nav && !nav.hidden) nav.hidden = true;
+    }
+  });
+  observer.observe(gm, { attributes: true, attributeFilter: ['class'] });
+  observer.observe(hd, { attributes: true, attributeFilter: ['class'] });
+  // modals.js เขียนชื่อหน้าต่างใหม่ทุกครั้งที่วาดซ้ำ (refreshOpenModal / เปลี่ยนเมืองที่ดู) → คืนเป็นชื่อหมวด
+  const title = $('genericModalTitle');
+  if (title) new MutationObserver(applyDrawerTitle).observe(title, { childList: true, characterData: true, subtree: true });
+}

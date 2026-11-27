@@ -357,6 +357,42 @@ export function drawSprite(ctx, f, x, y, flip = false) {
   ctx.imageSmoothingQuality = prevQ;
 }
 
+// ค่าความทึบ (alpha) ของ atlas ทั้งภาพ อ่านครั้งเดียวเมื่อ hitTest ต้องใช้ (คลิกโดนเฉพาะส่วนที่มีภาพจริง ไม่ใช่กรอบสี่เหลี่ยม)
+let alphaMap = null;
+function atlasAlpha() {
+  if (!atlas) return null;
+  if (alphaMap && alphaMap.atlas === atlas) return alphaMap;
+  try {
+    const img = atlas.image;
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    const a = new Uint8Array(c.width * c.height);
+    for (let i = 0, j = 3; i < a.length; i++, j += 4) a[i] = data[j];
+    alphaMap = { atlas, w: c.width, h: c.height, a };
+  } catch {
+    alphaMap = { atlas, w: 0, h: 0, a: null };
+  }
+  return alphaMap;
+}
+
+/**
+ * ความทึบ 0–255 ของชิ้นภาพที่จุด (lx, ly) เทียบจุดยึด (หน่วยโลก) | flip = ภาพกลับซ้ายขวา
+ * คืน -1 ถ้าอ่านค่าไม่ได้ (ให้ผู้เรียกใช้กรอบสี่เหลี่ยมแทน)
+ */
+export function spriteAlphaAt(f, lx, ly, flip = false) {
+  const m = atlasAlpha();
+  if (!m || !m.a) return -1;
+  const u = flip ? -lx : lx;
+  const px = Math.floor(f.sx + (u - f.left) * f.scale);
+  const py = Math.floor(f.sy + (ly - f.top) * f.scale);
+  if (px < f.sx || py < f.sy || px >= f.sx + f.sw || py >= f.sy + f.sh) return 0;
+  return m.a[py * m.w + px];
+}
+
 /** กรอบชิ้นภาพเทียบมุมบนของช่อง (จุดยึดอยู่ที่ y + oy) สำหรับ hitTest / กรอบ texture */
 export function spriteBox(f, oy = 16, flip = false) {
   const x0 = flip ? -(f.left + f.width) : f.left;

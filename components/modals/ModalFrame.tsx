@@ -12,18 +12,20 @@ type ModalFrameProps = {
   /** id ของ <h3> (genericModal ใช้ "genericModalTitle" ให้ engine เขียนชื่อ) */
   titleId?: string;
   bodyId?: string;
+  /** แถบแท็บหมวดบนหัว (genericModal ตอนเปิดเป็นลิ้นชักของแถบหมวด — game/ui/drawer.js เติมปุ่มเอง) */
+  tabsId?: string;
   footer?: ReactNode;
   children?: ReactNode;
 };
 
-export default function ModalFrame({ id, wide = false, icon, title, subtitle, titleId, bodyId, footer, children }: ModalFrameProps) {
+export default function ModalFrame({ id, wide = false, icon, title, subtitle, titleId, bodyId, tabsId, footer, children }: ModalFrameProps) {
   const headingId = titleId ?? `${id}Heading`;
   return (
     <div id={id} className="modal-backdrop hidden">
       {/* tabIndex -1: game/ui/events.js focus การ์ดได้ถ้าในหน้าต่างไม่มี control ให้ focus */}
       <div className={wide ? 'modal-card wide' : 'modal-card'} role="dialog" aria-modal="true" aria-labelledby={headingId} tabIndex={-1}>
         <div className="modal-header">
-          <div>
+          <div className={tabsId ? 'drawer-head' : undefined}>
             {titleId ? (
               <h3 id={headingId}>{title}</h3>
             ) : (
@@ -33,6 +35,7 @@ export default function ModalFrame({ id, wide = false, icon, title, subtitle, ti
               </h3>
             )}
             {subtitle ? <span className="modal-subtitle">{subtitle}</span> : null}
+            {tabsId ? <nav id={tabsId} className="drawer-tabs" aria-label="หัวข้อในหมวด"></nav> : null}
           </div>
           <button className="close-btn" {...act('closeModal', id)} title="ปิด" aria-label="ปิดหน้าต่าง">
             <Icon name="x" />
