@@ -1,0 +1,125 @@
+// ผู้ดูแล: ผู้ช่วย3 — ค่าปรับสมดุลของโลก/แผนที่/ชาวเมือง (ความเร็วเดิน, ลานศาลากลาง, การงอกของทรัพยากร ฯลฯ)
+// หน่วยเวลาเป็น "นาทีในเกม" เว้นแต่ชื่อบอกเป็นวัน (1 step ของ sim = 1 นาที)
+export const WORLD = {
+  map: {
+    minSize: 24,
+    maxSize: 80,
+    defaultSize: 48,
+    // ทะเลสาบจาก noise: ค่า noise > threshold กลายเป็นน้ำ (ไม่เกิดใกล้เมือง)
+    // noise ความถี่ต่ำลง = ทะเลสาบน้อยลงแต่ใหญ่ขึ้น (ไม่มีน้ำช่องเดี่ยวสุ่มกลางทุ่งแล้ว)
+    lakeNoiseScale: 0.08,
+    lakeThreshold: 0.77,
+    minWaterGroup: 3, // กลุ่มน้ำในแผ่นดินที่เล็กกว่านี้กลายเป็นหญ้า
+    fishSpotChance: 0.15, // น้ำในแผ่นดิน (ภาพจุดปลามีวงน้ำ+ปลากระโดด 0.45 ดูแน่นเกิน) + จุดปลาไม่ติดกัน 8 ทิศ
+    edgeFishSpotChance: 0.08, // วงน้ำรอบขอบแผนที่ (เดิม 45% เห็นเป็นลายเรียงและตกปลาได้ทุกที่ริมขอบ)
+    biomeNoiseScale: 0.09,
+    // หน้าผา + น้ำตก (ขนาดเป็นสัดส่วนของ mapSize เทียบกับแผนที่ 48 ช่อง)
+    cliffCount: 3,
+    cliffRadius: 4.4,
+    cliffCoreFrac: 0.6,
+    cliffElevation: 24,
+    cliffClearanceFromTown: 3,
+    cliffMinRadius: 2.6, // แผนที่เล็กได้ภูเขาอย่างน้อย ~9–13 ช่อง (เดิม 5 ช่องเป็นกากบาท)
+    cliffSizeVary: [0.85, 1.2], // ขนาดต่างกันต่อลูก
+    cliffRoughness: 0.5, // ขอบภูเขาขรุขระ (รัศมีแกว่ง ±25%)
+    cliffMinCore: 1.9, // รัศมีแกนภูเขาขั้นต่ำ (ต้องน้อยกว่า cliffMinRadius ÷ 1.25 ให้แกนอยู่ในวงที่ตรวจระยะจากเมือง)
+    // ภูเขาขั้นต่ำต่อแผนที่ (5 อาณาจักรวางตามเงื่อนไขปกติไม่ได้เลย): แผนที่ ≥ cliffLargeMapFrom ต้องมีอย่างน้อย cliffMinLarge ลูก
+    cliffMinSmall: 1,
+    cliffMinLarge: 2,
+    cliffLargeMapFrom: 40,
+    // ผ่อนเป็นขั้นเมื่อวางไม่ได้: [สัดส่วนรัศมีภูเขา, ระยะห่างจากเขตเมือง] (สุดท้ายสแกนหาช่องว่างระหว่างเมืองที่กว้างที่สุด)
+    cliffRelax: [[0.8, 2], [0.65, 1], [0.5, 0]],
+    // เกาะ (หญ้าที่ไม่มีเมืองไหนเดินถึง) ขนาดไม่เกินนี้ถมเป็นน้ำ ใหญ่กว่านี้ขุดทางเชื่อม
+    islandFillMax: 12,
+  },
+
+  // โอกาสเกิดวัตถุบนหญ้าต่อช่อง ตาม biome (รวมกันต้องไม่เกิน 1)
+  objects: {
+    mint: { tree: 0.13, stone: 0.05, berry: 0.045, herb: 0.045 },
+    amber: { tree: 0.12, stone: 0.06, berry: 0.045, herb: 0.04 },
+    jungle: { tree: 0.22, stone: 0.04, berry: 0.06, herb: 0.06 },
+    nearCliffOre: 0.35,
+    nearCliffGoldShare: 0.35,
+  },
+
+  // ปริมาณต่อแหล่ง และวันที่ใช้งอกใหม่ (0 = หมดแล้วหายไปเลย)
+  resources: {
+    oak: { amount: 40, regrowDays: 8 },
+    pine: { amount: 40, regrowDays: 8 },
+    jungle_tree: { amount: 50, regrowDays: 10 },
+    stone: { amount: 40, regrowDays: 0 },
+    gold_ore: { amount: 24, regrowDays: 0 },
+    berry: { amount: 24, regrowDays: 4 },
+    herb: { amount: 20, regrowDays: 5 },
+  },
+
+  town: {
+    plazaRadius: 2, // Chebyshev รอบศาลากลางที่ห้ามสร้าง (เป็นลานเดินได้เสมอ)
+    clearRadius: 3, // เคลียร์ภูมิประเทศ/วัตถุรอบศาลากลาง
+    territoryRadiusFrac: 0.13,
+    territoryRadiusMin: 4,
+    pondOffset: [3, 2],
+    pondClearRing: [1, 2], // เคลียร์วัตถุรอบบ่อเมือง: ถอย 1 ช่อง / ไปด้านหน้า (gx+1, gy+1) 2 ช่อง
+    startHuts: { normal: 2, rich: 3, hard: 1 }, // ทุกระดับต้องมีบ้านอย่างน้อย 1 หลัง (QA 16)
+    startCitizens: 5,
+    startAgeMin: 19,
+    startAgeMax: 24,
+    // ทรัพยากรขั้นต่ำที่ต้องเดินถึงได้จากลานภายในรัศมีนี้ (ความยุติธรรมของทุกเมือง)
+    guaranteeRadius: 9,
+    guaranteed: { tree: 6, stone: 3, berry: 3, herb: 3 },
+    minWalkableArea: 90,
+    // แร่ทองที่เดินถึงต่ออาณาจักร (ไม่ขึ้นกับภูเขา): อย่างน้อย count ก้อนในระยะเดิน ≤ maxDist วางที่ระยะ minDist–maxDist
+    // (ผู้ช้วย5 วัดแล้ว: ทองจากการขุด ~4% ของรายรับทอง ไม่ทำให้ทองล้น)
+    goldGuarantee: { count: 2, minDist: 8, maxDist: 20, margin: 4 },
+    // ความยุติธรรมของทรัพยากรใกล้เมือง (ระยะเดินจากประตูศาลากลาง ≤ radius): เติมให้ทุกอาณาจักรมีอย่างน้อย max / maxRatio ต่อชนิด
+    fairness: { radius: 20, maxRatio: 1.5, minDist: 4, kinds: ['tree', 'stone', 'berry', 'herb', 'fish_spot'], passes: 4, minPerKind: { fish_spot: 6 } },
+  },
+
+  build: {
+    maxRadius: 18, // ระยะไกลสุดจากศาลากลางที่หาที่สร้าง (สร้างได้เฉพาะช่องในเขตตัวเอง)
+    claimRadius: 0, // ไม่ยึดที่ดินให้ฟรีรอบอาคารใหม่ (ตกลงกับ ai-16: ขยายเขตด้วย claimLand/buyLand/conquer เท่านั้น)
+    roadSpacing: 3, // เว้นแนวทางเดินทุก n แถว/คอลัมน์ (นับจากศาลากลาง)
+    roadPenalty: 8, // คะแนนลบเมื่อวางบนแนวทางเดิน
+    maxSiteChecks: 48, // จำนวนช่องสูงสุดที่ตรวจทางออกต่อการสร้าง 1 ครั้ง
+    checkMargin: 6, // ขอบเขต BFS ตรวจทางออก = maxRadius + margin
+    minReachableArea: 40,
+  },
+
+  monsters: {
+    initialFactor: 0.35, // จำนวนเริ่มต้น = max(initialMin, mapSize × factor)
+    initialMin: 8,
+    safeDistanceFromTown: 6,
+  },
+
+  // ชาวเมือง (หน่วยเวลา = นาทีในเกม; 1x = 15 นาทีในเกมต่อวินาทีจริง)
+  agents: {
+    walkTilesPerMinute: 0.16, // เท่าความเร็วเดิมของเกม (2.4 ช่อง/วินาทีจริงที่ 1x)
+    sickSpeedMult: 0.55,
+    injuredSpeedMult: 0.6,
+    childSpeedMult: 0.8,
+    walkPhasePerMinute: 0.87, // จังหวะท่าเดินของ renderer
+    restStartHour: 21, // กลับบ้านพัก (QA 17)
+    restEndHour: 5, // ออกไปทำงานได้ตั้งแต่เวลานี้
+    // ตื่นไม่พร้อมกันทั้งบ้าน: แต่ละคนออกจากบ้านช้ากว่า restEndHour 0–(ค่านี้-1) นาที (คงที่ต่อคน จาก id)
+    // กันคนทั้งบ้านเดินซ้อนกันเป๊ะเป็นตัวเดียวทั้งเช้า (เมืองใหญ่ คฤหาสน์ 14 คน)
+    wakeSpreadMinutes: 60,
+    // เวลาที่ใช้เก็บของ 1 รอบ (ตามหมวดวัตถุ) — ตั้งให้คนเก็บของได้ราว 5–7 รอบต่อวัน
+    // (ตกลงกับผู้ช้วย5: อาหารจากการเก็บราว 4–6 หน่วย/คน/วัน ให้ฟาร์ม/ท่าเรือเป็นแหล่งหลัก — QA 11)
+    gatherMinutes: { tree: 110, ore: 120, berry: 90, herb: 100, fish: 100 },
+    // จำนวนที่ขนกลับต่อรอบ (ก่อนคูณโบนัสอาชีพ/เทค/ความสุขของระบบอาชีพ)
+    carry: { oak: 1, pine: 1, jungle_tree: 1, stone: 1, gold_ore: 1, berry: 1, herb: 1, fish: 1 },
+    maxWorkersPerNode: 1, // คนที่จองแหล่งทรัพยากรเดียวกันได้พร้อมกัน
+    maxWorkersPerFishSpot: 2,
+    searchMaxNodes: 2500, // งบ BFS ต่อการหาเป้า 1 ครั้ง
+    searchMaxDistance: 40, // ระยะเดินไกลสุด (ช่อง) ที่ยอมไปเก็บของ
+    idleRetryMinutes: 15, // หาเป้าไม่เจอ รอเท่านี้ก่อนหาใหม่ (ไม่ค้นทุก step)
+    staffShiftMinutes: 120, // คนประจำอาคารทำงานเป็นกะ แล้วค่อยตัดสินใจใหม่
+    focusShare: 0.6, // ตั้ง setLaborFocus แล้ว คนเก็บของสัดส่วนนี้จะเปลี่ยนไปทำงานที่เน้น
+    childWanderMinutes: [30, 120],
+    monsterAvoidRadius: 4, // คนที่ไม่ใช่สมาชิกกิลด์ไม่เลือกแหล่งทรัพยากรที่มีมอนอยู่ใกล้ในระยะนี้
+    fleeRadius: 2.5, // มอนเข้าใกล้ระยะนี้ → ทิ้งงานแล้ววิ่งกลับลาน
+    huntRepathMinutes: 10,
+    fightRange: 1.2,
+    huntGiveUpMinutes: 240,
+  },
+};

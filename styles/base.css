@@ -1,0 +1,115 @@
+/* Reset, ตัวอักษร, canvas, โครง #uiLayer, .panel และ utility ที่ใช้ร่วมกันทั้ง React และ HTML ของ engine */
+*,
+*::before,
+*::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 100%; height: 100%; }
+
+body {
+  background-color: #111827;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body.colorblind-mode { filter: contrast(1.15) saturate(1.35); }
+
+button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
+button { cursor: pointer; }
+strong, b { font-weight: 600; }
+small { font-size: var(--fs-meta); }
+input, textarea { user-select: text; }
+
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+* { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.28) transparent; }
+
+/* แผนที่ */
+#gameCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at center, #273449 0%, #111827 100%);
+  z-index: 1;
+  cursor: grab;
+}
+#gameCanvas:active { cursor: grabbing; }
+
+/* โครง UI: แถบบน / ปุ่มแถบข้าง / แผงซ้าย-ขวา / ปุ่มซูม (มุมขวาล่างของแผนที่) / แถบล่าง — แผนที่ตรงกลางยังคลิกได้ */
+#uiLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "top    top  top"
+    "ltog   user rtog"
+    "left   .    right"
+    "left   zoom right"
+    "bottom bottom bottom";
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-2);
+  padding: var(--edge);
+}
+
+/* การ์ดกระจก */
+/* แผงใหญ่: พื้นทึบ 0.9 ไม่มี backdrop-filter (ประหยัด GPU เพราะแผนที่ด้านหลังขยับทุกเฟรม) */
+.panel {
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow-panel);
+  pointer-events: auto;
+}
+
+/* ซ่อน */
+.hidden { display: none !important; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ไอคอน SVG (components/ui/Icon.tsx) */
+.icon { width: var(--icon); height: var(--icon); flex-shrink: 0; display: inline-block; vertical-align: -3px; }
+
+/* โครงจัดวาง */
+.stack { display: flex; flex-direction: column; gap: var(--sp-2); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* ข้อความ */
+.text-muted { color: var(--text-2); }
+.text-faint { color: var(--text-3); }
+.text-ok { color: var(--ok); }
+.text-warn { color: var(--warn); }
+.text-danger { color: var(--danger); }
+.text-gold { color: var(--gold); }
+.mono { font-family: var(--font-mono); font-size: var(--fs-meta); letter-spacing: -0.01em; }
+.hint, .hint-text { font-size: var(--fs-meta); color: var(--text-2); line-height: 1.5; }
+
+/* สถานะ AI ในรายการเมือง */
+.status-ok { color: var(--ok); }
+.status-busy { color: var(--warn); }
+
+/* อัตราเปลี่ยนแปลง (ข้อความทั่วไป) — ในตารางทรัพยากรจะเป็น pill ดู panels.css */
+.pos { color: var(--ok); }
+.neg { color: var(--danger); }
+.neu { color: var(--text-2); }
+
+/* ข้อความว่าง/คำอธิบายสั้น: กระจายบรรทัดให้สมดุล ไม่ให้คำสุดท้ายตกบรรทัดเดียว (ภาษาไทยตัดคำตามพจนานุกรม) */
+.empty-state, .hint, .card-desc, .modal-subtitle { text-wrap: pretty; }
+.empty-state { text-wrap: balance; }
+
+/* ชื่อปุ่ม/คำที่ไม่ควรถูกตัดกลางคำ (ภาษาไทยตัดคำตามพจนานุกรม อาจตัดคำประสม เช่น "คุย|ทันที") */
+.nowrap { white-space: nowrap; }

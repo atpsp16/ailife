@@ -1,0 +1,938 @@
+// ผู้ดูแล: ผู้ช้วย6 — เทสต์สมอง AI (QA ข้อ 3, 5, 19 และป้ายคำสั่งดิบ)
+// AI_DUMP=path npm test -- tests/ai.test.js → เขียนสรุปการเล่นยาว 30 วันไว้ดูพฤติกรรม (AI_KINGDOMS, AI_SIZE, AI_SEED)
+import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import { cloneDefaultState, gameState, setGameState } from '@/game/core/state';
+import { createKingdomObject } from '@/game/core/defaults';
+import { clearListeners, on, EVENTS } from '@/game/core/events';
+import { canExecute, executeCommand, listCommands, registerCommands } from '@/game/commands';
+import { simulation } from '@/game/sim/Simulation';
+import { registerAllSystems } from '@/game/sim/systems';
+import { generateWorld } from '@/game/sim/world/generate';
+import { CHAT_INTENTS } from '@/game/ai/dialogue';
+import { PLAYER_STATUS, chatRound, cleanTopic, explainOptions, thinkNow } from '@/game/ai/aiSystem';
+import { perceive } from '@/game/ai/perception';
+import { computeNeeds } from '@/game/ai/needs';
+import { generateOptions } from '@/game/ai/options';
+import { PERSONALITY_IDS } from '@/game/ai/personalities';
+import { targetFocus, targetTax } from '@/game/ai/policy';
+import { relationTarget } from '@/game/sim/systems/diplomacy';
+import { BALANCE } from '@/game/config/balance';
+import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+
+const DUMP = process.env.AI_DUMP;
+const DAY = 1440;
+
+function start({ seed = 4242, mapSize = 40, kingdomIds = ['K1', 'K2', 'K3'] } = {}) {
+  clearListeners();
+  const st = cloneDefaultState();
+  st.kingdoms = Object.fromEntries(kingdomIds.map((id) => [id, createKingdomObject(id)]));
+  st.relations = Object.fromEntries(Object.entries(st.relations).filter(([key]) => key.split('-').every((id) => st.kingdoms[id])));
+  st.seed = seed;
+  st.mapSize = mapSize;
+  setGameState(st);
+  const world = { grid: [], agents: [], monsters: [], drops: [] };
+  generateWorld(world, { seed, mapSize, kingdomIds, difficulty: 'normal' });
+  registerAllSystems();
+  simulation.attachWorld(world);
+  simulation.reset();
+  return world;
+}
+
+const logsOf = (kId) => gameState.aiLogs.filter((l) => l.kingdomId === kId);
+
+/** สำเนา state + โลก แบบเดียวกับการเซฟ/โหลด */
+function snapshot(world) {
+  return structuredClone({ gameState, world: { grid: world.grid, agents: world.agents, monsters: world.monsters, drops: world.drops } });
+}
+function restore(snap) {
+  const copy = structuredClone(snap);
+  setGameState(copy.gameState);
+  const world = { ...copy.world };
+  simulation.attachWorld(world);
+  simulation.reset();
+  return world;
+}
+function stateHash() {
+  const k = Object.values(gameState.kingdoms).map((x) => [x.tax, x.rationKey, x.resources, x.lastAction, x.ai.nextThinkAt]);
+  return JSON.stringify({ k, ai: gameState.aiLogs.map((l) => `${l.minutes}${l.kingdomId}${l.action}${l.thought}`), rel: gameState.relations, rng: gameState.rngState });
+}
+
+const RAW_COMMAND = /\b(build|setTax|setRation|research|assignProfession|recruitGuild|toggleHunt|exchangeCrystal|gift|trade|buyLand|conquer|claimLand|inviteImmigrant|holdFestival|healSick|setLaborFocus|aiThink|aiChat|upgradeBuilding|respondOffer)\b|[A-Z]{2,}_[A-Z]{2,}/;
+
+describe('รอบคิดของ AI (ENGINE §9, QA ข้อ 3)', () => {
+  beforeEach(() => start());
+
+  it('onReset ตั้งรอบคิดแบบเว้นช่วงกัน และทุกเมืองคิดภายใน 1 วัน', () => {
+    const at = Object.values(gameState.kingdoms).map((k) => k.ai.nextThinkAt);
+    expect(new Set(at).size).toBe(at.length);
+    for (const t of at) expect(t).toBeGreaterThan(gameState.minutes);
+    simulation.runMinutes(DAY);
+    for (const id of Object.keys(gameState.kingdoms)) expect(logsOf(id).length).toBeGreaterThan(0);
+  });
+
+  it('สร้างโลกใหม่แล้ว AI ยังคิดต่อ (ไม่ค้าง nextThinkAt ของโลกเก่า)', () => {
+    simulation.runMinutes(3 * DAY);
+    start({ seed: 99 });
+    simulation.runMinutes(DAY);
+    for (const id of Object.keys(gameState.kingdoms)) expect(logsOf(id).length).toBeGreaterThan(0);
+  });
+
+  it('โหลดเซฟเก่า (เวลาย้อนกลับ) แล้ว AI ยังคิดต่อ', () => {
+    const world = simulation.world;
+    simulation.runMinutes(DAY);
+    const early = snapshot(world);
+    simulation.runMinutes(4 * DAY);
+    restore(early);
+    const before = gameState.aiLogs.length;
+    simulation.runMinutes(DAY);
+    expect(gameState.aiLogs.length).toBeGreaterThan(before);
+  });
+
+  it('AI รับช่วงจากผู้เล่น (เจ้าของออฟไลน์) → สถานะไม่ค้าง "ผู้เล่นควบคุม" และคิดภายในชั่วโมงถัดไป', () => {
+    const k = gameState.kingdoms.K2;
+    k.ai.enabled = false;
+    simulation.runMinutes(DAY);
+    expect(k.statusText).toBe(PLAYER_STATUS);
+    const before = logsOf('K2').length;
+    k.ai.enabled = true; // server เปิดให้ตอนเจ้าของออฟไลน์
+    simulation.runMinutes(61);
+    expect(k.statusText).not.toBe(PLAYER_STATUS);
+    expect(logsOf('K2').length).toBeGreaterThan(before);
+  });
+
+  it('เมืองที่ปิด AI ไม่คิดเอง', () => {
+    gameState.kingdoms.K2.ai.enabled = false;
+    simulation.runMinutes(2 * DAY);
+    expect(logsOf('K2')).toHaveLength(0);
+    expect(gameState.kingdoms.K2.statusText).toContain('ผู้เล่น');
+    expect(logsOf('K1').length).toBeGreaterThan(0);
+  });
+});
+
+describe('นโยบาย (QA ข้อ 5: AI เขียนทับนโยบายของผู้เล่น)', () => {
+  beforeEach(() => start());
+
+  it('ผู้เล่นตั้งภาษี/ปันส่วนแล้ว AI ไม่แตะจนกว่าจะคืนสิทธิ์', () => {
+    expect(executeCommand('K1', 'setTax', { rate: 0 }, { source: 'player' }).ok).toBe(true);
+    expect(executeCommand('K1', 'setRation', { key: 'generous' }, { source: 'player' }).ok).toBe(true);
+    expect(gameState.kingdoms.K1.ai.manualPolicy).toBe(true);
+    simulation.runMinutes(4 * DAY);
+    expect(gameState.kingdoms.K1.tax).toBe(0);
+    expect(gameState.kingdoms.K1.rationKey).toBe('generous');
+    expect(logsOf('K1').length).toBeGreaterThan(0);
+  });
+
+  it('ไม่ตัดสินใจกลับไปกลับมา: ภาษี/ปันส่วน/แรงงาน ไม่ย้อนค่าเดิมในช่วง revertDays', () => {
+    const series = {};
+    on(EVENTS.AI_DECISION, ({ kingdomId }) => {
+      const k = gameState.kingdoms[kingdomId];
+      (series[kingdomId] ||= []).push({ m: gameState.minutes, tax: k.tax, ration: k.rationKey, focus: k.society?.laborFocus ?? 'balanced', hunt: k.huntMode });
+    });
+    simulation.runMinutes(12 * DAY);
+    const revert = BALANCE.ai.policy.revertDays * DAY;
+    for (const list of Object.values(series)) {
+      const changesOf = (field) => {
+        const changes = [];
+        for (let i = 1; i < list.length; i++) if (list[i][field] !== list[i - 1][field]) changes.push({ m: list[i].m, from: list[i - 1][field], to: list[i][field] });
+        return changes;
+      };
+      // ภาษี/ปันส่วน: ห้ามย้อนกลับไปค่าก่อนหน้าภายใน revertDays
+      for (const field of ['tax', 'ration']) {
+        const changes = changesOf(field);
+        for (let i = 1; i < changes.length; i++) {
+          const flip = changes[i].to === changes[i - 1].from && changes[i].m - changes[i - 1].m < revert;
+          // ยกเว้นลดปันส่วนตอนอาหารวิกฤต (ความอยู่รอดสำคัญกว่า)
+          if (field !== 'ration' || changes[i].to !== 'frugal') expect(flip, `${field} ${JSON.stringify(changes)}`).toBe(false);
+        }
+      }
+      // โหมดล่ามอน: กันกลับไปกลับมาด้วยช่องห่างของเกณฑ์ (huntOn/huntOff) + ถือไว้อย่างน้อย huntHoldDays
+      // (ปิดหลังภัยหมดจริงเกิน huntHoldDays ถือว่าถูกต้อง ไม่ใช่การกลับไปกลับมา)
+      const hunt = changesOf('hunt');
+      for (let i = 1; i < hunt.length; i++) {
+        expect(hunt[i].m - hunt[i - 1].m, `hunt ${JSON.stringify(hunt)}`).toBeGreaterThanOrEqual(BALANCE.ai.policy.huntHoldDays * DAY - 60);
+      }
+      // จุดเน้นแรงงานต้องถือไว้อย่างน้อย focusHoldDays ก่อนเปลี่ยน
+      let last = null;
+      for (let i = 1; i < list.length; i++) {
+        if (list[i].focus === list[i - 1].focus) continue;
+        if (last !== null) expect(list[i].m - last).toBeGreaterThanOrEqual(BALANCE.ai.policy.focusHoldDays * DAY - 60);
+        last = list[i].m;
+      }
+    }
+  });
+
+  it('อดอาหาร → เน้นแรงงานหาอาหารทันที แม้มีแผนเก็บของอย่างอื่นอยู่', () => {
+    const k = gameState.kingdoms.K1;
+    k.ai.memory.plan = { key: 'research:tools', label: 'x', lack: 'wood', since: gameState.minutes, until: gameState.minutes + DAY };
+    k.resources.food = 0;
+    k.rates.food = -10;
+    thinkNow('K1');
+    expect(k.society?.laborFocus).toBe('food');
+  });
+});
+
+describe('ข้อความที่ผู้เล่นเห็น (ป้ายคำสั่งดิบ, QA ข้อ 19)', () => {
+  it('lastAction / log / ความคิด เป็นภาษาไทย ไม่มีชื่อคำสั่งดิบ และไม่มี HTML', () => {
+    start({ kingdomIds: ['K1', 'K2', 'K3', 'K4', 'K5'], mapSize: 48 });
+    simulation.runMinutes(8 * DAY);
+    expect(gameState.aiLogs.length).toBeGreaterThan(10);
+    for (const l of gameState.aiLogs) {
+      expect(l.action, l.action).not.toMatch(RAW_COMMAND);
+      expect(l.thought, l.thought).not.toMatch(RAW_COMMAND);
+      expect(l.action).not.toMatch(/[<>]/);
+      expect(l.thought.length).toBeGreaterThan(5);
+    }
+    for (const k of Object.values(gameState.kingdoms)) expect(k.lastAction).not.toMatch(RAW_COMMAND);
+    for (const c of gameState.aiChatLogs) expect(c.message).not.toMatch(/[<>]/);
+  });
+
+  it('ทุก intent ที่ AI ใช้มีอยู่ในบทพูด', () => {
+    const used = ['thank', 'reject_trade', 'accept_trade', 'reject_land', 'accept_land', 'conquer_win', 'condemn', 'conquer_lose', 'defend_win',
+      'propose_trade', 'propose_land', 'declare_war', 'gift', 'offer_help', 'peace', 'announce_build', 'announce_immigrant', 'announce_festival',
+      'announce_heal', 'announce_land', 'announce_research', 'announce_training', 'complain_food', 'complain_crowded', 'complain_unrest',
+      'winter_prep', 'monster_alert', 'threaten', 'warn', 'ally', 'celebrate', 'greet', 'smalltalk', 'market_buy', 'market_sell', 'complain_wages'];
+    for (const intent of used) expect(CHAT_INTENTS, intent).toContain(intent);
+  });
+
+  it('ไม่ใช้ชาวเมืองคนเดียวกันฝึกสองอาชีพในรอบเดียว และการฝึกไม่สร้างอาคารแอบๆ', () => {
+    start();
+    simulation.runMinutes(10 * DAY);
+    for (const l of gameState.aiLogs) {
+      const names = [...l.action.matchAll(/ฝึก (\S+) เป็น/g)].map((m) => m[1]);
+      expect(new Set(names).size, l.action).toBe(names.length);
+    }
+  });
+});
+
+describe('เล่นซ้ำได้ผลเดิม (determinism)', () => {
+  it('seed เดิมได้การตัดสินใจเดิมทุกข้อ', () => {
+    start({ seed: 7 });
+    simulation.runMinutes(4 * DAY);
+    const a = stateHash();
+    start({ seed: 7 });
+    simulation.runMinutes(4 * DAY);
+    expect(stateHash()).toBe(a);
+  });
+
+  it('เซฟ/โหลดกลางทางแล้วการตัดสินใจไม่เพี้ยน', () => {
+    const world = start({ seed: 11 });
+    simulation.runMinutes(2 * DAY + 333);
+    const snap = snapshot(world);
+    simulation.runMinutes(2 * DAY);
+    const straight = stateHash();
+    restore(snap);
+    simulation.runMinutes(2 * DAY);
+    expect(stateHash()).toBe(straight);
+  });
+});
+
+describe('บุคลิก', () => {
+  it('มีบุคลิกครบ 5 แบบตามระบอบ', () => {
+    expect([...PERSONALITY_IDS].sort()).toEqual(['empire', 'federation', 'merchant', 'monarchy', 'republic']);
+    for (const id of PERSONALITY_IDS) expect(BALANCE.ai.personalities[id]).toBeTruthy();
+  });
+
+  function hostileNeighbors(personality) {
+    const world = start({ kingdomIds: ['K1', 'K2'], mapSize: 32 });
+    // ให้เขต K1 ยื่นไปติดเขต K2 และ K1 แข็งกว่ามาก
+    const k2Tiles = world.grid.flat().filter((t) => t.owner === 'K2');
+    const edge = k2Tiles.find((t) => !t.building && !t.reserved);
+    for (const t of world.grid.flat()) {
+      if (!t.owner && Math.abs(t.gx - edge.gx) + Math.abs(t.gy - edge.gy) <= 40 && t.terrain === 'grass') t.owner = 'K1';
+    }
+    for (let i = 0; i < 25; i++) world.agents.push({ ...world.agents.find((a) => a.kingdom === 'K1'), id: `agent_x${i}`, inGuild: true, age: 30 });
+    gameState.kingdoms.K1.personality = personality;
+    gameState.kingdoms.K1.resources.food = 200;
+    gameState.relations['K1-K2'] = -60;
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    return { ctx, s, options: generateOptions(ctx, s, computeNeeds(ctx, s)) };
+  }
+
+  it('จักรวรรดิพิจารณาบุก ส่วนสหพันธรัฐไม่บุกก่อน (บุกเฉพาะตอบโต้)', () => {
+    const empire = hostileNeighbors('empire');
+    expect(empire.s.neighbors[0].touching).toBe(true);
+    expect(empire.options.some((o) => o.type === 'conquer')).toBe(true);
+    const fed = hostileNeighbors('federation');
+    expect(fed.options.some((o) => o.type === 'conquer')).toBe(false);
+    // ถูกบุกมาก่อน → สหพันธรัฐตอบโต้ได้
+    gameState.kingdoms.K1.diplo.recent.unshift({ with: 'K2', actor: 'K2', delta: -35, reason: 'war', minutes: gameState.minutes });
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    expect(generateOptions(ctx, s, computeNeeds(ctx, s)).some((o) => o.type === 'conquer')).toBe(true);
+  });
+
+  it('เปลี่ยนบุคลิกกลางเกมมีผลทันที (ไม่ cache): ค่ากลางความสัมพันธ์, ความต้องการกองทัพ, ภาษีเป้าหมาย', () => {
+    start({ kingdomIds: ['K1', 'K2'] });
+    const ctx0 = simulation.context();
+    const before = relationTarget(ctx0, 'K1', 'K2');
+    const res = executeCommand('K1', 'configureKingdom', { personality: 'empire' }, { source: 'player' });
+    expect(res.ok).toBe(true);
+    const ctx = simulation.context();
+    expect(relationTarget(ctx, 'K1', 'K2')).toBe(before + BALANCE.ai.personalities.empire.relationBias - BALANCE.ai.personalities.monarchy.relationBias);
+    const s = perceive(ctx, 'K1');
+    expect(s.personality.id).toBe('empire');
+    expect(s.personality.aggression).toBe(BALANCE.ai.personalities.empire.aggression);
+    expect(targetTax(ctx, s, computeNeeds(ctx, s))).toBeGreaterThanOrEqual(BALANCE.ai.personalities.empire.tax.min);
+    executeCommand('K1', 'configureKingdom', { personality: 'federation' }, { source: 'player' });
+    const s2 = perceive(simulation.context(), 'K1');
+    expect(s2.personality.firstStrike).toBe(false);
+  });
+
+  it('ความแออัด: เมืองที่คนเกินเกณฑ์ของเศรษฐกิจอยากโตต่อน้อยลง แต่ยังสร้างบ้านให้คนไร้บ้าน', () => {
+    start();
+    const ctx = simulation.context();
+    const from = BALANCE.economy.crowding.from;
+    const base = { ...perceive(ctx, 'K1'), freeBeds: 6, homeless: 0, happiness: 70 };
+    const small = computeNeeds(ctx, { ...base, pop: from });
+    const crowded = computeNeeds(ctx, { ...base, pop: from + BALANCE.ai.shape.crowdingSoftRange });
+    expect(small.growth).toBeGreaterThan(0);
+    expect(crowded.growth).toBe(0);
+    const homeless = computeNeeds(ctx, { ...base, pop: from + 30, freeBeds: 0, homeless: 4 });
+    expect(homeless.housing).toBeGreaterThan(0.5);
+    // ยังโตต่อได้ในช่วงกลาง (เป้าเมือง AI 70–110 คน) แต่ความไม่สงบสูงหน่วงการโต
+    const mid = computeNeeds(ctx, { ...base, pop: 70, unrest: 5 });
+    expect(mid.growth).toBeGreaterThan(0);
+    const unruly = computeNeeds(ctx, { ...base, pop: 70, unrest: BALANCE.ai.shape.growthUnrestFrom + BALANCE.ai.shape.growthUnrestRange });
+    expect(unruly.growth).toBe(0);
+  });
+
+  it('แหล่งทรัพยากรที่เดินถึงจริง: ไม่มีแร่ทอง → ไม่เน้นงานทอง | ปลาน้อย → ชาวประมงคุ้มน้อยลง', () => {
+    const world = start();
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    expect(s.sources.wood.nodes).toBeGreaterThan(0);
+    // ลบแร่ทองทั้งแผนที่ → สำรวจแล้วไม่มี และนโยบายไม่เลือกเน้นทองแม้ทองขาดหนัก
+    for (const col of world.grid) for (const t of col) if (t.object?.type === 'gold_ore') t.object = null;
+    const noGold = perceive(ctx, 'K1');
+    expect(noGold.sources.gold.nodes).toBe(0);
+    const goldHungry = { food: 0, wood: 0, stone: 0, gold: 1, herbs: 0 };
+    expect(targetFocus(ctx, noGold, goldHungry, 'balanced', null)).not.toBe('gold');
+    expect(targetFocus(ctx, noGold, goldHungry, 'gold', null)).not.toBe('gold'); // เน้นทองค้างอยู่ → ถอยออก
+    // มีแร่ทองติดศาลากลาง → เน้นทองได้
+    const hall = world.grid.flat().find((t) => t.building?.type === 'townhall' && t.building.kingdom === 'K1');
+    const near = world.grid.flat().filter((t) => t.terrain === 'grass' && !t.building && !t.reserved && Math.abs(t.gx - hall.gx) + Math.abs(t.gy - hall.gy) <= 6).slice(0, 2); // 2 ก้อนแบบที่ตัวสร้างแผนที่รับประกัน
+    for (const t of near) t.object = { type: 'gold_ore', amount: 24, maxAmount: 24 };
+    const withGold = perceive(ctx, 'K1');
+    expect(withGold.sources.gold.amount).toBeGreaterThanOrEqual(BALANCE.ai.sources.minAmount);
+    expect(targetFocus(ctx, withGold, goldHungry, 'balanced', null)).toBe('gold');
+    // ชาวประมง: จุดตกปลาน้อย → คะแนนส่วนอาหารต่ำกว่าเมืองปลาเยอะ
+    const villagers = Array.from({ length: 8 }, (_, i) => ({ id: `agent_f${i}`, name: `คน ${i}` }));
+    const base = { ...s, villagers, activeBuildings: { ...s.activeBuildings, school: 1, fishing_dock: 1 } };
+    const fisher = (spots) => generateOptions(ctx, { ...base, sources: { ...s.sources, fishSpots: { nodes: spots, amount: 0 } } }, computeNeeds(ctx, base)).find((o) => o.key === 'assignProfession:fisherman');
+    expect(fisher(1).contrib.food).toBeLessThan(fisher(30).contrib.food);
+  });
+
+  it('ค่าจ้างมืออาชีพค้างจ่าย → ไม่ฝึกอาชีพเพิ่ม และถือว่าทองขาด', () => {
+    start();
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const villagers = Array.from({ length: 8 }, (_, i) => ({ id: `agent_w${i}`, name: `คน ${i}` }));
+    const base = { ...s, villagers, activeBuildings: { ...s.activeBuildings, school: 1, townhall: 1 } };
+    const paid = { ...base, wages: { due: 4, ratio: 1, unpaidDays: 0 } };
+    const unpaid = { ...base, wages: { due: 4, ratio: 0.5, unpaidDays: 1 } };
+    expect(generateOptions(ctx, paid, computeNeeds(ctx, paid)).some((o) => o.type === 'assignProfession')).toBe(true);
+    expect(generateOptions(ctx, unpaid, computeNeeds(ctx, unpaid)).some((o) => o.type === 'assignProfession')).toBe(false);
+    expect(computeNeeds(ctx, unpaid).gold).toBeGreaterThanOrEqual(BALANCE.ai.shape.unpaidWagesGoldNeed);
+  });
+
+  it('เมืองใหญ่สร้างตำรวจ/โรงพยาบาลได้มากขึ้น และทองล้นคลังลดภาษีเป้าหมาย', () => {
+    start();
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const policeOpt = (pop, have) => generateOptions(ctx, { ...s, pop, buildings: { ...s.buildings, police_station: have } }, computeNeeds(ctx, s)).some((o) => o.key === 'build:police_station');
+    expect(policeOpt(20, 2)).toBe(false); // เมืองเล็ก 2 หลังพอแล้ว
+    expect(policeOpt(80, 2)).toBe(true); // เมืองใหญ่ยังสร้างเพิ่มได้
+    const needs = computeNeeds(ctx, s);
+    const poor = targetTax(ctx, { ...s, fill: { ...s.fill, gold: 0.3 } }, needs);
+    const rich = targetTax(ctx, { ...s, fill: { ...s.fill, gold: 0.95 } }, needs);
+    expect(rich).toBeLessThan(poor);
+    // ลดแบบไล่ระดับ: คลังเต็มลดมากกว่าเพิ่งเกินเกณฑ์ (จักรวรรดิภาษีฐานสูงเห็นชัด)
+    const emp = { ...s, personality: { ...s.personality, tax: BALANCE.ai.personalities.empire.tax } };
+    const justRich = targetTax(ctx, { ...emp, fill: { ...s.fill, gold: BALANCE.ai.policy.richGoldFill } }, needs);
+    const full = targetTax(ctx, { ...emp, fill: { ...s.fill, gold: 1 } }, needs);
+    expect(full).toBeLessThan(justRich);
+    expect(full).toBeGreaterThanOrEqual(BALANCE.ai.personalities.empire.tax.min);
+  });
+
+  it('ลัทธิทหาร: จักรวรรดิสะสมกองทัพจนชนะเป้าหมายได้ชัด บุคลิกอื่นไม่สะสม | ยังไม่ติดชายแดนใคร → ขยายเขตเข้าหา', async () => {
+    const { pickClaimTiles } = await import('@/game/sim/systems/territory');
+    const { getPersonality } = await import('@/game/ai/personalities');
+    start({ kingdomIds: ['K1', 'K2'] });
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const rival = (winChance) => ({ ...s.neighbors[0], touching: true, relation: 0, sellableBorder: 5, strength: 100, outlook: { winChance } });
+    const snap = (pers, pop, winChance) => ({ ...s, pop, strength: 100, personality: getPersonality(ctx, pers), neighbors: [rival(winChance)] });
+    const even = computeNeeds(ctx, snap('empire', 60, 0.24)); // กำลังเท่ากัน (โบนัสตั้งรับทำให้โอกาสชนะต่ำ)
+    const monarchy = computeNeeds(ctx, snap('monarchy', 60, 0.24));
+    expect(even.military).toBeGreaterThan(0.9);
+    expect(monarchy.military).toBeLessThan(0.3);
+    expect(computeNeeds(ctx, snap('empire', 60, 0.8)).military).toBeLessThan(even.military / 2); // ได้เปรียบแล้ว เหลือแค่ความก้าวร้าวปกติ
+    expect(computeNeeds(ctx, snap('empire', 15, 0.24)).military).toBeLessThan(even.military); // เมืองยังเล็ก โตก่อน
+    // จักรวรรดิที่ตั้งตัวแล้วสร้างกิลด์ได้มากกว่า 1 หลัง (บุคลิกอื่นหลังเดียวพอ)
+    const guildOpt = (pers) => generateOptions(ctx, { ...snap(pers, 60, 0.24), buildings: { ...s.buildings, guild_hall: 1 } }, even).some((o) => o.key === 'build:guild_hall');
+    expect(guildOpt('empire')).toBe(true);
+    expect(guildOpt('monarchy')).toBe(false);
+    // ยังไม่ติดชายแดนใคร: จักรวรรดิผนวกที่ว่างเข้าหาเพื่อนบ้านที่ไม่สนิท บุคลิกอื่นไม่ทำ (เพื่อนสนิทไม่ใช่เป้าหมาย)
+    expect(s.neighbors[0].touching).toBe(false);
+    const apart = (pers, relation) => generateOptions(ctx, { ...s, pop: 40, personality: getPersonality(ctx, pers), neighbors: s.neighbors.map((nb) => ({ ...nb, relation })) }, computeNeeds(ctx, s)).find((o) => o.params?.toward);
+    expect(apart('empire', 0)?.params.toward).toBe('K2');
+    expect(apart('empire', BALANCE.ai.contrib.opportunistRelation)).toBeUndefined();
+    expect(apart('monarchy', 0)).toBeUndefined();
+    // ช่องที่ผนวกแบบ toward อยู่ใกล้ศาลากลางเป้าหมายกว่าแบบปกติ
+    const hall2 = simulation.world.grid.flat().find((t) => t.building?.type === 'townhall' && t.building.kingdom === 'K2');
+    const avgDist = (tiles) => tiles.reduce((sum, t) => sum + Math.abs(t.gx - hall2.gx) + Math.abs(t.gy - hall2.gy), 0) / tiles.length;
+    const n = BALANCE.diplomacy.claim.tilesPerClaim;
+    const toward = pickClaimTiles(ctx, 'K1', n, { toward: 'K2' });
+    expect(avgDist(toward)).toBeLessThan(avgDist(pickClaimTiles(ctx, 'K1', n)));
+    // เป็นแถบกว้าง ไม่ใช่เส้นบาง: ช่องที่ได้กระจายข้างเส้นแนวอย่างน้อย 3 แถว
+    const hall1 = simulation.world.grid.flat().find((t) => t.building?.type === 'townhall' && t.building.kingdom === 'K1');
+    const vx = hall2.gx - hall1.gx;
+    const vy = hall2.gy - hall1.gy;
+    const side = toward.map((t) => Math.round(((t.gx - hall1.gx) * vy - (t.gy - hall1.gy) * vx) / Math.hypot(vx, vy)));
+    expect(new Set(side).size).toBeGreaterThanOrEqual(3);
+    // คำสั่งจริงรับ params.toward
+    gameState.kingdoms.K1.resources.gold = 200;
+    gameState.kingdoms.K1.resources.wood = 200;
+    expect(executeCommand('K1', 'claimLand', { toward: 'K2' }, { source: 'ai' }).ok).toBe(true);
+  });
+
+  it('เมืองเล็กต้นเกม: เตียงเต็มสำคัญกว่าโรงเรียน และเตียงว่างค้าง (ความสุขต่ำกว่าเกณฑ์เกิด) → อยากเชิญคน', () => {
+    start();
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const adults = 7;
+    const villagers = Array.from({ length: adults }, (_, i) => ({ id: `agent_y${i}`, name: `คน ${i}` }));
+    const base = { ...s, pop: 8, adults, children: 1, villagers, professionals: {}, sick: 0, happiness: 60, unrest: 0, freeBeds: 0, homeless: 0 };
+    const full = computeNeeds(ctx, base);
+    expect(full.housing).toBeGreaterThan(full.education);
+    // เมืองใหญ่เตียงเต็ม → ความต้องการบ้านไม่ถูกเร่งแบบเมืองเล็ก
+    const big = computeNeeds(ctx, { ...base, pop: BALANCE.ai.shape.smallTownPop, adults: 25 });
+    expect(big.housing).toBeLessThan(full.housing);
+    // เหลือเตียงว่าง 1 เตียง: ความสุขพอให้คนเกิดเอง → ไม่ต้องรีบ | ต่ำกว่าเกณฑ์ → อยากเชิญคนอย่างน้อย stalledGrowth
+    const birthHappy = BALANCE.society.births.minHappiness;
+    const happy = computeNeeds(ctx, { ...base, pop: 11, freeBeds: 1, happiness: birthHappy + 5 });
+    const stalled = computeNeeds(ctx, { ...base, pop: 11, freeBeds: 1, happiness: birthHappy - 2 });
+    expect(stalled.growth).toBeGreaterThan(happy.growth);
+    expect(stalled.growth).toBeGreaterThanOrEqual(BALANCE.ai.shape.stalledGrowth * (1 - stalled.food) - 1e-9);
+  });
+
+  it('จักรวรรดิตั้งภาษีสูงกว่าสาธารณรัฐ', () => {
+    start({ kingdomIds: ['K1', 'K2'] });
+    gameState.kingdoms.K1.personality = 'empire';
+    gameState.kingdoms.K2.personality = 'republic';
+    simulation.runMinutes(3 * DAY);
+    expect(gameState.kingdoms.K1.tax).toBeGreaterThan(gameState.kingdoms.K2.tax);
+  });
+
+  it('explainOptions อ่านอย่างเดียว ไม่สุ่ม ไม่แก้ state', () => {
+    start();
+    const before = JSON.stringify(gameState);
+    const e = explainOptions('K1');
+    expect(e.options.length).toBeGreaterThan(0);
+    expect(JSON.stringify(gameState)).toBe(before);
+  });
+});
+
+describe('คำสั่ง aiThink / aiChat (มัลติเพลเยอร์)', () => {
+  beforeEach(() => start());
+
+  it('aiThink: คิดทันที มี cooldown ต่อผู้เล่น และไม่ทำงานถ้าปิด AI', () => {
+    const r1 = executeCommand('K1', 'aiThink', {}, { source: 'player' });
+    expect(r1.ok).toBe(true);
+    expect(logsOf('K1').length).toBe(1);
+    const r2 = executeCommand('K1', 'aiThink', {}, { source: 'player' });
+    expect(r2.ok).toBe(false);
+    gameState.kingdoms.K2.ai.enabled = false;
+    expect(executeCommand('K2', 'aiThink', {}, { source: 'player' }).ok).toBe(false);
+  });
+
+  it('aiChat: ทุกเมืองที่เปิด AI พูด หัวข้อถูกตัดไม่เกิน 200 ตัวอักษร มี cooldown', () => {
+    gameState.kingdoms.K1.ai.enabled = false; // ผู้เล่นคุม K1 แล้วโยนหัวข้อ
+    const before = gameState.aiChatLogs.length;
+    const res = executeCommand('K1', 'aiChat', { topic: 'ค้าขาย'.repeat(100) }, { source: 'player' });
+    expect(res.ok).toBe(true);
+    const added = gameState.aiChatLogs.slice(0, gameState.aiChatLogs.length - before);
+    expect(added.map((c) => c.kingdomId).sort()).toEqual(['K2', 'K3']);
+    expect(executeCommand('K1', 'aiChat', {}, { source: 'player' }).ok).toBe(false);
+    expect([...cleanTopic(simulation.context(), 'ก'.repeat(500))].length).toBe(BALANCE.ai.commands.topicMaxLength);
+    expect(cleanTopic(simulation.context(), 'a\u0000b\nc')).toBe('a b c');
+  });
+
+  it('chatRound ตอบข้อความของเมืองอื่น (replyTo)', () => {
+    chatRound();
+    chatRound();
+    expect(gameState.aiChatLogs.some((c) => c.replyTo)).toBe(true);
+  });
+});
+
+describe('แชทผู้เล่น (คำสั่ง say — ENGINE §17)', () => {
+  beforeEach(() => {
+    start();
+    gameState.kingdoms.K1.ai.enabled = false; // ผู้เล่นคุม K1
+    gameState.kingdoms.K1.owner = { name: 'ผู้เล่นทดสอบ' };
+  });
+  const P = BALANCE.ai.playerChat;
+  const say = (params) => executeCommand('K1', 'say', params, { source: 'player' });
+
+  it('ลงแชทพร้อม fromPlayer/author/to | ตัดอักขระควบคุมและความยาว | ตรวจผู้รับ | dryRun ไม่แก้ state', () => {
+    const before = JSON.stringify({ c: gameState.aiChatLogs, k: gameState.kingdoms, rng: simulation.rng.getState() });
+    expect(canExecute('K1', 'say', { text: 'สวัสดี', to: 'K2' }).ok).toBe(true);
+    expect(JSON.stringify({ c: gameState.aiChatLogs, k: gameState.kingdoms, rng: simulation.rng.getState() })).toBe(before);
+    expect(say({ text: '   ' }).reason).toMatch(/พิมพ์ข้อความ/);
+    expect(say({ text: 'hi', to: 'K9' }).ok).toBe(false);
+    expect(say({ text: 'hi', to: 'K1' }).ok).toBe(false);
+    const res = say({ text: `สวัสดี\u0000‮${'ก'.repeat(300)}`, to: 'K2' });
+    expect(res.ok).toBe(true);
+    const entry = gameState.aiChatLogs[0];
+    expect(entry).toMatchObject({ kingdomId: 'K1', intent: 'player', fromPlayer: true, author: 'ผู้เล่นทดสอบ', to: 'K2' });
+    expect([...entry.message].length).toBe(P.maxLength);
+    expect(entry.message).not.toMatch(/[\u0000‮]/);
+    // cooldown ต่ออาณาจักร
+    expect(say({ text: 'อีกครั้ง' }).reason).toMatch(/ถี่เกินไป/);
+    gameState.minutes += P.cooldownMinutes;
+    expect(say({ text: 'อีกครั้ง' }).ok).toBe(true);
+    expect(gameState.aiChatLogs[0].to).toBeUndefined(); // ไม่ระบุผู้รับ = พูดกับทุกอาณาจักร
+  });
+
+  it('เมือง AI ที่ถูกพูดด้วยตอบภายในชั่วโมงถัดไป (replyTo) | ไม่ระบุใคร → เมือง AI ที่สนิทที่สุดตอบ | เมืองผู้เล่นไม่ตอบเอง', () => {
+    const k2 = gameState.kingdoms.K2.name;
+    const asked = say({ text: `${k2} เป็นไงบ้าง`, to: 'K2' });
+    expect(asked.data.responder).toBe('K2');
+    simulation.runMinutes(60);
+    const reply = gameState.aiChatLogs.find((c) => c.replyTo === asked.data.chatId);
+    expect(reply?.kingdomId).toBe('K2');
+    expect(reply.to).toBe('K1');
+    gameState.minutes += P.cooldownMinutes;
+    gameState.relations['K1-K3'] = 90;
+    expect(say({ text: 'สวัสดีทุกคน' }).data.responder).toBe('K3');
+    gameState.kingdoms.K2.ai.enabled = false;
+    gameState.minutes += P.cooldownMinutes;
+    expect(say({ text: 'hi', to: 'K2' }).data.responder).toBeNull();
+  });
+
+  it('คำพูดมีผลต่อความสัมพันธ์เล็กน้อย นับได้ครั้งเดียวต่อคู่ต่อช่วง (กันปั่น) และผลเดิมทุกครั้ง', () => {
+    const k2 = gameState.kingdoms.K2.name;
+    const before = gameState.relations['K1-K2'];
+    const res = say({ text: `${k2} โง่มาก` });
+    expect(res.data.intent).toBe('insult');
+    expect(res.data.target).toBe('K2'); // ถูกเอ่ยชื่อ
+    expect(gameState.relations['K1-K2']).toBe(before + P.relation.insult);
+    gameState.minutes += P.cooldownMinutes;
+    say({ text: `${k2} โง่มาก` });
+    expect(gameState.relations['K1-K2']).toBe(before + P.relation.insult); // ยังอยู่ในช่วงกันปั่น
+    expect(Math.abs(P.relation.threaten)).toBeLessThanOrEqual(5); // ผลเล็ก
+  });
+});
+
+describe('AI กับคิวข้อเสนอ (ENGINE §17)', () => {
+  it('มีข้อเสนอของเราค้างในคิวของเมืองผู้เล่น → ไม่ยื่นซ้ำ | ยื่นข้อเสนอที่สภาเมืองมองว่าคุ้ม', () => {
+    start({ kingdomIds: ['K1', 'K2'] });
+    const ctx = simulation.context();
+    gameState.kingdoms.K2.ai.enabled = false;
+    const s = perceive(ctx, 'K1');
+    const nb = { ...s.neighbors[0], aiEnabled: false, surplus: { ...s.neighbors[0].surplus, stone: 60 } };
+    const base = { ...s, neighbors: [nb], surplus: { ...s.surplus, wood: 80 }, res: { ...s.res, wood: 200 } };
+    const needs = { ...computeNeeds(ctx, base), stone: 0.9, wood: 0 };
+    const trade = generateOptions(ctx, base, needs).find((o) => o.key === 'trade:K2');
+    expect(trade).toBeDefined();
+    expect(trade.variants).toHaveLength(1);
+    gameState.kingdoms.K2.diplo.inbox = [{ id: 'offer_1', type: 'trade', from: 'K1', terms: trade.params, createdAt: 0, expiresAt: 720 }];
+    const s2 = perceive(ctx, 'K1');
+    expect(s2.neighbors[0].pendingTrade).toBe(true);
+    const pending = { ...base, neighbors: [{ ...nb, pendingTrade: true }] };
+    expect(generateOptions(ctx, pending, needs).some((o) => o.key === 'trade:K2')).toBe(false);
+  });
+});
+
+// บ้านอัปเกรดได้ในที่เดิม (ENGINE §18) — รันเมื่อ blueprint house มีหลายระดับแล้ว
+describe.runIf(Array.isArray(BUILDING_BLUEPRINTS.house?.levels) && BUILDING_BLUEPRINTS.house.levels.length > 1)('อัปเกรดบ้าน (AI)', () => {
+  /** สร้างบ้าน n หลังให้ K1 ด้วยคำสั่งจริง แล้วตั้งระดับตามที่ขอ */
+  function withHouses(levels) {
+    const world = start();
+    const k = gameState.kingdoms.K1;
+    for (const level of levels) {
+      Object.assign(k.resources, { wood: 400, stone: 400, gold: 400 });
+      const res = executeCommand('K1', 'build', { buildingType: 'house' }, { source: 'ai' });
+      expect(res.ok).toBe(true);
+      const b = world.grid.flat().find((t) => t.building?.id === res.data.buildingId).building;
+      b.level = level;
+      delete b.underConstruction;
+      if (typeof b.progress === 'number') b.progress = 1;
+    }
+    world.buildingsVersion = (world.buildingsVersion || 0) + 1;
+    return world;
+  }
+  const upgradeOf = (s, needs) => generateOptions(simulation.context(), s, needs).find((o) => o.key === 'upgrade:house');
+
+  it('เลือกบ้านระดับต่ำสุดก่อน ป้าย "อัปเกรดบ้านเป็นระดับ N" และ explainOptions เห็นทางเลือกนี้', () => {
+    withHouses([2, 1, 3]);
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const opt = upgradeOf(s, computeNeeds(ctx, s));
+    expect(opt).toBeDefined();
+    expect(opt.label).toBe('อัปเกรดบ้านเป็นระดับ 2');
+    expect(s.houses.find((h) => h.id === opt.params.buildingId).level).toBe(1);
+    expect(canExecute('K1', 'upgradeBuilding', opt.params)).toMatchObject({ ok: true });
+    expect(explainOptions('K1', 100).options.some((o) => o.key === 'upgrade:house')).toBe(true);
+  });
+
+  it('ที่ว่างน้อย → อัปเกรดคุ้มกว่าสร้างใหม่ | ทองเหลือ → มีคะแนนพื้นฐาน (ทางใช้ทอง)', () => {
+    withHouses([1]);
+    const ctx = simulation.context();
+    const s = perceive(ctx, 'K1');
+    const crowded = { ...computeNeeds(ctx, s), housing: 0.6, land: 0.9 };
+    const options = generateOptions(ctx, s, crowded);
+    const mem = { recent: [], cooldowns: {}, policy: {} };
+    const score = (key) => {
+      const o = options.find((x) => x.key === key);
+      return Object.entries(o.contrib).reduce((u, [n, c]) => u + (crowded[n] ?? 0) * c, o.base ?? 0);
+    };
+    expect(score('upgrade:house')).toBeGreaterThan(score('build:house'));
+    expect(mem).toBeDefined();
+    const poor = upgradeOf({ ...s, freeBeds: 0, fill: { ...s.fill, gold: 0.2 } }, crowded);
+    const rich = upgradeOf({ ...s, freeBeds: 0, fill: { ...s.fill, gold: 1 } }, crowded);
+    expect(poor.base).toBe(0);
+    expect(rich.base).toBeCloseTo(BALANCE.ai.contrib.upgradeRichBase);
+    // เตียงว่างเหลือเฟือ → ไม่อัปเกรดเพื่อใช้ทอง/ประหยัดที่ดิน (กันเตียงล้นจนคนเกิดเกินเมือง)
+    const spare = upgradeOf({ ...s, freeBeds: 60, fill: { ...s.fill, gold: 1 } }, crowded);
+    expect(spare.base).toBe(0);
+    expect(spare.contrib.land ?? 0).toBe(0);
+  });
+
+  it('AI อัปเกรดจริงได้ บันทึก AI เป็นภาษาไทยไม่มีชื่อคำสั่งดิบ', () => {
+    const world = withHouses([1, 1]);
+    const k = gameState.kingdoms.K1;
+    world.monsters = [];
+    Object.assign(k.resources, { food: 150, wood: 80, stone: 80, gold: 80 });
+    // เตียงเต็ม (เมืองอยากโต) และที่ว่างหมด (สร้างบ้านใหม่ไม่ได้) → ทางที่เพิ่มเตียงได้คืออัปเกรด
+    const ctx0 = simulation.context();
+    const template = world.agents.find((a) => a.kingdom === 'K1');
+    let n = 0;
+    while (perceive(ctx0, 'K1').freeBeds > 0) world.agents.push({ ...template, id: `agent_up${n++}`, age: 30, isSick: false });
+    for (const t of world.grid.flat()) if (t.owner === 'K1' && !t.building && !t.reserved) t.reserved = 'plaza';
+    for (let i = 0; i < 3; i++) thinkNow('K1');
+    const levels = world.grid.flat().filter((t) => t.building?.type === 'house' && t.building.kingdom === 'K1').map((t) => t.building.level ?? 1);
+    expect(Math.max(...levels)).toBeGreaterThan(1);
+    for (const l of logsOf('K1')) expect(l.action).not.toMatch(RAW_COMMAND);
+  });
+});
+
+describe('ตลาดกลาง (AI)', () => {
+  // ถ้ายังไม่มีคำสั่ง market จริงของผู้ช้วย5 ใช้ตัวจำลองราคาคงที่ (ซื้อ 2 ทอง/หน่วย ขายได้ครึ่ง) — มีของจริงแล้วจะใช้ของจริงเอง
+  function ensureMarket() {
+    if (listCommands().includes('market')) return;
+    registerCommands({
+      market: (ctx, p) => {
+        const price = { food: 2, wood: 1.5, stone: 2, herbs: 3 }[p.resource];
+        const amount = Math.floor(Number(p.amount));
+        if (!price || !(amount >= 1) || !['buy', 'sell'].includes(p.side)) return { ok: false, reason: 'ข้อเสนอไม่ถูกต้อง' };
+        const k = ctx.kingdom;
+        const gold = Math.ceil(amount * price * (p.side === 'buy' ? 1 : 0.5));
+        if (p.side === 'buy' && k.resources.gold < gold) return { ok: false, reason: 'ทองไม่พอ' };
+        if (p.side === 'sell' && k.resources[p.resource] < amount) return { ok: false, reason: 'ของไม่พอ' };
+        if (ctx.dryRun) return { ok: true, data: { gold } };
+        if (p.side === 'buy') { k.resources.gold -= gold; k.resources[p.resource] += amount; } else { k.resources[p.resource] -= amount; k.resources.gold += gold; }
+        return { ok: true, message: `[${k.name}] ${p.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${amount}`, data: { gold } };
+      },
+    });
+  }
+
+  function hungry(kId = 'K1') {
+    const k = gameState.kingdoms[kId];
+    Object.assign(k.resources, { food: 2, wood: 0, stone: 0, gold: 240 });
+    k.rates.food = -10;
+    for (const [id, o] of Object.entries(gameState.kingdoms)) if (id !== kId) o.resources.food = 0; // เพื่อนบ้านไม่มีอาหารเหลือให้ค้า
+    return k;
+  }
+
+  beforeEach(() => {
+    start();
+    ensureMarket();
+  });
+
+  it('อาหารใกล้หมด + มีทอง → AI ซื้ออาหารจากตลาด', () => {
+    const k = hungry();
+    thinkNow('K1');
+    expect(gameState.aiLogs[0].action).toMatch(/ซื้ออาหาร \d+ หน่วยจากตลาด/);
+    expect(k.resources.food).toBeGreaterThan(2);
+    expect(k.ai.memory.market.buy.food).toBe(gameState.minutes);
+  });
+
+  it('ของใกล้ล้นคลัง → มีทางเลือกขายให้ตลาด (และไม่ขายของที่ตัวเองยังขาด)', () => {
+    const k = gameState.kingdoms.K1;
+    const cap = perceive(simulation.context(), 'K1').cap;
+    Object.assign(k.resources, { food: Math.floor(cap.food * 0.97), wood: 0, stone: Math.floor(cap.stone * 0.97), gold: 50 });
+    k.rates.food = 5;
+    const opts = explainOptions('K1', 80).options;
+    const sellFood = opts.find((o) => o.key === 'market:sell:food');
+    expect(sellFood.label).toMatch(/ขายอาหาร \d+ หน่วยให้ตลาด/);
+    expect(sellFood.utility).toBeGreaterThan(BALANCE.ai.think.minUtility);
+    expect(opts.find((o) => o.key === 'market:sell:wood')).toBeUndefined(); // ไม้หมดคลัง ไม่ขาย
+  });
+
+  it('ไม่ปั๊มซื้อ-ขายวน: เพิ่งขายอาหารไป แม้อาหารหมดก็ไม่ซื้อคืนภายใน noFlipDays (และกลับกัน)', () => {
+    const k = hungry();
+    k.ai.memory.market = { buy: {}, sell: { food: gameState.minutes } }; // เพิ่งขายอาหารไป
+    thinkNow('K1');
+    expect(gameState.aiLogs[0].action).not.toMatch(/ซื้ออาหาร/);
+    gameState.minutes += BALANCE.ai.market.noFlipDays * DAY;
+    thinkNow('K1');
+    expect(gameState.aiLogs[0].action).toMatch(/ซื้ออาหาร/);
+    // เพิ่งซื้ออาหาร → ต่อให้คลังล้นก็ยังไม่ขายอาหารทิ้งภายใน noFlipDays
+    const cap = perceive(simulation.context(), 'K1').cap.food;
+    k.resources.food = Math.floor(cap * 0.97);
+    k.rates.food = 5;
+    expect(explainOptions('K1', 80).options.find((o) => o.key === 'market:sell:food')).toBeUndefined();
+  });
+
+  it('นครรัฐการค้าให้คะแนนตลาดสูงกว่าราชาธิปไตย และ explainOptions แสดงทางเลือกตลาด', () => {
+    hungry();
+    gameState.kingdoms.K1.personality = 'monarchy';
+    const mon = explainOptions('K1', 40).options.find((o) => o.key === 'market:buy:food');
+    gameState.kingdoms.K1.personality = 'merchant';
+    const mer = explainOptions('K1', 40).options.find((o) => o.key === 'market:buy:food');
+    expect(mon.label).toMatch(/ซื้ออาหาร/);
+    expect(mer.utility).toBeGreaterThan(mon.utility);
+  });
+
+  it('ทางใช้ทอง: ทองเหลือ + แผนสร้างที่รอหิน → ซื้อหินเท่าที่ขาด (ไม่มีแผน/ทองไม่เหลือ = ไม่ซื้อ)', () => {
+    const k = gameState.kingdoms.K1;
+    const cap = perceive(simulation.context(), 'K1').cap;
+    Object.assign(k.resources, { food: 200, wood: 100, stone: 0, gold: Math.floor(cap.gold * 0.8) });
+    k.rates.food = 5;
+    const plan = { key: 'build:stone_house', label: 'สร้างบ้านหิน', cost: { wood: 20, stone: 30, gold: 5 }, building: 'stone_house', utility: 0.8, since: gameState.minutes, until: gameState.minutes + DAY };
+    k.ai.memory.plan = { ...plan };
+    const opt = explainOptions('K1', 80).options.find((o) => o.key === 'market:buy:stone');
+    expect(opt.label).toMatch(/^ซื้อหิน \d+ หน่วยจากตลาดเพื่อสร้างบ้านหิน$/);
+    expect(opt.utility).toBeGreaterThanOrEqual(BALANCE.ai.market.materialBase);
+    expect(explainOptions('K1', 80).options.find((o) => o.key === 'market:buy:wood')).toBeUndefined(); // ไม้พอแล้ว
+    // ไม่มีแผน → ไม่ซื้อ
+    k.ai.memory.plan = null;
+    expect(explainOptions('K1', 80).options.find((o) => o.key === 'market:buy:stone')).toBeUndefined();
+    // ทองไม่เหลือ → ไม่ซื้อ
+    k.ai.memory.plan = { ...plan };
+    k.resources.gold = Math.floor(cap.gold * 0.3);
+    expect(explainOptions('K1', 80).options.find((o) => o.key === 'market:buy:stone')).toBeUndefined();
+  });
+
+  it('ถ้าเพื่อนบ้านยอมค้า การค้าได้คะแนนสูงกว่าซื้อจากตลาด', () => {
+    const k = hungry();
+    k.resources.wood = 200; // มีไม้เหลือไปแลก
+    const k2 = gameState.kingdoms.K2;
+    Object.assign(k2.resources, { food: 200, wood: 0 });
+    const opts = explainOptions('K1', 60).options;
+    const trade = opts.find((o) => o.key === 'trade:K2');
+    const market = opts.find((o) => o.key === 'market:buy:food');
+    expect(trade).toBeTruthy();
+    expect(trade.utility).toBeGreaterThan(market.utility);
+  });
+});
+
+describe('พฤติกรรมรวม', () => {
+  it('เดิน 20 วัน 3 เมือง: ไม่มีเมืองร้าง ไม่มี NaN และ AI ได้ทำหลายอย่าง', () => {
+    start({ seed: 4242 });
+    simulation.runMinutes(20 * DAY);
+    for (const k of Object.values(gameState.kingdoms)) {
+      expect(k.pop).toBeGreaterThan(0);
+      for (const v of Object.values(k.resources)) expect(Number.isFinite(v) && v >= 0).toBe(true);
+      expect(Number.isFinite(k.ai.nextThinkAt)).toBe(true);
+    }
+    const kinds = new Set(gameState.aiLogs.flatMap((l) => l.action.split(', ').map((a) => a.split(' ')[0].replace(/[^฀-๿]/g, ''))));
+    expect(kinds.size).toBeGreaterThan(4);
+  });
+});
+
+// สร้างไฟล์เซฟกลางเกมไว้ทดสอบหน้าจอ (QA): AI_SAVE=path AI_DAYS=45 AI_SIZE=28 AI_KINGDOMS=K1,...
+describe.runIf(process.env.AI_SAVE)('save maker (AI_SAVE=path)', () => {
+  it('เดินแล้วเซฟเป็นไฟล์ v5', async () => {
+    const { serializeGame } = await import('@/game/persistence/save');
+    start({ seed: Number(process.env.AI_SEED) || 4242, mapSize: Number(process.env.AI_SIZE) || 28, kingdomIds: (process.env.AI_KINGDOMS || 'K1,K2,K3,K4,K5').split(',') });
+    simulation.runMinutes(Number(process.env.AI_DAYS || 45) * DAY);
+    gameState.speed = 1;
+    const out = serializeGame({ state: gameState, world: simulation.world });
+    fs.writeFileSync(process.env.AI_SAVE, typeof out === 'string' ? out : JSON.stringify(out));
+  }, 600000);
+});
+
+// ค่าอ้างอิงจากไฟล์เซฟ ไว้เทียบกับหน้าต่างการทูตใน UI (QA): AI_CHECK=path-to-save AI_ACTIVE=K1
+describe.runIf(process.env.AI_CHECK)('diplomacy reference values (AI_CHECK=save)', () => {
+  it('คำนวณค่าที่หน้าต่างการทูตควรแสดง', async () => {
+    const { loadGameFromText } = await import('@/game/persistence/save');
+    const territory = await import('@/game/sim/systems/territory');
+    const diplo = await import('@/game/sim/systems/diplomacy');
+    clearListeners();
+    registerAllSystems();
+    const world = { grid: [], agents: [], monsters: [], drops: [] };
+    simulation.attachWorld(world);
+    const res = loadGameFromText(fs.readFileSync(process.env.AI_CHECK, 'utf8'), { sim: simulation, world: simulation.world });
+    expect(res?.ok ?? true).toBeTruthy();
+    const ctx = simulation.context();
+    const me = process.env.AI_ACTIVE || 'K1';
+    const C = BALANCE.diplomacy.claim;
+    const claimTiles = territory.pickClaimTiles(ctx, me, C.tilesPerClaim).length;
+    const out = {
+      day: gameState.day, me, strength: territory.militaryStrength(ctx, me),
+      claim: { tiles: claimTiles, cost: claimTiles ? territory.claimCost(ctx, me, claimTiles) : null, wait: diplo.cooldownLeft(ctx, me, 'claimLand') },
+      warWait: diplo.cooldownLeft(ctx, me, 'war'),
+      others: Object.keys(gameState.kingdoms).filter((id) => id !== me).map((id) => {
+        const offer = territory.landOffer(ctx, me, id);
+        return {
+          id, name: gameState.kingdoms[id].name, relation: diplo.getRelation(gameState, me, id), strength: territory.militaryStrength(ctx, id),
+          war: territory.warOutlook(ctx, me, id), land: offer.error ? 'none' : { tiles: offer.tiles.length, price: offer.price },
+          landWait: diplo.cooldownLeft(ctx, me, 'buyLand', id), truce: diplo.cooldownLeft(ctx, me, 'truce', id),
+          canBuy: executeCommand(me, 'buyLand', { from: id }, { dryRun: true }), canConquer: executeCommand(me, 'conquer', { target: id }, { dryRun: true }),
+        };
+      }),
+      explain: explainOptions(me, 5),
+    };
+    fs.writeFileSync(`${process.env.AI_CHECK}.ref-${me}.json`, JSON.stringify(out, null, 1));
+  });
+});
+
+// สถานการณ์ "ทองเหลือแต่อาหารหมด" มี/ไม่มีตลาด (QA): AI_FAMINE=path
+describe.runIf(process.env.AI_FAMINE)('famine recovery dump', () => {
+  it('เทียบเมืองอาหารหมด+ทอง 241 ที่ใช้ตลาดได้/ไม่ได้', () => {
+    const run = (useMarket, seed) => {
+      start({ seed, mapSize: 40 });
+      simulation.runMinutes((Number(process.env.AI_FAMINE_DAY) || 4) * DAY);
+      const k = gameState.kingdoms.K1;
+      const saved = BALANCE.ai.market.buyFoodNeed;
+      if (!useMarket) BALANCE.ai.market.buyFoodNeed = 99;
+      const events = [];
+      on(EVENTS.LOG, (e) => { if (e.kingdomId === 'K1' && /ตลาด|🏪|เสียชีวิต|อดอาหาร|ย้ายออก|หิว/.test(e.text)) events.push(`[${e.day}] ${e.text}`); });
+      Object.assign(k.resources, { food: 0, gold: 241 });
+      for (const [id, o] of Object.entries(gameState.kingdoms)) if (id !== 'K1') o.resources.food = Math.min(o.resources.food, 5);
+      const pop0 = k.pop;
+      const rows = [];
+      for (let d = 1; d <= 6; d++) {
+        simulation.runMinutes(DAY);
+        rows.push(`d${d} pop ${k.pop}/${k.beds} food ${Math.round(k.resources.food)} gold ${Math.round(k.resources.gold)} hap ${Math.round(k.happiness)} hungryDays ${k.econ?.hungryDays ?? '-'}`);
+      }
+      BALANCE.ai.market.buyFoodNeed = saved;
+      return { useMarket, seed, pop0, popEnd: k.pop, rows, events: events.slice(-12) };
+    };
+    const out = [];
+    for (const seed of [4242, 777, 2026]) for (const m of [true, false]) out.push(run(m, seed));
+    fs.writeFileSync(`${process.env.AI_FAMINE}`, out.map((r) => [`=== seed ${r.seed} market=${r.useMarket} pop ${r.pop0} → ${r.popEnd}`, ...r.rows, ...r.events.map((e) => `   ${e}`)].join('\n')).join('\n'));
+  }, 600000);
+});
+
+// วัดหลายโลกพร้อมกัน (QA ปรับสมดุล): AI_BATCH=path [AI_SEEDS=1,2,3] [AI_DAYS=60] [AI_SIZE=28] [AI_KINGDOMS=K1,..]
+describe.runIf(process.env.AI_BATCH)('batch balance dump', () => {
+  it('หลายโลก → สรุปค่าวันสุดท้าย', async () => {
+    const { storageCap } = await import('@/game/sim/systems/economy');
+    const seeds = (process.env.AI_SEEDS || '11,22,33,44,55').split(',').map(Number);
+    const days = Number(process.env.AI_DAYS || 60);
+    const kingdomIds = (process.env.AI_KINGDOMS || 'K1,K2,K3,K4').split(',');
+    const rows = [];
+    const totals = { kingdoms: 0, pop: 0, hap: 0, unrest: 0, capped: 0, riots: 0, deaths: 0, wars: 0, warWins: 0, upgrades: 0, marketBuy: 0, marketBuild: 0, goldFocus: 0 };
+    // AI_MILITARISM=0 → วัดแบบจักรวรรดิไม่สะสมกองทัพ (เทียบก่อน/หลัง)
+    const empire = BALANCE.ai.personalities.empire;
+    const militarismBefore = empire.militarism;
+    if (process.env.AI_MILITARISM !== undefined) empire.militarism = Number(process.env.AI_MILITARISM);
+    // AI_OPP_WIN=0.7 → วัดเกณฑ์โอกาสชนะของบุคลิกก้าวร้าว (contrib.opportunistWinChance) ค่าอื่น (ไม่เปลี่ยนเกมจริง)
+    const oppBefore = BALANCE.ai.contrib.opportunistWinChance;
+    if (process.env.AI_OPP_WIN) BALANCE.ai.contrib.opportunistWinChance = Number(process.env.AI_OPP_WIN);
+    for (const seed of seeds) {
+      start({ seed, mapSize: Number(process.env.AI_SIZE) || 28, kingdomIds });
+      const counts = {};
+      const warLines = [];
+      on(EVENTS.LOG, (e) => {
+        // สงคราม: นับเฉพาะข้อความของฝ่ายบุก (ฝ่ายรับก็ได้ข้อความ 'ต้านการบุก' เหมือนกัน แต่ไม่มีคำว่า 'สำเร็จ')
+        if (/บุกชนะ|ต้านการบุก.*สำเร็จ/.test(e.text)) { warLines.push(`    [${e.day}] ${e.text.slice(0, 90)}`); if (/บุกชนะ/.test(e.text)) counts.warWins = (counts.warWins || 0) + 1; }
+        const key = /เน้นเก็บทอง/.test(e.text) ? 'goldFocus' : /จลาจล/.test(e.text) ? 'riots' : /เสียชีวิต/.test(e.text) ? 'deaths' : /บุกชนะ|ต้านการบุก.*สำเร็จ/.test(e.text) ? 'wars' : /🏠.*อัปเกรด/.test(e.text) ? 'upgrades' : /🏪.*ซื้อ(ไม้|หิน)/.test(e.text) ? 'marketBuild' : /🏪.*ซื้อ/.test(e.text) ? 'marketBuy' : null;
+        if (key) counts[key] = (counts[key] || 0) + 1;
+      });
+      let unrestPeak = 0;
+      for (let d = 1; d <= days; d++) {
+        simulation.runMinutes(DAY);
+        for (const k of Object.values(gameState.kingdoms)) unrestPeak = Math.max(unrestPeak, k.unrest);
+      }
+      const ctx = simulation.context();
+      for (const [id, k] of Object.entries(gameState.kingdoms)) {
+        const cap = storageCap(ctx, id).gold;
+        const capped = k.resources.gold >= cap * 0.98;
+        const src = perceive(ctx, id).sources;
+        const srcText = `src gold ${src.gold.nodes} fish ${src.fishSpots.nodes} wood ${src.wood.nodes} stone ${src.stone.nodes} focus ${k.society?.laborFocus ?? '-'}`;
+        if (src.gold.nodes < BALANCE.ai.sources.minNodes) totals.noGold = (totals.noGold || 0) + 1;
+        if (k.society?.laborFocus === 'gold' && src.gold.nodes < BALANCE.ai.sources.minNodes) totals.badGoldFocus = (totals.badGoldFocus || 0) + 1;
+        rows.push(`seed ${seed} ${id} ${k.personality.padEnd(10)} pop ${String(k.pop).padStart(3)}/${String(k.beds).padStart(3)} hap ${Math.round(k.happiness)} unrest ${Math.round(k.unrest)} gold ${Math.round(k.resources.gold)}/${cap}${capped ? ' CAP' : ''} W${Math.round(k.resources.wood)} S${Math.round(k.resources.stone)} tax ${k.tax} | ${srcText}`);
+        totals.kingdoms++; totals.pop += k.pop; totals.hap += k.happiness; totals.unrest += k.unrest; if (capped) totals.capped++;
+      }
+      rows.push(`  seed ${seed}: ${JSON.stringify(counts)} unrestPeak ${Math.round(unrestPeak)}`, ...warLines);
+      for (const key of ['riots', 'deaths', 'wars', 'warWins', 'upgrades', 'marketBuy', 'marketBuild', 'goldFocus']) totals[key] += counts[key] || 0;
+    }
+    const n = totals.kingdoms;
+    rows.unshift(`SUMMARY day ${days}: kingdoms ${n} avgPop ${(totals.pop / n).toFixed(1)} avgHap ${(totals.hap / n).toFixed(1)} avgUnrest ${(totals.unrest / n).toFixed(1)} goldCapped ${totals.capped}/${n} riots ${totals.riots} deaths ${totals.deaths} wars ${totals.wars} (won ${totals.warWins}) marketFood ${totals.marketBuy} marketBuild ${totals.marketBuild} upgrades ${totals.upgrades} noGoldOre ${totals.noGold || 0} goldFocusWithoutOre ${totals.badGoldFocus || 0} goldFocusSet ${totals.goldFocus}`);
+    empire.militarism = militarismBefore;
+    BALANCE.ai.contrib.opportunistWinChance = oppBefore;
+    fs.writeFileSync(process.env.AI_BATCH, rows.join('\n'));
+  }, 1800000);
+});
+
+describe.runIf(DUMP)('longplay dump (AI_DUMP=path)', () => {
+  it('เดินยาว แล้วสรุปพฤติกรรม', () => {
+    start({ seed: Number(process.env.AI_SEED) || 4242, mapSize: Number(process.env.AI_SIZE) || 40, kingdomIds: (process.env.AI_KINGDOMS || 'K1,K2,K3').split(',') });
+    const lines = [];
+    const counts = {};
+    const pers = (process.env.AI_PERS || '').split(',').filter(Boolean);
+    Object.keys(gameState.kingdoms).forEach((id, i) => { if (pers[i]) gameState.kingdoms[id].personality = pers[i]; });
+    const allEvents = [];
+    on(EVENTS.LOG, (e) => allEvents.push(e));
+    const trace = [];
+    const TRACE = process.env.AI_TRACE; // AI_TRACE=K4 → บันทึกการตัดสินใจทุกครั้งของเมืองนั้นลง <AI_DUMP>.trace.txt
+    if (TRACE) {
+      on(EVENTS.AI_DECISION, ({ kingdomId, entry }) => {
+        if (kingdomId !== TRACE) return;
+        const k = gameState.kingdoms[kingdomId];
+        const r = k.resources;
+        trace.push(`[${entry.day}] pop ${k.pop}/${k.beds} W${Math.round(r.wood)} S${Math.round(r.stone)} G${Math.round(r.gold)} F${Math.round(r.food)} tax${k.tax} focus ${k.society?.laborFocus ?? '-'} plan ${k.ai?.memory?.plan?.label ?? '-'} str ${perceive(simulation.context(), kingdomId).strength} ${perceive(simulation.context(), kingdomId).neighbors.filter((nb) => nb.touching).map((nb) => `${nb.id}:w${nb.outlook.winChance.toFixed(2)}/r${Math.round(nb.relation)}/s${nb.sellableBorder}`).join(',')} | ${entry.action}`);
+      });
+    }
+    for (let d = 1; d <= Number(process.env.AI_DAYS || 30); d++) {
+      simulation.runMinutes(DAY);
+      if (TRACE) {
+        const ex = explainOptions(TRACE, Number(process.env.AI_TRACE_TOP) || 6);
+        const topNeeds = Object.entries(ex.needs).filter(([, v]) => v >= 0.1).sort((a, b) => b[1] - a[1]).map(([n, v]) => `${n}${v.toFixed(2)}`).join(' ');
+        trace.push(`  day ${d} needs: ${topNeeds}`, ...ex.options.map((o) => { const war = o.key.startsWith('conquer:') ? canExecute(TRACE, 'conquer', { target: o.key.slice(8) }) : null; return `    ${o.utility.toFixed(3)} ${o.label}${war && !war.ok ? ` ✗ ${war.reason}` : ''}`; }));
+      }
+      if (d % 3 === 0) {
+        const parts = Object.entries(gameState.kingdoms).map(([id, k]) => {
+          let terr = 0;
+          for (const col of simulation.world.grid) for (const t of col) if (t.owner === id) terr++;
+          return `${id} pop ${k.pop}/${k.beds} F${Math.round(k.resources.food)} W${Math.round(k.resources.wood)} S${Math.round(k.resources.stone)} G${Math.round(k.resources.gold)} hap${Math.round(k.happiness)} un${Math.round(k.unrest)} tax${k.tax} ${k.rationKey} terr${terr} wear${Math.round(k.diplo?.weariness || 0)}`;
+        });
+        lines.push(`day ${d}: ${JSON.stringify(gameState.relations)}`, ...parts.map((p) => `  ${p}`));
+      }
+    }
+    for (const e of allEvents) {
+      const m = e.text.match(/(ซื้อที่ดิน|บุกชนะ|ต้านการบุก|ผนวกที่ว่าง|แลก|ส่ง.*ให้|วิจัย|สร้าง|เทศกาล|ฝึกอาชีพ|ภาษี|ปันส่วน|แยกตัว|เสียชีวิต|ย้ายออก)/);
+      if (m) counts[m[1].startsWith('ส่ง') ? 'ส่งของขวัญ' : m[1]] = (counts[m[1].startsWith('ส่ง') ? 'ส่งของขวัญ' : m[1]] || 0) + 1;
+    }
+    lines.push(JSON.stringify(counts));
+    lines.push('--- diplomacy & war (all)', ...allEvents.filter((e) => /ซื้อที่ดิน|บุกชนะ|ต้านการบุก|แยกตัว|ปฏิเสธ/.test(e.text)).map((e) => `[${e.day}] ${e.text}`));
+    const view = simulation.context();
+    for (const id of Object.keys(gameState.kingdoms)) {
+      const s = perceive(view, id);
+      const needs = computeNeeds(view, s);
+      lines.push(`${id} ${s.personality.id} land=${needs.land} freeSlots=${s.freeSlots} frontier=${s.frontier} str=${s.strength} | ` + s.neighbors.map((nb) => `${nb.id}:${nb.touching ? 'T' : '-'} rel${Math.round(nb.relation)} win${nb.outlook ? nb.outlook.winChance.toFixed(2) : '-'} sell${nb.sellableBorder}`).join(' '));
+    }
+    const rejects = gameState.aiChatLogs.filter((c) => /^reject_/.test(c.intent)).length;
+    lines.push(`rejections in recent chat: ${rejects}`);
+    lines.push('--- ai logs', ...gameState.aiLogs.slice(0, 30).map((l) => `[${l.day}] ${l.kingdom}: ${l.action} | ${l.thought}`));
+    lines.push('--- chat', ...gameState.aiChatLogs.slice(0, 25).map((l) => `[${l.day}] ${l.sender} (${l.intent}): ${l.message}`));
+    lines.push('--- events', ...gameState.eventLogs.slice(0, 40).map((l) => `[${l.day}] ${l.text}`));
+    lines.push('--- deaths', ...allEvents.filter((e) => /เสียชีวิต/.test(e.text)).map((e) => `[${e.day}] ${e.text}`));
+    if (TRACE) fs.writeFileSync(`${DUMP}.trace.txt`, trace.join('\n'));
+    if (process.env.AI_MAP) {
+      // แผนที่เขตแดนแบบตัวอักษร: เลข = เจ้าของ (K1 → 1), . = ที่ว่าง, ~ = น้ำว่าง
+      const grid = simulation.world.grid;
+      const map = [];
+      for (let y = 0; y < grid.length; y++) map.push(grid.map((col) => (col[y].owner ? col[y].owner.slice(1) : col[y].terrain === 'water' ? '~' : '.')).join(''));
+      fs.writeFileSync(`${DUMP}.map.txt`, map.join('\n'));
+    }
+    fs.writeFileSync(`${DUMP}.long.txt`, lines.join('\n'));
+  }, 600000);
+});

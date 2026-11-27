@@ -1,0 +1,106 @@
+/* แถบบน: การ์ดเวลา, ชิปสถานะ/ทรัพยากร, ปุ่มเครื่องมือ + สถิติ AI, มินิแมพ */
+.top-bar {
+  grid-area: top;
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: var(--sp-2);
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.top-left-group, .top-right-group { display: flex; gap: var(--sp-2); align-items: stretch; flex-wrap: nowrap; min-width: 0; }
+.top-left-group { flex: 0 1 auto; }
+.top-right-group { flex: 0 0 auto; margin-left: auto; }
+
+/* การ์ดเวลา */
+.time-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: 10px var(--sp-3);
+  min-width: 216px;
+  /* ไม่หด: ให้กล่องสถานะเป็นฝ่ายตัดบรรทัดชิปแทน (กันข้อความวันที่/ฤดูล้นเข้าใต้กล่องสถานะ) */
+  flex-shrink: 0;
+}
+.time-main { display: flex; align-items: center; gap: var(--sp-3); }
+.clock {
+  font-size: var(--fs-clock);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: #f9fafb;
+  min-width: 3.1em;
+}
+.time-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.time-pills { display: flex; gap: var(--sp-1); align-items: center; }
+.time-day { font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
+.time-day strong { color: var(--text); }
+.speed-buttons { width: 100%; }
+
+/* ชิปสถานะและทรัพยากร */
+.status-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px var(--sp-3);
+  min-width: 0;
+}
+.status-metrics { display: flex; flex-direction: column; gap: 6px; }
+.stat-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* ชิปจัดกึ่งกลางแนวตั้ง (ไอคอน + กลุ่มข้อความ) ส่วนตัวเลขกับหน่วยเล็กเรียงตาม baseline ภายใน .stat-tx */
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-ctl);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.stat-chip .stat-icon { font-size: 14px; line-height: 1; }
+.stat-tx { display: inline-flex; align-items: baseline; gap: 4px; line-height: 1.2; }
+.stat-chip strong { font-size: 14px; font-weight: 700; color: #f9fafb; }
+.stat-chip small { color: var(--text-2); font-size: var(--fs-meta); }
+.stat-chip.res-chip { min-width: 62px; }
+
+/* ปุ่มเครื่องมือ + สถิติ AI */
+.telemetry-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px var(--sp-3);
+  min-width: 0;
+}
+.utility-btns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.token-stats {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.token-stats span span { color: var(--text-2); }
+.fps-pill { min-height: 20px; font-size: 11.5px; color: var(--text-2); }
+.fps-pill span { color: var(--text); font-weight: 600; }
+#aiPerfText { color: var(--text-2); }
+
+/* มินิแมพ */
+.minimap-box { padding: 6px 6px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+#minimapCanvas { display: block; cursor: crosshair; background: #0b1220; border-radius: var(--r-ctl); border: 1px solid var(--border); }
+.seed-text {
+  max-width: 162px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.seed-text strong { color: var(--text-2); font-weight: 600; }

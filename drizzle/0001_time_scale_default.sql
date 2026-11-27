@@ -1,0 +1,1 @@
+ALTER TABLE "worlds" ALTER COLUMN "time_scale" SET DEFAULT 3;

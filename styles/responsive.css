@@ -1,0 +1,141 @@
+/* จอแคบ — import เป็นไฟล์สุดท้ายเสมอ */
+
+/* แถบบนเริ่มแน่น: ซ่อนหน่วยในชิป (ชื่อเต็มยังอยู่ใน title และข้อความสำหรับ screen reader) */
+@media (max-width: 1240px) {
+  .stat-chip small { display: none; }
+}
+
+/* แถบบนไม่พอแถวเดียว: เวลา + สถานะ + มินิแมพ แถวแรก, ปุ่มเครื่องมือเป็นแถวบางเต็มกว้าง */
+@media (max-width: 1120px) {
+  .top-bar { flex-wrap: wrap; }
+  .top-left-group, .top-right-group { display: contents; }
+  .status-box { flex: 1 1 0; min-width: 0; }
+  .minimap-box { order: 3; margin-left: auto; }
+  .telemetry-box {
+    order: 4;
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 6px var(--sp-3);
+  }
+}
+
+@media (max-width: 1100px) {
+  :root { --left-w: 276px; --right-w: 264px; }
+  .kingdom-config-grid { grid-template-columns: 1fr 1fr; }
+  #aiModelBadge { display: none; }
+  /* ปุ่มบนหัวแผงเหลือแต่ไอคอน (ข้อความยังอ่านได้ด้วย screen reader + title) */
+  .panel-tools .btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .panel-tools .btn-sm { padding: 0 8px; }
+  .panel-tools .icon-compact { display: inline-block; }
+  /* แถบล่าง: ปุ่มแคบลงให้พอดีจอ 1024 */
+  .toolbar-scroll { gap: 4px; }
+  .bottom-toolbar .tool-btn { min-width: 46px; padding: 5px 5px 4px; }
+  .divider { margin: 0 2px; }
+}
+
+/* ≤900px: แผงข้างเป็น drawer ทับแผนที่, ปุ่มซูมแนวนอน, แถบล่างเลื่อนแนวนอน */
+@media (max-width: 900px) {
+  :root { --edge: 8px; }
+  /* แถว 2 = [ปุ่มแถบซ้าย | ชิปผู้ใช้ | ปุ่มแถบขวา] | แถว 3 = แถบสถานะออนไลน์เต็มกว้าง (ซ่อนอยู่ = สูง 0)
+     แผง/ปุ่มซูมวางด้วย grid-row/column ตรงๆ (ด้านล่าง) */
+  #uiLayer {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "top    top    top"
+      "ltog   user   rtog"
+      "banner banner banner"
+      ".      .      ."
+      ".      .      ."
+      "bottom bottom bottom";
+  }
+  /* แตก .session-bar ออกเป็นลูกของ grid: ชิปผู้ใช้อยู่แถวปุ่มแถบข้าง ส่วนแถบสถานะได้แถวของตัวเอง
+     (เดิมแถบสถานะถูกบีบในช่องกลางแคบๆ ตัวหนังสือเรียงคำละบรรทัดและดันปุ่มแถบข้างให้สูง) */
+  .session-bar { display: contents; }
+  .session-bar > .user-menu { grid-area: user; justify-self: center; align-self: center; }
+  .net-banner { grid-area: banner; justify-self: stretch; justify-content: center; }
+  .drawer-toggle-btn { align-self: center; }
+  .left-panels, .right-panels {
+    grid-column: 1 / -1;
+    width: min(340px, 100%);
+    z-index: 2;
+  }
+  .left-panels { grid-row: 4 / 6; justify-self: start; }
+  .right-panels { grid-row: 4; justify-self: end; z-index: 3; }
+  .left-panels .panel, .right-panels .panel { background: var(--surface-glass-strong); }
+
+  .map-zoom-controls, #uiLayer:has(#rightSidebar.collapsed-drawer) .map-zoom-controls {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    justify-self: end;
+    flex-direction: row;
+    align-items: center;
+  }
+  .zoom-badge { border: 0; border-left: 1px solid var(--divider); border-right: 1px solid var(--divider); padding: 0 6px; min-width: 44px; }
+
+
+  .modal-card.wide { width: 100%; }
+  .modal-body { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+  .kingdom-config-grid { grid-template-columns: 1fr; }
+  .card-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 600px) {
+  .utility-btns .btn-text { display: none; }
+  /* แถบบนบนมือถือ: [เวลา | มินิแมพย่อ] / [ชิปสถานะเต็มกว้าง] / [ปุ่มเครื่องมือแถวบาง] */
+  .time-card { order: 1; flex: 1 1 0; min-width: 0; padding: 8px 10px; gap: 6px; }
+  .time-meta { min-width: 0; }
+  .time-day { overflow: hidden; text-overflow: ellipsis; }
+  .minimap-box { order: 2; margin-left: 0; }
+  #minimapCanvas { width: 120px; height: 68px; }
+  .seed-text { max-width: 122px; font-size: 10.5px; }
+  .status-box { order: 3; flex: 1 1 100%; padding: 8px 10px; }
+  .stat-row { gap: 4px; }
+  .stat-chip { gap: 4px; padding: 0 8px 0 6px; }
+  .stat-chip.res-chip { min-width: 0; }
+  .telemetry-box { order: 4; }
+  /* ข้อความ toast บนมือถือมักยาว 2-3 บรรทัด: เว้นที่ด้านล่างมากขึ้น */
+  :root { --toast-zone: calc(var(--edge) + 96px); }
+  .modal-backdrop { padding: var(--sp-2) var(--sp-2) var(--toast-zone); }
+  #toastContainer { width: calc(100vw - 24px); max-width: none; }
+  .toast-item { width: 100%; max-width: none; font-size: 13px; }
+  .modal-header { padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); }
+  .modal-body { padding: var(--sp-3); }
+  .modal-footer { padding: var(--sp-3); }
+  .card, .card-box, .kingdom-config-card, .config-group { padding: 10px var(--sp-3); }
+  .card-actions { flex: 1 1 100%; }
+  .card-actions select { width: 100%; }
+}
+
+@media (max-width: 900px) {
+  .settings-grid { grid-template-columns: 1fr; }
+  .session-bar { justify-content: center; }
+  .net-banner { font-size: 11.5px; }
+}
+
+/* ≤1120px กล่องสถานะแคบลง: รวมชิปสองแถวเป็นแถวเดียวที่ตัดบรรทัดเอง (ไม่ให้ชิปตกบรรทัดเดี่ยวๆ ท้ายแถวแรก) */
+@media (max-width: 1120px) {
+  .status-metrics { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .stat-row { display: contents; }
+}
+
+/* มือถือ: ป้ายความเร็ว ("ออนไลน์ · 1x") ตัดลงบรรทัดใต้ช่วงวันได้ ไม่ล้นการ์ดเวลา */
+@media (max-width: 600px) {
+  .time-pills { flex-wrap: wrap; row-gap: 2px; }
+}
+
+/* แผงข้างแคบ (≤1100px): ตารางการปกครองเป็นคอลัมน์เดียว ค่าไม่ตัดบรรทัด ("0.0 ทอง", "ยังไม่สร้าง") */
+@media (max-width: 1100px) {
+  .kv-grid { grid-template-columns: minmax(0, 1fr); }
+  .kv-value { white-space: nowrap; }
+}

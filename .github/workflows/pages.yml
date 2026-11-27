@@ -1,0 +1,62 @@
+# เวอร์ชันเล่นคนเดียวบน GitHub Pages: build เป็นไฟล์นิ่งทุกครั้งที่ push เข้า main
+# (ล็อกอิน/โลกออนไลน์ต้องมี Next.js server + game server + PostgreSQL จึงไม่อยู่ในเวอร์ชันนี้ — ดู docs/MULTIPLAYER.md)
+name: Deploy solo game to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      # หน้าที่ต้องใช้ server (API ล็อกอิน/ตั๋วเกม, หน้าเข้าสู่ระบบ/สมัคร) ส่งออกเป็นไฟล์นิ่งไม่ได้ → ตัดออกเฉพาะในเครื่อง build นี้
+      - name: Remove server-only routes
+        run: rm -rf app/api "app/(auth)"
+
+      - name: Build static export
+        run: npx next build
+        env:
+          STATIC_EXPORT: "1"
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - run: touch out/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

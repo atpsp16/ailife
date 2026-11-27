@@ -1,0 +1,24 @@
+# ฐานข้อมูลสำหรับพัฒนาในเครื่อง (ผูกกับ 127.0.0.1 เท่านั้น เครื่องอื่นในเครือข่ายเข้าไม่ได้)
+# เริ่ม: docker compose up -d db   หยุด: docker compose stop db   ลบข้อมูลทิ้ง: docker compose down -v
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: ailife-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ailife
+      POSTGRES_PASSWORD: ailife_dev
+      POSTGRES_DB: ailife
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 เก็บข้อมูลใต้ /var/lib/postgresql/<เวอร์ชัน>/docker
+      - ailife-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ailife -d ailife"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  ailife-pgdata:

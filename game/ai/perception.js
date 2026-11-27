@@ -1,0 +1,196 @@
+// ผู้ดูแล: ผู้ช้วย6 — การรับรู้ของสมอง AI: สรุปสถานะเมืองและเพื่อนบ้านเป็น snapshot (อ่านอย่างเดียว)
+import { RESOURCE_KEYS } from '@/game/config/buildings';
+import { DAYS_PER_SEASON, MINUTES_PER_DAY, dayIndex, seasonIndex } from '@/game/core/clock';
+import { SEASONS } from '@/game/config/buildings';
+import { getPersonality } from '@/game/ai/personalities';
+import { dailyFood, fillRatios, foodDays, surplusAmount } from '@/game/ai/economyView';
+import { buildingCounts, isBuildingActive, storageCap } from '@/game/sim/systems/economy';
+import { NEIGHBORS4, bedsOf, borderTiles, chebyshev, freeBuildSlots, frontierTiles, getTile, kingdomBuildings, territoryCount, tileIsWalkable, townHallOf } from '@/game/sim/world/grid';
+import { cooldownLeft, getRelation, pendingOffer } from '@/game/sim/systems/diplomacy';
+import { militaryStrength, warOutlook } from '@/game/sim/systems/territory';
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** อีกกี่วันถึงฤดูหนาว (0 = อยู่ในฤดูหนาวแล้ว) */
+export function daysToWinter(minutes) {
+  const winterIdx = SEASONS.findIndex((s) => s.id === 'winter');
+  const cur = seasonIndex(minutes);
+  if (cur === winterIdx) return 0;
+  const dayInSeason = dayIndex(minutes) % DAYS_PER_SEASON;
+  const seasonsAhead = (winterIdx - cur + SEASONS.length) % SEASONS.length;
+  return seasonsAhead * DAYS_PER_SEASON - dayInSeason;
+}
+
+// วัตถุบนแผนที่ → ทรัพยากรที่ชาวเมืองเก็บได้ (ตรงกับ FOCUS_OBJECTS ใน sim/systems/agents.js)
+const SOURCE_OF = { oak: 'wood', pine: 'wood', jungle_tree: 'wood', stone: 'stone', gold_ore: 'gold', berry: 'food', herb: 'herbs' };
+
+/**
+ * สำรวจแหล่งทรัพยากรที่ชาวเมืองเดินไปเก็บได้จริง: BFS จากศาลากลางผ่านช่องที่เดินได้
+ * ในขอบเขตเดียวกับการเก็บของของชาวเมือง (balance.world.agents.searchMaxDistance / searchMaxNodes)
+ * @returns {{ food, wood, stone, gold, herbs, fishSpots: { nodes, amount } }} nodes = จำนวนแหล่ง (food รวมจุดตกปลา)
+ */
+export function surveySources(ctx, kId) {
+  const out = { food: { nodes: 0, amount: 0 }, wood: { nodes: 0, amount: 0 }, stone: { nodes: 0, amount: 0 }, gold: { nodes: 0, amount: 0 }, herbs: { nodes: 0, amount: 0 }, fishSpots: { nodes: 0, amount: 0 } };
+  const world = ctx.world;
+  const size = world?.grid?.length ?? 0;
+  const hall = townHallOf(world, kId);
+  if (!size || !hall) return out;
+  const A = ctx.balance.world?.agents ?? {};
+  const maxDist = A.searchMaxDistance ?? ctx.balance.ai.sources.fallbackDistance;
+  const maxNodes = A.searchMaxNodes ?? ctx.balance.ai.sources.fallbackNodes;
+  const start = hall.door ?? { gx: hall.gx, gy: hall.gy + 1 };
+  const seen = new Uint8Array(size * size);
+  const fishSeen = new Uint8Array(size * size);
+  const queue = [[start.gx, start.gy, 0]];
+  if (!tileIsWalkable(getTile(world, start.gx, start.gy))) return out;
+  seen[start.gx * size + start.gy] = 1;
+  let head = 0;
+  while (head < queue.length && head < maxNodes) {
+    const [gx, gy, d] = queue[head++];
+    const t = world.grid[gx][gy];
+    const res = t.object && t.object.amount > 0 ? SOURCE_OF[t.object.type] : null;
+    if (res && !t.building) { out[res].nodes++; out[res].amount += t.object.amount; }
+    for (const [dx, dy] of NEIGHBORS4) {
+      const nx = gx + dx, ny = gy + dy;
+      const n = getTile(world, nx, ny);
+      if (!n) continue;
+      const idx = nx * size + ny;
+      if (n.terrain === 'water' && n.object?.type === 'fish_spot' && !fishSeen[idx]) {
+        fishSeen[idx] = 1;
+        out.fishSpots.nodes++;
+        out.food.nodes++;
+      }
+      if (seen[idx] || d + 1 > maxDist || !tileIsWalkable(n)) continue;
+      seen[idx] = 1;
+      queue.push([nx, ny, d + 1]);
+    }
+  }
+  return out;
+}
+
+/** เมืองนี้ถูกเมือง otherId บุกภายในกี่วันที่ผ่านมา (จาก diplo.recent) */
+function attackedBy(ctx, kingdom, otherId, days) {
+  const since = ctx.minutes - days * MINUTES_PER_DAY;
+  return (kingdom.diplo?.recent || []).some((e) => e.reason === 'war' && e.actor === otherId && e.with === otherId && e.minutes >= since);
+}
+
+function neighborView(ctx, kId, otherId) {
+  const world = ctx.world;
+  const other = ctx.state.kingdoms[otherId];
+  const theirBorder = borderTiles(world, otherId, kId);
+  const N = ctx.balance.ai;
+  return {
+    id: otherId,
+    name: other.name,
+    personality: other.personality,
+    aiEnabled: Boolean(other.ai?.enabled),
+    relation: getRelation(ctx.state, kId, otherId),
+    touching: theirBorder.length > 0,
+    sellableBorder: theirBorder.filter((t) => !t.building && !t.reserved).length,
+    strength: militaryStrength(ctx, otherId),
+    outlook: theirBorder.length > 0 ? warOutlook(ctx, kId, otherId) : null,
+    threat: theirBorder.length > 0 ? warOutlook(ctx, otherId, kId).winChance : 0,
+    foodDays: foodDays(ctx, otherId),
+    fill: fillRatios(ctx, otherId),
+    surplus: Object.fromEntries(RESOURCE_KEYS.map((key) => [key, surplusAmount(ctx, otherId, key)])),
+    resources: { ...other.resources },
+    truceLeft: cooldownLeft(ctx, kId, 'truce', otherId),
+    attackedUs: attackedBy(ctx, ctx.state.kingdoms[kId], otherId, N.diplomacy.grudgeDays),
+    // ข้อเสนอของเราที่ยังค้างในคิวของเมืองนั้น (ผู้เล่นยังไม่ตอบ) → ไม่ส่งซ้ำ
+    pendingTrade: Boolean(pendingOffer(ctx.state, otherId, kId, 'trade')),
+    pendingLand: Boolean(pendingOffer(ctx.state, otherId, kId, 'land')),
+  };
+}
+
+/**
+ * snapshot ของเมือง kId ณ ตอนนี้
+ * @returns {object} ดูฟิลด์ในโค้ด (ใช้โดย needs/options/policy และส่งให้บทพูด)
+ */
+export function perceive(ctx, kId) {
+  const k = ctx.state.kingdoms[kId];
+  const world = ctx.world;
+  const N = ctx.balance.ai.needs;
+  const adultAge = ctx.balance.society?.age?.adultAge ?? ctx.balance.diplomacy.strength.adultAgeFallback;
+
+  const citizens = (world?.agents || []).filter((a) => a.kingdom === kId);
+  let adults = 0;
+  let children = 0;
+  let sick = 0;
+  let guildMembers = 0;
+  const villagers = [];
+  const professionals = {};
+  for (const a of citizens) {
+    const adult = num(a.age) >= adultAge;
+    if (adult) adults++;
+    else children++;
+    if (a.isSick) sick++;
+    if (a.inGuild) guildMembers++;
+    else if (a.profession && a.profession !== 'villager') professionals[a.profession] = (professionals[a.profession] || 0) + 1;
+    else if (adult && !a.isSick) villagers.push(a);
+  }
+
+  const allBuildings = {};
+  const houses = []; // บ้านที่อัปเกรดได้ในที่เดิม (ENGINE §18): ระดับ 1–4
+  for (const b of kingdomBuildings(world, kId)) {
+    allBuildings[b.type] = (allBuildings[b.type] || 0) + 1;
+    if (b.type === 'house') {
+      houses.push({ id: b.id, level: Math.max(1, Math.floor(num(b.level)) || 1), active: isBuildingActive(b), upgrading: Boolean(b.upgrading || b.upgradeTo) });
+    }
+  }
+  const active = buildingCounts(ctx, kId);
+  const beds = bedsOf(world, kId);
+  const pop = citizens.length;
+  const hall = townHallOf(world, kId);
+  const monstersNear = hall
+    ? (world.monsters || []).filter((m) => chebyshev(m.gx, m.gy, hall.gx, hall.gy) <= N.monsterRadius).length
+    : 0;
+
+  const others = Object.keys(ctx.state.kingdoms).filter((id) => id !== kId);
+  const neighbors = others.map((id) => neighborView(ctx, kId, id));
+
+  return {
+    id: kId,
+    name: k.name,
+    personality: getPersonality(ctx, k),
+    aiMemory: k.ai?.memory || {},
+    pop,
+    adults,
+    children,
+    sick,
+    guildMembers,
+    villagers,
+    professionals,
+    beds,
+    freeBeds: Math.max(0, beds - pop),
+    homeless: Math.max(0, pop - beds),
+    happiness: num(k.happiness),
+    unrest: num(k.unrest),
+    tax: num(k.tax),
+    rationKey: k.rationKey,
+    huntMode: Boolean(k.huntMode),
+    techs: Array.isArray(k.techs) ? k.techs : [],
+    crystals: { small: 0, medium: 0, rare: 0, ...(k.crystals || {}) },
+    res: { ...k.resources },
+    rates: { ...k.rates },
+    surplus: Object.fromEntries(RESOURCE_KEYS.map((key) => [key, surplusAmount(ctx, kId, key)])),
+    cap: storageCap(ctx, kId),
+    fill: fillRatios(ctx, kId),
+    foodDays: foodDays(ctx, kId),
+    dailyFood: dailyFood(ctx, kId),
+    buildings: allBuildings, // รวมที่กำลังสร้าง (กันสร้างซ้ำ)
+    activeBuildings: active,
+    houses,
+    territory: territoryCount(world, kId),
+    freeSlots: freeBuildSlots(world, kId),
+    frontier: frontierTiles(world, kId).length,
+    needsLand: Boolean(k.society?.needsLand),
+    sources: surveySources(ctx, kId), // แหล่งทรัพยากรที่ชาวเมืองเดินไปเก็บได้จริง
+    // ค่าจ้างมืออาชีพเมื่อคืน (ระบบเศรษฐกิจของผู้ช้วย5): ratio < 1 = จ่ายไม่ครบ
+    wages: { due: num(k.econ?.wages?.due), ratio: typeof k.econ?.wages?.ratio === 'number' ? k.econ.wages.ratio : 1, unpaidDays: num(k.econ?.wages?.unpaidDays) },
+    monstersNear,
+    daysToWinter: daysToWinter(ctx.minutes),
+    strength: militaryStrength(ctx, kId),
+    weariness: num(k.diplo?.weariness),
+    neighbors,
+  };
+}

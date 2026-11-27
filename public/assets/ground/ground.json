@@ -1,0 +1,34 @@
+{
+  "size": 512,
+  "tilesPerRepeat": 4,
+  "textures": {
+    "grass_mint": {
+      "file": "grass_mint.webp",
+      "v": "b18ecf1e73"
+    },
+    "grass_jungle": {
+      "file": "grass_jungle.webp",
+      "v": "31a4edf583"
+    },
+    "grass_amber": {
+      "file": "grass_amber.webp",
+      "v": "a1bbe2ccfb"
+    },
+    "water": {
+      "file": "water.webp",
+      "v": "b067cd5dd7"
+    },
+    "plaza": {
+      "file": "plaza.webp",
+      "v": "4cf4b2e024"
+    },
+    "snow": {
+      "file": "snow.webp",
+      "v": "4e5a69a6e0"
+    },
+    "soil": {
+      "file": "soil.webp",
+      "v": "590eb5be30"
+    }
+  }
+}

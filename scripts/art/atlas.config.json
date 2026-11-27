@@ -1,0 +1,561 @@
+{
+  "scale": 3,
+  "out": "../../public/assets/sprites",
+  "srcDir": "source",
+  "sprites": [
+    {
+      "name": "building.townhall.K1.night",
+      "src": "style-ref-townhall.png",
+      "kind": "tile",
+      "fit": 0.92
+    },
+    {
+      "name": "building.townhall.K2.night",
+      "src": "sheets/S2-townhalls.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.92
+    },
+    {
+      "name": "building.townhall.K3.night",
+      "src": "sheets/S2-townhalls.png",
+      "kind": "tile",
+      "pick": 1,
+      "fit": 0.92
+    },
+    {
+      "name": "building.townhall.K4.night",
+      "src": "sheets/S2-townhalls.png",
+      "kind": "tile",
+      "pick": 2,
+      "fit": 0.92
+    },
+    {
+      "name": "building.townhall.K5.night",
+      "src": "sheets/S2-townhalls.png",
+      "kind": "tile",
+      "pick": 3,
+      "fit": 0.92
+    },
+    {
+      "name": "building.house.L1.night",
+      "src": "houses/house-style-1-european.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.66
+    },
+    {
+      "name": "building.house.L2.night",
+      "src": "houses/house-style-1-european.png",
+      "kind": "tile",
+      "pick": 1,
+      "fit": 0.75
+    },
+    {
+      "name": "building.house.L3.night",
+      "src": "houses/house-style-1-european.png",
+      "kind": "tile",
+      "pick": 2,
+      "fit": 0.85
+    },
+    {
+      "name": "building.house.L4.night",
+      "src": "houses/house-style-1-european.png",
+      "kind": "tile",
+      "pick": 3,
+      "fit": 0.95
+    },
+    {
+      "name": "building.farm",
+      "src": "sheets/S3-production-a.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.95,
+      "door": "none"
+    },
+    {
+      "name": "building.fishing_dock",
+      "src": "sheets/S3-production-a.png",
+      "kind": "tile",
+      "pick": 1,
+      "fit": 0.95,
+      "door": "none"
+    },
+    {
+      "name": "building.herb_garden",
+      "src": "sheets/S3-production-a.png",
+      "kind": "tile",
+      "pick": 2,
+      "fit": 0.88
+    },
+    {
+      "name": "building.lumber_camp",
+      "src": "sheets/S3-production-a.png",
+      "kind": "tile",
+      "pick": 3,
+      "fit": 0.88
+    },
+    {
+      "name": "building.quarry",
+      "src": "sheets/S4-production-b.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.88
+    },
+    {
+      "name": "building.workshop",
+      "src": "sheets/S4-production-b.png",
+      "kind": "tile",
+      "pick": 1,
+      "fit": 0.88
+    },
+    {
+      "name": "building.warehouse",
+      "src": "sheets/S4-production-b.png",
+      "kind": "tile",
+      "pick": 2,
+      "fit": 0.88
+    },
+    {
+      "name": "building.shop",
+      "src": "sheets/S4-production-b.png",
+      "kind": "tile",
+      "pick": 3,
+      "fit": 0.88
+    },
+    {
+      "name": "building.restaurant",
+      "src": "sheets/S5-services.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.88
+    },
+    {
+      "name": "building.hospital",
+      "src": "sheets/S5-services.png",
+      "kind": "tile",
+      "pick": 1,
+      "fit": 0.88
+    },
+    {
+      "name": "building.police_station",
+      "src": "sheets/S5-services.png",
+      "kind": "tile",
+      "pick": 2,
+      "fit": 0.88
+    },
+    {
+      "name": "building.school",
+      "src": "sheets/S5-services.png",
+      "kind": "tile",
+      "pick": 3,
+      "fit": 0.88
+    },
+    {
+      "name": "building.guild_hall",
+      "src": "sheets/S6-guild-crystals.png",
+      "kind": "tile",
+      "pick": 0,
+      "fit": 0.95
+    },
+    {
+      "name": "drop.small",
+      "src": "sheets/S6-guild-crystals.png",
+      "kind": "actor",
+      "pick": 1,
+      "width": 9,
+      "stripShadow": true
+    },
+    {
+      "name": "drop.medium",
+      "src": "sheets/S6-guild-crystals.png",
+      "kind": "actor",
+      "pick": 2,
+      "width": 14,
+      "stripShadow": true
+    },
+    {
+      "name": "drop.rare",
+      "src": "sheets/S6-guild-crystals.png",
+      "kind": "actor",
+      "pick": 3,
+      "width": 15,
+      "stripShadow": true
+    },
+    {
+      "name": "resource.oak",
+      "src": "sheets/N1-trees.png",
+      "kind": "actor",
+      "pick": 0,
+      "width": 50
+    },
+    {
+      "name": "resource.pine",
+      "src": "sheets/N1-trees.png",
+      "kind": "actor",
+      "pick": 1,
+      "width": 40
+    },
+    {
+      "name": "resource.jungle_tree",
+      "src": "sheets/N1-trees.png",
+      "kind": "actor",
+      "pick": 2,
+      "width": 54
+    },
+    {
+      "name": "resource.berry",
+      "src": "sheets/N1-trees.png",
+      "kind": "actor",
+      "pick": 3,
+      "width": 30
+    },
+    {
+      "name": "resource.stone",
+      "src": "sheets/N2-rocks-herbs.png",
+      "kind": "actor",
+      "pick": 0,
+      "width": 34
+    },
+    {
+      "name": "resource.gold_ore",
+      "src": "sheets/N2-rocks-herbs.png",
+      "kind": "actor",
+      "pick": 1,
+      "width": 34
+    },
+    {
+      "name": "resource.herb",
+      "src": "sheets/N2-rocks-herbs.png",
+      "kind": "actor",
+      "pick": 2,
+      "width": 30
+    },
+    {
+      "name": "monster.slime_blue",
+      "src": "sheets/M1-monsters.png",
+      "kind": "actor",
+      "pick": 0,
+      "width": 22,
+      "stripShadow": true
+    },
+    {
+      "name": "monster.mushroom",
+      "src": "sheets/M1-monsters.png",
+      "kind": "actor",
+      "pick": 1,
+      "width": 20,
+      "stripShadow": true
+    },
+    {
+      "name": "monster.cloud_puff",
+      "src": "sheets/M1-monsters.png",
+      "kind": "actor",
+      "pick": 2,
+      "width": 26,
+      "stripShadow": true
+    },
+    {
+      "name": "monster.baby_drake",
+      "src": "sheets/M1-monsters.png",
+      "kind": "actor",
+      "pick": 3,
+      "width": 28,
+      "stripShadow": true
+    },
+    {
+      "name": "monster.slime_fire",
+      "src": "sheets/M1-monsters.png",
+      "kind": "actor",
+      "pick": 4,
+      "width": 34,
+      "stripShadow": true
+    },
+    {
+      "name": "monster.slime_blue.f2",
+      "src": "sheets/M2-monsters-frame2.png",
+      "kind": "actor",
+      "pick": 0,
+      "like": "monster.slime_blue",
+      "stripShadow": true
+    },
+    {
+      "name": "monster.mushroom.f2",
+      "src": "sheets/M2-monsters-frame2.png",
+      "kind": "actor",
+      "pick": 1,
+      "like": "monster.mushroom",
+      "stripShadow": true
+    },
+    {
+      "name": "monster.cloud_puff.f2",
+      "src": "sheets/M2-monsters-frame2.png",
+      "kind": "actor",
+      "pick": 2,
+      "like": "monster.cloud_puff",
+      "stripShadow": true
+    },
+    {
+      "name": "monster.baby_drake.f2",
+      "src": "sheets/M2-monsters-frame2.png",
+      "kind": "actor",
+      "pick": 3,
+      "like": "monster.baby_drake",
+      "stripShadow": true
+    },
+    {
+      "name": "monster.slime_fire.f2",
+      "src": "sheets/M2-monsters-frame2.png",
+      "kind": "actor",
+      "pick": 4,
+      "like": "monster.slime_fire",
+      "stripShadow": true
+    },
+    {
+      "name": "terrain.mountain.peakA",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 0,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.peakB",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 1,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.peakC",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 2,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.hillA",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 3,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.hillB",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 4,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.cliff_fall",
+      "src": "mountains/pilot-mountains.png",
+      "pick": 5,
+      "kind": "tile",
+      "fit": 1.0,
+      "door": "none"
+    },
+    {
+      "name": "resource.fish_spot.f1",
+      "src": "ground/F1-fish.png",
+      "crop": [
+        0,
+        0,
+        724,
+        724
+      ],
+      "kind": "actor",
+      "anchorMode": "ring",
+      "worldPerPx": 0.11
+    },
+    {
+      "name": "resource.fish_spot.f2",
+      "src": "ground/F1-fish.png",
+      "crop": [
+        724,
+        0,
+        724,
+        724
+      ],
+      "kind": "actor",
+      "anchorMode": "ring",
+      "worldPerPx": 0.11,
+      "darkenKeyed": true
+    },
+    {
+      "name": "resource.fish_spot.f3",
+      "src": "ground/F1-fish.png",
+      "crop": [
+        1448,
+        0,
+        724,
+        724
+      ],
+      "kind": "actor",
+      "anchorMode": "ring",
+      "worldPerPx": 0.11
+    },
+    {
+      "name": "resource.fish_spot.f0",
+      "src": "ground/F1-fish.png",
+      "crop": [
+        724,
+        400,
+        724,
+        324
+      ],
+      "kind": "actor",
+      "anchorMode": "ring",
+      "worldPerPx": 0.11,
+      "darkenKeyed": true
+    },
+    {
+      "char": "char.villager.m1",
+      "src": "chars/villager_m1.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.villager.m2",
+      "src": "chars/villager_m2.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.villager.f1",
+      "src": "chars/villager_f1.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.villager.f2",
+      "src": "chars/villager_f2.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.fisherman.m",
+      "src": "chars/fisher_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.fisherman.f",
+      "src": "chars/fisher_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.herbalist.m",
+      "src": "chars/herbalist_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.herbalist.f",
+      "src": "chars/herbalist_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.chef.m",
+      "src": "chars/chef_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.chef.f",
+      "src": "chars/chef_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.builder_eng.m",
+      "src": "chars/engineer_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.builder_eng.f",
+      "src": "chars/engineer_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.doctor.m",
+      "src": "chars/doctor_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.doctor.f",
+      "src": "chars/doctor_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.police.m",
+      "src": "chars/police_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.police.f",
+      "src": "chars/police_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.barista.m",
+      "src": "chars/barista_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.barista.f",
+      "src": "chars/barista_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.office.m",
+      "src": "chars/treasurer_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.office.f",
+      "src": "chars/treasurer_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.adventurer.m",
+      "src": "chars/adventurer_m.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.adventurer.f",
+      "src": "chars/adventurer_f.png",
+      "optional": true,
+      "worldPerPx": 0.07083
+    },
+    {
+      "char": "char.child.boy",
+      "src": "chars/child_boy.png",
+      "height": 26,
+      "optional": true
+    },
+    {
+      "char": "char.child.girl",
+      "src": "chars/child_girl.png",
+      "height": 26,
+      "optional": true
+    }
+  ]
+}

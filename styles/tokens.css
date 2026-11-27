@@ -1,0 +1,85 @@
+/* Design tokens — ทุกสี/ขนาด/ระยะของ UI อ้างจากที่นี่ (engine HTML ใช้ class ใน controls/panels/modals ที่อ้างตัวแปรเหล่านี้) */
+:root {
+  color-scheme: dark;
+
+  /* ฟอนต์: --font-k2d มาจาก next/font ใน app/layout.tsx */
+  --font-sans: var(--font-k2d), 'Segoe UI', Tahoma, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'Consolas', 'SFMono-Regular', monospace;
+
+  /* ขนาดตัวอักษร */
+  --fs-meta: 12px;
+  --fs-body: 13.5px;
+  --fs-panel: 15px;
+  --fs-title: 18px;
+  --fs-clock: 22px;
+  --lh: 1.5;
+
+  /* ระยะห่าง 4/8/12/16 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+
+  /* มุมโค้ง */
+  --r-panel: 12px;
+  --r-ctl: 8px;
+  --r-pill: 999px;
+
+  /* พื้นผิวแบบกระจก (ยังเห็นแผนที่ด้านหลัง) — ทึบ .86 เพื่อให้ข้อความผ่าน AA แม้แผงทับพื้นทราย/หญ้าที่สว่าง */
+  --surface-glass: rgba(13, 18, 30, 0.86);
+  --surface-glass-strong: rgba(13, 18, 30, 0.94);
+  /* แผงใหญ่ (.panel) ไม่ใช้ backdrop-filter: เบลอแผนที่ที่ขยับทุกเฟรมกิน FPS (QA ผู้ช่วย4 ข้อ 10) จึงใช้พื้นทึบขึ้นแทน */
+  --surface-panel: rgba(13, 18, 30, 0.9);
+  --surface-raised: rgba(30, 41, 59, 0.55);
+  --surface-sunken: rgba(2, 6, 23, 0.5);
+  --surface-hover: rgba(148, 163, 184, 0.12);
+  --surface-press: rgba(148, 163, 184, 0.2);
+  /* ใช้เฉพาะชิ้นเล็ก (ปุ่มซูม, ปุ่มแถบข้าง, toast, ปุ่มแสดง UI) */
+  --glass-filter: blur(6px) saturate(130%);
+
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.3);
+  --divider: rgba(148, 163, 184, 0.12);
+
+  --shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-pop: 0 20px 48px rgba(0, 0, 0, 0.5);
+
+  /* ข้อความ 3 ระดับ (ทุกระดับผ่าน AA 4.5:1 บนกระจกมืด) */
+  --text: #e5e7eb;
+  --text-2: #a3abb8;
+  --text-3: #8b93a1;
+
+  /* สีหลัก (ใช้เน้นเฉพาะจุดสำคัญ) */
+  --gold: #fbbf24;
+  --gold-soft: rgba(251, 191, 36, 0.14);
+  --gold-line: rgba(251, 191, 36, 0.5);
+  --on-gold: #1c1404;
+
+  /* สีสถานะ */
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --info: #38bdf8;
+  --ok-soft: rgba(74, 222, 128, 0.14);
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --info-soft: rgba(56, 189, 248, 0.14);
+  --muted-soft: rgba(148, 163, 184, 0.14);
+
+  /* ขนาด control */
+  --ctl-h: 32px;
+  --ctl-h-sm: 32px;
+  --icon: 16px;
+
+  /* โครงหน้าจอ */
+  --edge: 12px;
+  --left-w: 320px;
+  --right-w: 310px;
+  --toolbar-h: 62px;
+  /* toast อยู่กลางล่างเหนือแถบเครื่องมือ | ตอนเปิดหน้าต่าง toast ลงไปทับแถบเครื่องมือ (ซึ่งโดนฉากหลังบังอยู่แล้ว)
+     และแสดงทีละอัน หน้าต่างจึงเว้นพื้นที่ด้านล่างแค่ความสูง toast 1 อัน (--toast-zone) */
+  --toast-bottom: calc(var(--toolbar-h) + var(--edge) + 10px);
+  --toast-zone: calc(var(--edge) + 76px);
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}

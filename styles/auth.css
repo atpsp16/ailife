@@ -1,0 +1,299 @@
+/* หน้า สมัคร/เข้าสู่ระบบ (app/(auth)) + ชิปผู้ใช้ในหน้าเกม (components/auth/UserMenu.tsx) */
+
+/* ---------- พื้นหลังหน้า auth: ไล่สี + ลายตารางไอโซเมตริกจางๆ ให้เข้ากับแผนที่เกม ---------- */
+.auth-screen {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  display: grid;
+  place-items: center;
+  padding: 40px var(--sp-4);
+  background:
+    radial-gradient(ellipse 60% 50% at 18% 8%, rgba(251, 191, 36, 0.12), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 88% 92%, rgba(56, 189, 248, 0.12), transparent 70%),
+    linear-gradient(180deg, #121a2b 0%, #0a0f1c 100%);
+  user-select: text;
+}
+.auth-screen::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(30deg, rgba(148, 163, 184, 0.07) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(150deg, rgba(148, 163, 184, 0.07) 0 1px, transparent 1px 28px);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 80%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 80%);
+}
+
+/* ---------- การ์ด ---------- */
+.auth-card {
+  position: relative;
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  animation: modal-in 0.22s var(--ease);
+}
+.auth-brand { display: flex; align-items: center; gap: 10px; }
+.auth-logo {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  color: var(--gold);
+}
+.auth-logo .icon { width: 22px; height: 22px; }
+.auth-brand-name { font-size: 17px; font-weight: 700; color: #f9fafb; }
+.auth-brand .pill { margin-left: auto; }
+
+.auth-head h1 { font-size: 24px; font-weight: 700; line-height: 1.3; color: #f9fafb; }
+.auth-head p { margin-top: 4px; font-size: var(--fs-body); color: var(--text-2); line-height: 1.55; }
+
+/* ---------- ฟอร์ม ---------- */
+.auth-form { display: flex; flex-direction: column; gap: 14px; }
+.auth-field { display: flex; flex-direction: column; gap: 6px; }
+.auth-field .field-label { font-size: 13px; color: var(--text); }
+.auth-input { position: relative; display: flex; align-items: center; }
+.auth-input input {
+  min-height: 44px;
+  padding-left: 40px;
+  font-size: 14px;
+}
+.auth-input:has(.auth-reveal) input { padding-right: 44px; }
+.auth-input-icon {
+  position: absolute;
+  left: 13px;
+  width: 17px;
+  height: 17px;
+  color: var(--text-3);
+  pointer-events: none;
+  transition: color 0.15s;
+}
+.auth-input:focus-within .auth-input-icon { color: var(--gold); }
+.auth-reveal {
+  position: absolute;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.auth-reveal:hover { background: var(--surface-hover); color: var(--text); }
+.auth-reveal .icon { width: 18px; height: 18px; }
+
+.auth-field.has-error input { border-color: rgba(248, 113, 113, 0.75); }
+.auth-field.has-error input:focus { box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.2); }
+.auth-field.has-error .auth-input-icon { color: var(--danger); }
+.auth-field-msg { display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--text-2); line-height: 1.45; }
+.auth-field-msg.is-error { color: #fca5a5; }
+.auth-field-msg .icon { width: 14px; height: 14px; flex-shrink: 0; }
+
+.auth-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+.auth-alert .icon { margin-top: 2px; color: var(--danger); }
+.auth-alert a { color: #fff; font-weight: 600; }
+
+.auth-submit { min-height: 46px; margin-top: 4px; font-size: 15px; }
+.auth-actions { display: flex; flex-direction: column; gap: 10px; }
+.auth-actions .btn { min-height: 44px; }
+
+/* ---------- ท้ายการ์ด ---------- */
+.auth-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--divider);
+  text-align: center;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+}
+.auth-card a:not(.btn) { color: var(--gold); font-weight: 600; text-decoration: none; text-underline-offset: 3px; }
+.auth-card a:not(.btn):hover { text-decoration: underline; }
+.auth-card a.auth-offline { color: var(--text-2); font-size: var(--fs-meta); font-weight: 400; }
+.auth-card a.auth-offline:hover { color: var(--text); }
+
+/* ---------- ล็อกอินอยู่แล้ว ---------- */
+.auth-signed-in { display: flex; flex-direction: column; gap: 14px; }
+.auth-whoami {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.auth-whoami-text { display: flex; flex-direction: column; min-width: 0; }
+.auth-whoami-text strong, .auth-whoami-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-whoami-text span { font-size: var(--fs-meta); color: var(--text-2); }
+.auth-note { color: var(--text-2); font-size: var(--fs-body); }
+
+/* ---------- ชิปผู้ใช้ในหน้าเกม (แถวเดียวกับปุ่มแถบข้าง ชิดปุ่มแถบขวา) ---------- */
+/* แถวกลางใต้แถบบน: แถบสถานะออนไลน์ (#netBanner) + ชิปผู้ใช้ ชิดขวา */
+.session-bar {
+  grid-area: user;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  min-width: 0;
+  pointer-events: none;
+}
+.user-menu {
+  position: relative;
+  z-index: 6;
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  min-height: var(--ctl-h);
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-glass-strong);
+  box-shadow: var(--shadow-panel);
+  color: var(--text);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.user-chip:hover { border-color: var(--border-strong); background: rgba(22, 30, 47, 0.96); }
+.user-chip[aria-expanded="true"] { border-color: var(--gold-line); }
+.user-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-caret { width: 14px; height: 14px; color: var(--text-2); transition: transform 0.2s var(--ease); }
+.user-chip[aria-expanded="true"] .user-caret { transform: rotate(180deg); }
+.user-chip.is-loading {
+  width: 128px;
+  border-color: transparent;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.1), rgba(148, 163, 184, 0.22), rgba(148, 163, 184, 0.1));
+  background-size: 200% 100%;
+  animation: user-shimmer 1.4s linear infinite;
+  cursor: default;
+}
+.user-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fcd34d, #f59e0b);
+  color: var(--on-gold);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.user-avatar.is-lg { width: 42px; height: 42px; font-size: 18px; }
+.user-login-btn { background: var(--surface-glass-strong); border-color: var(--gold-line); color: var(--gold); box-shadow: var(--shadow-panel); }
+.user-login-btn:hover { background: rgba(251, 191, 36, 0.16); border-color: var(--gold); }
+
+.user-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 6px;
+  background: rgba(15, 20, 33, 0.98);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  animation: modal-in 0.14s var(--ease);
+}
+.user-dropdown-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-bottom: 6px;
+  padding: 6px 10px 10px;
+  border-bottom: 1px solid var(--divider);
+}
+.user-dropdown-head strong, .user-dropdown-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-dropdown-head span { font-size: var(--fs-meta); color: var(--text-2); }
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-body);
+  text-align: left;
+}
+a.user-menu-item { text-decoration: none; }
+.user-menu-item:hover, .user-menu-item:focus-visible { background: var(--danger-soft); color: #fecaca; }
+.user-menu-item.is-neutral:hover, .user-menu-item.is-neutral:focus-visible { background: var(--surface-hover); color: var(--text); }
+.user-menu-item.is-neutral .icon { color: var(--gold); }
+.user-menu-item:disabled { opacity: 0.6; cursor: wait; }
+
+/* ---------- ตัวหมุนตอนรอ ---------- */
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes user-shimmer { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-card, .user-dropdown { animation: none; }
+  .user-chip.is-loading { animation: none; }
+  .spinner { animation-duration: 1.6s; }
+}
+
+@media (max-width: 600px) {
+  /* ชิปอยู่กลางแถวระหว่างปุ่มแถบซ้าย/ขวา: ให้เมนูกางออกกึ่งกลางใต้ชิป ไม่ชิดขอบจอ */
+  .user-dropdown { right: auto; left: 50%; transform: translateX(-50%); animation: none; }
+}
+
+@media (max-width: 480px) {
+  .auth-screen { padding: 16px 12px; place-items: start center; }
+  .auth-card { padding: 22px 18px; gap: 18px; }
+  .auth-head h1 { font-size: 22px; }
+  .user-chip { max-width: 100%; }
+}

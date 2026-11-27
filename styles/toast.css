@@ -1,0 +1,70 @@
+/* Toast: การ์ดกระจก แถบทองด้านซ้าย อยู่กลางล่างเหนือแถบเครื่องมือ เลื่อนขึ้นจากด้านล่าง
+   z-index สูงกว่า .modal-backdrop (100) จึงเห็นได้แม้เปิดหน้าต่างอยู่ — modal เว้น --toast-zone ด้านล่างไว้ จึงไม่ทับปุ่ม footer */
+#toastContainer {
+  position: fixed;
+  bottom: var(--toast-bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.toast-item {
+  max-width: 560px;
+  padding: 10px var(--sp-4) 10px 14px;
+  background: rgba(13, 18, 30, 0.92);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--gold);
+  border-radius: 10px;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  box-shadow: var(--shadow-pop);
+  animation: toast-in 0.28s var(--ease) both, toast-out 0.3s ease-in 3.1s forwards;
+}
+/* แสดงพร้อมกันไม่เกิน 2 อัน (อันใหม่สุดอยู่ล่าง) */
+.toast-item:nth-last-child(n + 3) { display: none; }
+
+/* ตอนเปิดหน้าต่าง: ลงไปทับแถบเครื่องมือ (โดนฉากหลังบังอยู่แล้ว) และแสดงเฉพาะอันล่าสุด
+   ให้พอดีพื้นที่ --toast-zone ที่ .modal-backdrop เว้นไว้ จึงไม่ทับปุ่มใน footer */
+body:has(.modal-backdrop:not(.hidden)) #toastContainer { bottom: var(--edge); }
+body:has(.modal-backdrop:not(.hidden)) .toast-item:not(:last-child) { display: none; }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-out {
+  to { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-item, .modal-card { animation: none; }
+  .left-panels, .right-panels, .collapse-caret::before, .drawer-toggle-btn .icon, .meter-fill { transition: none; }
+}
+
+/* โทนตามชนิดข้อความ (event toast { tone }) + ตัวนับเมื่อข้อความเดิมซ้ำ */
+.toast-item { display: flex; align-items: center; gap: var(--sp-2); }
+.toast-item.tone-ok { border-left-color: var(--ok); }
+.toast-item.tone-warn { border-left-color: var(--warn); }
+.toast-item.tone-danger { border-left-color: var(--danger); }
+.toast-item.tone-info { border-left-color: var(--info); }
+.toast-count {
+  flex-shrink: 0;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--muted-soft);
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+}
+.toast-count[hidden] { display: none; }

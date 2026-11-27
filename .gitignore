@@ -1,0 +1,32 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+/build
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+
+# env files: keys live in .env.local (never commit); the example is committed
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# local tooling output
+/.playwright-mcp/
+
+# ภาพตรวจที่สคริปต์ภาพสร้างใหม่ทุกครั้ง (scripts/art)
+/scripts/art/atlas.debug.png
+/scripts/art/ground.preview.png

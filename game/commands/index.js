@@ -1,0 +1,64 @@
+// ทางเดียวที่ UI และสมอง AI ใช้เปลี่ยนสถานะเกม: executeCommand(kingdomId, type, params, { source })
+// - ตรวจเงื่อนไขทั้งหมดใน handler (ไม่พึ่งการ disable ปุ่มใน UI)
+// - source: 'player' จะแสดง toast ผลลัพธ์ | 'ai' จะไม่แสดง toast (AI บันทึก log เอง)
+// - dryRun: true = ตรวจอย่างเดียว ห้ามแก้ state (สมอง AI ใช้เช็คว่าทำได้ไหม)
+//
+// handler: (ctx, params) => { ok: boolean, reason?: string, message?: string, sfx?: string, data?: any }
+//   ctx = simulation.context() + { kingdomId, kingdom, source, dryRun }
+//   reason (ไทย) เมื่อทำไม่ได้ | message (ไทย) เมื่อทำสำเร็จ จะถูกบันทึกลง eventLogs ให้อัตโนมัติ
+import { gameState } from '@/game/core/state';
+import { emit, EVENTS } from '@/game/core/events';
+import { pushEventLog } from '@/game/core/logs';
+import { simulation } from '@/game/sim/Simulation';
+
+const handlers = Object.create(null);
+
+/** ลงทะเบียนหลายคำสั่งพร้อมกัน: registerCommands({ build: fn, inviteImmigrant: fn }) */
+export function registerCommands(map) {
+  for (const [type, fn] of Object.entries(map || {})) {
+    if (typeof fn !== 'function') throw new Error(`command ${type} ต้องเป็นฟังก์ชัน`);
+    handlers[type] = fn;
+  }
+}
+
+export const listCommands = () => Object.keys(handlers);
+
+/**
+ * @param {string} kingdomId
+ * @param {string} type
+ * @param {object} [params]
+ * @param {{ source?: 'player'|'ai', dryRun?: boolean }} [options]
+ * @returns {{ ok: boolean, reason?: string, message?: string, sfx?: string, data?: any }}
+ */
+export function executeCommand(kingdomId, type, params = {}, options = {}) {
+  const { source = 'player', dryRun = false } = options;
+  const handler = handlers[type];
+  if (!handler) return { ok: false, reason: 'ไม่รู้จักคำสั่งนี้' };
+  const kingdom = gameState.kingdoms[kingdomId];
+  if (!kingdom) return { ok: false, reason: 'ไม่พบอาณาจักรนี้' };
+
+  const ctx = { ...simulation.context(), kingdomId, kingdom, source, dryRun };
+  let result;
+  try {
+    result = handler(ctx, params ?? {}) ?? { ok: true };
+  } catch (err) {
+    console.error(`command ${type} error`, err);
+    return { ok: false, reason: 'เกิดข้อผิดพลาดในเกม' };
+  }
+  if (dryRun) return result;
+
+  // คำสั่งของผู้เล่นทำงานนอก step และอาจใช้ ctx.rng (เช่น สงคราม) เก็บ state ไว้ทันที เซฟก่อน step ถัดไปจะได้สุ่มต่อถูก
+  gameState.rngState = simulation.rng.getState();
+  if (result.ok && result.message) pushEventLog(result.message, kingdomId);
+  if (source === 'player') {
+    const message = result.ok ? result.message : result.reason && `⚠️ ${result.reason}`;
+    if (message) emit(EVENTS.TOAST, { message, tone: result.ok ? 'ok' : 'warn', kingdomId });
+  }
+  if (result.ok && result.sfx) emit(EVENTS.SFX, { kind: result.sfx });
+  return result;
+}
+
+/** ตรวจว่าทำคำสั่งนี้ได้ไหม โดยไม่แก้ state */
+export function canExecute(kingdomId, type, params = {}) {
+  return executeCommand(kingdomId, type, params, { source: 'ai', dryRun: true });
+}

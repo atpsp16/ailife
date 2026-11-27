@@ -1,0 +1,160 @@
+/* แถบเครื่องมือล่าง, ปุ่มซูมแผนที่, ปุ่มเปิด/ปิดแถบข้าง, ปุ่มแสดง UI */
+
+/* ---------- แถบล่าง (จัดกลุ่ม คั่นด้วยเส้น) ---------- */
+.bottom-toolbar {
+  grid-area: bottom;
+  justify-self: center;
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px;
+  overflow: hidden;
+}
+/* ตัวเลื่อนแนวนอน (จอแคบ) */
+.toolbar-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.toolbar-scroll::-webkit-scrollbar { display: none; }
+.tool-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; scroll-snap-align: start; }
+
+/* ไล่จางขอบเมื่อมีปุ่มซ่อนอยู่ด้านนั้น: ใช้ scroll-driven animation
+   ถ้าปุ่มพอดีแถบ (เลื่อนไม่ได้) timeline จะไม่ทำงาน ค่าเป็น 0px จึงไม่มี mask */
+@property --fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  .toolbar-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+    animation: toolbar-edge-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes toolbar-edge-fade {
+  0% { --fade-l: 0px; --fade-r: 32px; }
+  6% { --fade-l: 32px; }
+  94% { --fade-r: 32px; }
+  100% { --fade-l: 32px; --fade-r: 0px; }
+}
+.divider { width: 1px; height: 34px; background: var(--border-strong); margin: 0 4px; flex-shrink: 0; }
+
+/* ปุ่มแถบล่าง: ไอคอนบน ข้อความสั้นล่าง (แคบพอให้ทั้งแถบพอดีจอ 1280px) */
+.bottom-toolbar .tool-btn {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 52px;
+  min-height: 48px;
+  padding: 5px 7px 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-meta);
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.bottom-toolbar .tool-btn .icon { width: 18px; height: 18px; color: var(--text-2); transition: color 0.15s; }
+.bottom-toolbar .tool-btn:hover { background: var(--surface-hover); border-color: var(--border); }
+.bottom-toolbar .tool-btn:hover .icon { color: var(--text); }
+.bottom-toolbar .tool-btn.active,
+.bottom-toolbar [data-toggle].active { background: var(--gold-soft); border-color: var(--gold-line); color: var(--gold); }
+.bottom-toolbar .tool-btn.active .icon { color: var(--gold); }
+
+/* ---------- ปุ่มซูม/กล้อง ---------- */
+.map-zoom-controls {
+  grid-area: zoom;
+  justify-self: end;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  pointer-events: auto;
+  background: var(--surface-glass);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-panel);
+}
+.zoom-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--text);
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.zoom-btn .icon { width: 18px; height: 18px; }
+.zoom-btn:hover { background: var(--surface-hover); border-color: var(--border); color: var(--gold); }
+.zoom-badge {
+  padding: 2px 0;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gold);
+  border-top: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
+}
+
+/* ---------- ปุ่มเปิด/ปิดแถบข้าง ---------- */
+.drawer-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3) 0 10px;
+  pointer-events: auto;
+  background: var(--surface-glass);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-panel);
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.drawer-toggle-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.drawer-toggle-btn .icon { width: 14px; height: 14px; color: var(--gold); transition: transform 0.25s var(--ease); }
+#btnToggleLeftSidebar { grid-area: ltog; justify-self: start; }
+#btnToggleRightSidebar { grid-area: rtog; justify-self: end; padding: 0 10px 0 var(--sp-3); }
+/* พับแผงขวาแล้ว: ย้ายปุ่มซูมไปชิดขอบจอ */
+#uiLayer:has(#rightSidebar.collapsed-drawer) .map-zoom-controls { grid-column: 3; }
+
+#uiLayer:has(#leftSidebar.collapsed-drawer) #btnToggleLeftSidebar .icon,
+#uiLayer:has(#rightSidebar.collapsed-drawer) #btnToggleRightSidebar .icon { transform: rotate(180deg); }
+
+/* ---------- ปุ่มแสดง UI (ตอนซ่อน UI) ---------- */
+.floating-restore-btn {
+  position: fixed;
+  right: var(--edge);
+  bottom: var(--edge);
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  background: var(--surface-glass-strong);
+  color: var(--gold);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--r-ctl);
+  font-weight: 600;
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-panel);
+}
+.floating-restore-btn:hover { background: rgba(30, 41, 59, 0.95); }

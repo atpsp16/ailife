@@ -1,0 +1,159 @@
+// ผู้ดูแล: ผู้ช่วย3 — หาที่วางอาคารโดยไม่ปิดทางเดินของเมือง (แก้ QA ข้อ 1: ศาลากลางถูกล้อมจนชาวเมืองติด)
+// กติกา:
+//   1) ลานรอบศาลากลาง (tile.reserved === 'plaza', Chebyshev ≤ plazaRadius) ห้ามสร้าง และเดินได้เสมอ
+//   2) อาคารทุกหลังมี "ประตู" = ช่องเดินได้ที่ติดกัน 4 ทิศ ห้ามสร้างทับประตูของอาคารอื่น
+//   3) อาคารที่กั้นทางจะวางได้ก็ต่อเมื่อไม่ทำให้ช่องเดินได้ช่องไหนถูกตัดขาดจากลาน (เทียบ BFS ก่อน/หลังวาง)
+//   4) ชอบวางชิดเมือง แต่เลี่ยงแนวทางเดินทุก roadSpacing ช่อง เพื่อให้มีถนนในเมือง
+// ฟังก์ชันเหล่านี้ไม่ใช้ RNG (ผลขึ้นกับแผนที่อย่างเดียว) และไม่หักทรัพยากร (เป็นหน้าที่ของ construction)
+import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import {
+  NEIGHBORS4, WALKABLE_BUILDINGS, chebyshev, getTile, isBuildableTile, kingdomBuildings, manhattan, tileIsWalkable, townHallOf,
+} from '@/game/sim/world/grid';
+import { countReachable } from '@/game/sim/world/pathfinding';
+
+const mod = (a, n) => ((a % n) + n) % n;
+
+/** ช่องลานที่เดินได้ช่องแรกของเมือง (จุดเริ่ม BFS ตรวจทางออก) */
+function plazaStart(world, hall) {
+  for (const [dx, dy] of NEIGHBORS4) {
+    const t = getTile(world, hall.gx + dx, hall.gy + dy);
+    if (t && tileIsWalkable(t)) return t;
+  }
+  return null;
+}
+
+/** เลือกประตู: ช่องเดินได้ 4 ทิศรอบ (gx, gy) ที่ใกล้ศาลากลางที่สุด (null ถ้าไม่มี) */
+export function pickDoor(world, gx, gy, hall) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const [dx, dy] of NEIGHBORS4) {
+    const nx = gx + dx, ny = gy + dy;
+    const t = getTile(world, nx, ny);
+    if (!t || !tileIsWalkable(t)) continue;
+    const d = manhattan(nx, ny, hall.gx, hall.gy);
+    if (d < bestDist) { bestDist = d; best = { gx: nx, gy: ny }; }
+  }
+  return best;
+}
+
+/**
+ * หาช่องสำหรับวางอาคาร
+ * @param {object} world
+ * @param {string} kingdomId
+ * @param {string} buildingType
+ * @param {object} worldBalance ctx.balance.world
+ * @returns {{ ok: true, gx: number, gy: number, door: {gx:number, gy:number} } | { ok: false, reason: string }}
+ */
+export function findBuildSite(world, kingdomId, buildingType, worldBalance) {
+  const hall = townHallOf(world, kingdomId);
+  if (!hall) return { ok: false, reason: 'ไม่พบศาลากลางของเมืองนี้' };
+  const { plazaRadius } = worldBalance.town;
+  const { maxRadius, roadSpacing, roadPenalty, maxSiteChecks, checkMargin } = worldBalance.build;
+  const blocksWalking = !WALKABLE_BUILDINGS.has(buildingType);
+  const needsShore = BUILDING_BLUEPRINTS[buildingType]?.placement === 'shore';
+
+  // ประตูของอาคารที่มีอยู่ (ห้ามสร้างทับ)
+  const doorKeys = new Set();
+  for (const b of kingdomBuildings(world, kingdomId)) if (b.door) doorKeys.add(`${b.door.gx},${b.door.gy}`);
+  // อาคารเมืองอื่นที่อยู่ใกล้ก็ห้ามทับประตูเช่นกัน
+  for (let gx = hall.gx - maxRadius - 1; gx <= hall.gx + maxRadius + 1; gx++) {
+    for (let gy = hall.gy - maxRadius - 1; gy <= hall.gy + maxRadius + 1; gy++) {
+      const b = getTile(world, gx, gy)?.building;
+      if (b?.door) doorKeys.add(`${b.door.gx},${b.door.gy}`);
+    }
+  }
+
+  const candidates = [];
+  for (let gx = hall.gx - maxRadius; gx <= hall.gx + maxRadius; gx++) {
+    for (let gy = hall.gy - maxRadius; gy <= hall.gy + maxRadius; gy++) {
+      const t = getTile(world, gx, gy);
+      if (!isBuildableTile(t)) continue;
+      if (chebyshev(gx, gy, hall.gx, hall.gy) <= plazaRadius) continue;
+      // สร้างได้เฉพาะในเขตตัวเอง (การขยายเขตทำผ่านคำสั่ง claimLand / buyLand / conquer ของระบบดินแดน)
+      if (t.owner !== kingdomId) continue;
+      if (doorKeys.has(`${gx},${gy}`)) continue;
+      if (needsShore && !NEIGHBORS4.some(([dx, dy]) => getTile(world, gx + dx, gy + dy)?.terrain === 'water')) continue;
+      const onRoad = mod(gx - hall.gx, roadSpacing) === 0 || mod(gy - hall.gy, roadSpacing) === 0;
+      const score = Math.hypot(gx - hall.gx, gy - hall.gy) + (blocksWalking && onRoad ? roadPenalty : 0);
+      candidates.push({ gx, gy, score });
+    }
+  }
+  if (!candidates.length) {
+    return { ok: false, reason: needsShore ? 'ไม่มีที่ว่างริมน้ำในเขตเมือง' : 'พื้นที่ในเขตเมืองเต็ม ต้องขยายดินแดนก่อน' };
+  }
+  candidates.sort((a, b) => a.score - b.score || a.gx - b.gx || a.gy - b.gy);
+
+  const size = world.grid.length;
+  const reach = Math.min(size - 1, maxRadius + checkMargin);
+  const bounds = {
+    minX: Math.max(0, hall.gx - reach), minY: Math.max(0, hall.gy - reach),
+    maxX: Math.min(size - 1, hall.gx + reach), maxY: Math.min(size - 1, hall.gy + reach),
+  };
+  const start = plazaStart(world, hall);
+  if (!start) return { ok: false, reason: 'ลานศาลากลางถูกปิด' };
+  let baseline = -1;
+
+  let checks = 0;
+  for (const c of candidates) {
+    const door = pickDoor(world, c.gx, c.gy, hall);
+    if (!door) continue;
+    if (!blocksWalking) return { ok: true, gx: c.gx, gy: c.gy, door };
+    if (checks++ >= maxSiteChecks) break;
+    if (baseline < 0) baseline = countReachable(world, start, { bounds });
+    // ช่องที่วางต้องเดินถึงจากลานอยู่แล้ว และวางแล้วต้องหายไปแค่ช่องนั้นช่องเดียว (ไม่มีพื้นที่ไหนถูกตัดขาด)
+    // เมื่อเป็นแบบนี้ ประตู (ช่องเดินได้ที่ติดกัน) ย่อมยังเดินถึงจากลานเสมอ
+    const after = countReachable(world, start, { bounds, blocked: c.gx * size + c.gy });
+    if (after === baseline - 1) return { ok: true, gx: c.gx, gy: c.gy, door };
+  }
+  return { ok: false, reason: 'ไม่มีที่ว่างที่สร้างได้โดยไม่ปิดทางเดินของเมือง' };
+}
+
+/**
+ * วางอาคารลงกริด (ไม่ตรวจเงื่อนไข/ไม่หักทรัพยากร — เรียกหลัง findBuildSite)
+ * @param {object} world
+ * @param {string} kingdomId
+ * @param {string} buildingType
+ * @param {{ gx: number, gy: number, door: {gx:number, gy:number} }} site
+ * @param {{ id: string, claimRadius?: number }} options
+ * @returns {object} Building
+ */
+export function placeBuilding(world, kingdomId, buildingType, site, { id, claimRadius = 0, level = null }) {
+  const tile = getTile(world, site.gx, site.gy);
+  const building = { id, type: buildingType, kingdom: kingdomId, door: { gx: site.door.gx, gy: site.door.gy }, gx: site.gx, gy: site.gy };
+  // อาคารที่มีระดับ (§18) เริ่มที่ระดับที่กำหนด (สร้างใหม่ = 1) | อาคารไม่มีระดับไม่ใส่ฟิลด์นี้ (เซฟ/แฮชเดิมไม่เปลี่ยน)
+  if (level != null) building.level = level;
+  tile.building = building;
+  tile.object = null;
+  // ระบบอื่น (เช่น เศรษฐกิจ) ใช้ตัวเลขนี้เป็น key ของ cache อาคาร — ใครเพิ่ม/ลบ/เปลี่ยนเจ้าของอาคารต้องเพิ่มค่านี้
+  world.buildingsVersion = (world.buildingsVersion || 0) + 1;
+  if (!tile.owner) tile.owner = kingdomId;
+  tile.explored = true;
+  if (claimRadius > 0) {
+    for (let gx = site.gx - claimRadius; gx <= site.gx + claimRadius; gx++) {
+      for (let gy = site.gy - claimRadius; gy <= site.gy + claimRadius; gy++) {
+        const t = getTile(world, gx, gy);
+        if (t && !t.owner && Math.hypot(gx - site.gx, gy - site.gy) <= claimRadius) {
+          t.owner = kingdomId;
+          t.explored = true;
+        }
+      }
+    }
+  }
+  return building;
+}
+
+/** ย้ายชาวเมือง/มอนสเตอร์ที่ยืนบนช่องที่เพิ่งกลายเป็นอาคาร ไปที่ประตู (หรือช่องเดินได้ข้างๆ) */
+export function evictFromTile(world, gx, gy, door) {
+  for (const list of [world.agents ?? [], world.monsters ?? []]) {
+    for (const unit of list) {
+      if (Math.round(unit.gx) === gx && Math.round(unit.gy) === gy) {
+        unit.gx = door.gx;
+        unit.gy = door.gy;
+        if (Array.isArray(unit.path)) unit.path = [];
+      }
+    }
+  }
+}
+
+/** จำนวนเตียงของอาคารชนิดนี้ */
+export const bedsOfType = (type) => BUILDING_BLUEPRINTS[type]?.beds || 0;

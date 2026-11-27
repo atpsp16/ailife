@@ -1,0 +1,427 @@
+/* แผงซ้าย/ขวา: แผงพับได้, แถว key-value, ตารางทรัพยากร, ความคิด AI, แท็บ/รายการเมือง, แชท */
+
+/* ---------- คอลัมน์แผง ---------- */
+.left-panels, .right-panels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+  /* เผื่อพื้นที่ให้เงาไม่ถูกตัด */
+  margin: -6px;
+  padding: 6px;
+  transition: transform 0.25s var(--ease), opacity 0.2s ease, visibility 0s linear 0s;
+}
+.left-panels { grid-area: left; }
+.right-panels { grid-area: right; }
+/* พับแล้วซ่อนจริงด้วย visibility (กด Tab ข้ามได้ ไม่หลงไปใน control ที่มองไม่เห็น)
+   หน่วง visibility ไว้จนเลื่อนออกเสร็จ เพื่อให้ยังเห็นแอนิเมชัน */
+.left-panels.collapsed-drawer, .right-panels.collapsed-drawer {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none !important;
+  transition: transform 0.25s var(--ease), opacity 0.2s ease, visibility 0s linear 0.25s;
+}
+.left-panels.collapsed-drawer { transform: translateX(calc(-100% - var(--edge) - 8px)); }
+.right-panels.collapsed-drawer { transform: translateX(calc(100% + var(--edge) + 8px)); }
+.left-panels.collapsed-drawer *, .right-panels.collapsed-drawer * { pointer-events: none !important; }
+
+/* ---------- แผงพับได้ ---------- */
+.side-panel { padding: 10px var(--sp-3) var(--sp-3); flex-shrink: 0; }
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+  margin: -2px -4px var(--sp-2);
+  padding: 0 4px;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+.panel-header:hover .panel-title { color: #fff; }
+.panel-header:hover .collapse-caret { color: var(--gold); }
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-panel);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  transition: color 0.15s;
+}
+.panel-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-icon { color: var(--gold); width: 17px; height: 17px; }
+.panel-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.panel-tools .icon-compact { display: none; }
+
+/* ปุ่มพับแผง (<button aria-expanded>): ซ่อนตัวอักษรที่ engine เขียน (▼/▶) แล้ววาด chevron เอง */
+.collapse-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: var(--ctl-h);
+  margin-right: -4px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  font-size: 0;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+.collapse-caret:hover { background: var(--surface-hover); border-color: var(--border); }
+.collapse-caret::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+.side-panel.is-collapsed { padding-bottom: 10px; }
+.side-panel.is-collapsed .panel-header { margin-bottom: -2px; }
+.side-panel.is-collapsed .collapse-caret::before { transform: translateX(-2px) rotate(-45deg); }
+.side-panel.is-collapsed .panel-body { display: none !important; }
+
+.panel-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* ---------- key-value ---------- */
+.kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: 3px 0;
+  line-height: 1.45;
+}
+.kv-label { color: var(--text-2); white-space: nowrap; }
+.kv-value { color: var(--text); font-weight: 600; text-align: right; min-width: 0; }
+.kv-value strong { font-weight: 700; }
+.kv-list { display: flex; flex-direction: column; border-top: 1px solid var(--divider); padding-top: 6px; }
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--sp-4);
+  row-gap: 0;
+}
+.kv-grid .kv { border-bottom: 1px solid var(--divider); padding: 5px 0; }
+.meta-line { font-size: var(--fs-meta); color: var(--text-3); line-height: 1.5; }
+
+/* ---------- ทรัพยากร ---------- */
+/* ชิปชื่อเมือง: inline-block (ไม่ใช่ inline-flex) เพื่อให้ text-overflow: ellipsis แสดง "…" ได้ */
+.res-chip-name {
+  display: inline-block;
+  max-width: 120px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  line-height: 20px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.res-table { display: flex; flex-direction: column; }
+.res-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 76px;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 32px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: var(--r-ctl);
+}
+.res-row:nth-child(odd) { background: rgba(148, 163, 184, 0.05); }
+.res-icon { font-size: 15px; line-height: 1; text-align: center; }
+.res-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-name small { color: var(--text-3); margin-left: 2px; }
+.res-value { font-weight: 700; font-size: 14px; text-align: right; color: #f9fafb; }
+.rate {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 22px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rate.pos { background: var(--ok-soft); color: var(--ok); }
+.rate.neg { background: var(--danger-soft); color: var(--danger); }
+.rate.neu { background: var(--muted-soft); color: var(--text-2); }
+
+.action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.action-grid .btn { padding: 0 6px; min-width: 0; }
+
+/* ---------- การปกครอง ---------- */
+.gov-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.gov-regime { font-size: 14px; font-weight: 700; }
+.gov-line { color: var(--text); line-height: 1.5; }
+.warn-text { color: var(--warn); }
+
+/* ---------- ความคิด AI ---------- */
+.ai-log-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.k-chip {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-name {
+  color: var(--text-2);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thought-quote {
+  position: relative;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 14px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--info);
+  border-radius: var(--r-ctl);
+}
+.ai-thought-body {
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  color: var(--text);
+  user-select: text;
+}
+.ai-action-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--gold-soft);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+.ai-action-label { font-size: var(--fs-meta); color: var(--text-2); }
+.ai-action-footer strong { color: var(--gold); font-weight: 600; line-height: 1.45; }
+
+/* ---------- แท็บเมือง (engine: .k-tab > .k-dot + .k-name + .k-model) ---------- */
+.kingdom-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
+.k-tab {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  grid-template-areas: "dot name" ". model";
+  align-items: center;
+  column-gap: var(--sp-2);
+  row-gap: 1px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface-raised);
+  color: var(--text-2);
+  text-align: left;
+  font-size: var(--fs-body);
+  line-height: 1.3;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.k-tab:hover { background: rgba(51, 65, 85, 0.7); color: var(--text); }
+.k-tab .k-dot { grid-area: dot; }
+.k-tab .k-name { grid-area: name; font-weight: 600; color: inherit; }
+.k-tab .k-model { grid-area: model; }
+.k-tab.active {
+  border-color: var(--k-color, var(--gold));
+  background: color-mix(in srgb, var(--k-color, #fbbf24) 20%, rgba(15, 23, 42, 0.6));
+  color: #fff;
+  box-shadow: 0 0 0 1px var(--k-color, var(--gold)) inset;
+}
+
+.k-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--k-color, var(--text-3));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k-color, #6b7280) 25%, transparent);
+  flex-shrink: 0;
+}
+.k-name { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.k-model {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.k-pop { font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
+
+/* ---------- รายการเมือง (engine: .k-status-item > .k-dot .k-name .k-model .k-pop .pill) ---------- */
+.k-status-list { display: flex; flex-direction: column; gap: 4px; }
+/* 2 แถว: ชื่อเมืองได้เต็มแถวบน (ไม่ถูกจำนวนคน/ป้ายสถานะเบียด) | โมเดล + จำนวนคนอยู่แถวล่าง */
+.k-status-item {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dot name  pill"
+    ".   model pop";
+  align-items: center;
+  column-gap: var(--sp-2);
+  row-gap: 1px;
+  min-height: 44px;
+  padding: 5px var(--sp-2);
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.k-status-item:hover { background: var(--surface-hover); }
+.k-status-item.active {
+  background: color-mix(in srgb, var(--k-color, #fbbf24) 16%, transparent);
+  border-color: color-mix(in srgb, var(--k-color, #fbbf24) 45%, transparent);
+}
+.k-status-item .k-dot { grid-area: dot; }
+.k-status-item .k-name { grid-area: name; }
+.k-status-item .k-model { grid-area: model; }
+.k-status-item .k-pop { grid-area: pop; justify-self: end; }
+/* กันป้ายสถานะยาว (เช่น error จากผู้ให้บริการ) ดันชื่อเมืองหายหรือล้นแผง ข้อความเต็มอยู่ใน title
+   ใช้ inline-block เพื่อให้แสดง "…" ได้ (inline-flex ของ .pill ไม่รองรับ text-overflow) */
+.k-status-item .pill {
+  grid-area: pill;
+  justify-self: end;
+  display: inline-block;
+  max-width: 120px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  line-height: 20px;
+  min-height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#thoughtSourceBadge { display: inline-block; max-width: 100%; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- แชท (engine: .chat-msg[--k-color] > .chat-sender .chat-text .chat-meta) ---------- */
+.chat-feed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 2px;
+  user-select: text;
+}
+.chat-feed-box:empty::before {
+  content: 'ยังไม่มีบทสนทนา';
+  display: block;
+  padding: var(--sp-3);
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-ctl);
+}
+.chat-msg {
+  padding: 6px 10px;
+  border-left: 3px solid var(--k-color, var(--border-strong));
+  border-radius: 6px var(--r-ctl) var(--r-ctl) 6px;
+  background: var(--surface-raised);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+/* คอลัมน์ meta หดได้ (minmax 0) และตัดด้วย "…" — ชื่อโมเดลยาวจะไม่เบียดชื่อผู้ส่งหายหรือดันข้อความล้นการ์ด */
+.chat-msg:has(.chat-sender) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
+  grid-template-areas: "sender meta" "text text";
+  column-gap: var(--sp-2);
+}
+.chat-sender {
+  grid-area: sender;
+  /* สีเมืองผสมขาวเล็กน้อย ให้ผ่าน contrast แม้สีเมืองจะเข้ม (เช่นน้ำเงิน #3b82f6) */
+  color: color-mix(in srgb, var(--k-color, var(--gold)) 75%, #fff);
+  font-weight: 600;
+  font-size: var(--fs-meta);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-text { grid-area: text; color: var(--text); overflow-wrap: anywhere; }
+.chat-meta {
+  grid-area: meta;
+  justify-self: end;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-input-row { display: flex; gap: 6px; }
+.chat-input-row input { flex: 1; min-width: 0; min-height: var(--ctl-h); }
+
+/* ---------- เพิ่มเติม: บุคลิก/เจ้าของ, ป้าย "คุณ", แผนของ AI ---------- */
+.k-persona { font-family: inherit; font-size: var(--fs-meta); }
+.k-you {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+.ai-why-btn { margin-left: auto; min-height: 28px; padding: 0 8px; }
+.ai-plan { font-size: var(--fs-meta); color: var(--text-2); line-height: 1.4; }
+.ai-plan:empty { display: none; }
+.ai-why-btn { min-height: var(--ctl-h); }
+
+/* ป้ายหัวแผงการปกครอง: ค้างค่าจ้าง + ไม่สงบ (ตัดบรรทัดได้ในแผงแคบ) */
+.gov-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+/* .pill ตั้ง display: inline-flex ซึ่งชนะ [hidden] ของเบราว์เซอร์ ต้องซ่อนเอง */
+.pill[hidden] { display: none; }
+/* ชื่อระบอบไม่ตัดกลางคำ: ถ้าที่ไม่พอ ป้าย (ค้างค่าจ้าง/ไม่สงบ) ลงบรรทัดใหม่แทน */
+.gov-head { flex-wrap: wrap; row-gap: 4px; }
+.gov-regime { white-space: nowrap; }
+
+/* ---------- แชทผู้เล่น (ENGINE.md §17) ---------- */
+.chat-msg.is-player {
+  border-left-color: var(--gold);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.1), var(--surface-raised) 60%);
+}
+.chat-msg.is-player .chat-sender { color: var(--gold); }
+/* เมือง AI ตอบข้อความของผู้เล่นคนนี้ (entry.to = อาณาจักรตัวเอง) */
+.chat-msg.is-reply-me { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.35); }
+.chat-msg.is-reply-me .chat-meta { color: var(--gold); }
+.chat-compose { display: flex; flex-direction: column; gap: 6px; }
+.chat-to { display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--text-2); }
+.chat-to select { flex: 1; width: auto; min-width: 0; min-height: 30px; padding-top: 3px; padding-bottom: 3px; font-size: var(--fs-meta); }
