@@ -5,7 +5,7 @@ import { executeCommand } from '@/game/commands';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { BALANCE } from '@/game/config/balance';
 import * as health from '@/game/sim/systems/health';
-import { guildInfo, guildSystem, pickHuntTask, spawnMonster } from '@/game/sim/systems/guild';
+import { guildInfo, guildSystem, lastRaid, pickHuntTask, spawnMonster } from '@/game/sim/systems/guild';
 import { foodNeedPerDay, storageCap } from '@/game/sim/systems/economy';
 import { simulation } from '@/game/sim/Simulation';
 import { addAgent, freshGame, placeBuilding, registerEconSystems } from './helpers/econWorld.js';
@@ -208,6 +208,11 @@ describe('ความปลอดภัยของเมือง (สมด�
     // สรุปครั้งเดียวต่อคืน
     simulation.runMinutes(120);
     expect(gameState.kingdomLogs.K1.filter((l) => l.text.startsWith('🐺'))).toHaveLength(1);
+    // lastRaid (UI): คืนนี้ยังนับเป็นคืนปัจจุบันถึงเที่ยง หลังเที่ยงไม่ใช่แล้ว
+    expect(lastRaid(gameState, 'K1')).toEqual({ stolen: Math.ceil(box.stolen), cap, night: box.night, current: true });
+    simulation.runMinutes(4 * 60);
+    expect(lastRaid(gameState, 'K1').current).toBe(false);
+    expect(lastRaid(gameState, 'K2')).toBe(null);
   });
 
   it('ไม่บุกเมืองก่อนวันที่กำหนด และไม่บุกเมืองที่คนน้อย', () => {

@@ -298,6 +298,35 @@
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: none; }
 }
+/* จอกว้าง (≥901px — ผู้ใช้สั่ง "เมนูที่กดเปิดด้านล่างให้ขึ้นทางซ้ายจอ"): แผงชิดซ้าย ใต้แถวบนถึงเหนือแถบหมวด สูงเต็มที่ว่าง
+   เลื่อนเข้าจากซ้าย แผนที่ตรงกลาง/ขวายังคลิกได้ | drawer.js ใส่ data-map-inset="left" ให้การ์ดตอนเปิด (กล้อง/โหมดวางใช้พื้นที่ที่เหลือ) */
+@media (min-width: 901px) {
+  :root { --a-drawer-w: clamp(360px, 32vw, 440px); }
+  .modal-backdrop.is-drawer {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: calc(var(--hud-top-h, 120px) + 8px) var(--a-edge) calc(var(--a-edge) + var(--a-bar-h) + 12px);
+  }
+  .modal-backdrop.is-drawer .modal-card {
+    width: var(--a-drawer-w);
+    max-width: 100%;
+    max-height: none;
+    height: 100%;
+    animation: drawer-left 0.18s var(--ease);
+  }
+  .modal-backdrop.is-drawer .modal-body { padding: 14px 16px 18px; }
+  /* การ์ดข้อมูลสิ่งที่คลิก (ซ้ายล่าง) ย้ายไปชิดขวาของแผง ไม่ทับกัน */
+  body:has(.modal-backdrop.is-drawer:not(.hidden)) .inspect-card { left: calc(var(--a-edge) + var(--a-drawer-w) + 12px); }
+  /* toast: กลางพื้นที่แผนที่ที่เหลือ (ระหว่างแผงซ้ายกับคอลัมน์ขวา) เหนือแถบหมวด */
+  body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer {
+    left: calc((var(--a-drawer-w) + 100vw - var(--a-col-w)) / 2);
+    max-width: calc(100vw - var(--a-drawer-w) - var(--a-col-w) - 64px);
+  }
+}
+@keyframes drawer-left {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop.is-drawer .modal-card { animation: none; }
 }
@@ -454,8 +483,7 @@
 .column-toggle { position: relative; }
 .column-toggle .cat-badge { top: -8px; right: -8px; }
 
-/* toast: ลอยเหนือแถบหมวด | เปิดลิ้นชักอยู่ = ย้ายขึ้นไปใต้แถบบน ไม่ทับลิ้นชัก */
-body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 104px; bottom: auto; }
+/* toast: ลอยเหนือแถบหมวด | เปิดลิ้นชัก: จอกว้าง = กลางพื้นที่แผนที่ที่เหลือ (ด้านบน), จอแคบ = บนสุด (ด้านล่าง) */
 
 /* จอ ≤1360px: ชิปทรัพยากรชิดขึ้น ให้แถบพอดีบรรทัดเดียวข้างการ์ดเวลา */
 @media (max-width: 1360px) {
@@ -476,7 +504,6 @@ body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 104px; b
   .hud-a .top-bar { flex-wrap: wrap; }
   .cat-btn { width: 92px; height: 66px; font-size: 14px; }
   .cat-btn.is-menu { width: 76px; }
-  .modal-backdrop.is-drawer { padding-right: var(--a-edge); }
   /* แถบหมวดกว้างจนถึงมุมซ้าย → ยกการ์ดข้อมูลขึ้นเหนือแถบ */
   .inspect-card { bottom: calc(var(--a-edge) + var(--a-bar-h) + 12px); }
 }
@@ -549,7 +576,7 @@ body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 104px; b
   #uiLayer.hud-a:has(#inspectCard:not([hidden])) .map-zoom-controls { display: none; }
   /* คอลัมน์ขวา (sheet) ไม่สูงเกินใต้แถวบน */
   .right-column { max-height: calc(100% - var(--hud-top-h, 120px) - var(--a-edge) - var(--a-bar-h) - 20px); }
-  body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 8px; }
+  body:has(.modal-backdrop.is-drawer:not(.hidden)) #toastContainer { top: 8px; bottom: auto; }
 }
 
 /* ≤900px: การ์ดเวลาเหลือแถวเดียว [นาฬิกา วัน | ⏸ 1x 2x 4x] เต็มกว้าง */

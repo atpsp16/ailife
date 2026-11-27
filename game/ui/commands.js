@@ -61,13 +61,21 @@ export function runCommandWithValue(type, baseParams, key, value) {
 
 /**
  * ปุ่ม "📍 เลือกที่วาง" (§19): ปิดหน้าต่าง → โหมดวางอาคารของผู้ช่วย4 (game/engine/input.js startPlacement)
- * เลือกช่อง → build { buildingType, gx, gy } (ตรวจกติกาครบที่เอนจิ้น) | ยกเลิก → เปิดหน้าต่างเดิมกลับ (reopenId เช่น shopModal:build)
- * import แบบ dynamic: กัน import วน (modals ↔ commands) และไม่พังถ้าโหมดวางยังไม่พร้อม
+ * เลือกช่อง → build { buildingType, gx, gy } (ตรวจกติกาครบที่เอนจิ้น) | ยกเลิก → เปิดแผงสร้างกลับ (reopenId เช่น shopModal:build)
+ * วางเสร็จ: จอกว้างเปิดแผงสร้างกลับ (สร้างต่อหลายหลังได้ทันที) | มือถือเปิดกลับเฉพาะตอนสร้างไม่สำเร็จ (สำเร็จ = ให้เห็นอาคารใหม่บนแผนที่)
+ * แผงสร้าง = ลิ้นชักหมวดของผู้ช่วย1 (game/ui/drawer.js reopenBuildDrawer) ถ้าไม่มีใช้หน้าต่างเดิม (openModal)
+ * import แบบ dynamic: กัน import วน (modals ↔ commands) และไม่พังถ้าโหมดวาง/ลิ้นชักยังไม่พร้อม
  */
-export function pickBuildSite(buildingType, reopenId = 'shopModal') {
+export function pickBuildSite(buildingType, reopenId = 'shopModal:build') {
   const type = String(buildingType ?? '');
   if (!type || typeof document === 'undefined') return undefined;
-  const reopenShop = () => import('@/game/ui/modals').then((m) => m['openModal']?.(String(reopenId || 'shopModal')));
+  const id = String(reopenId || 'shopModal:build');
+  // ลิ้นชักสร้างเปิดแท็บ build เสมอ (ปุ่มจากหน้าต่างอาคารแบบไม่มีแท็บส่ง 'shopModal' มา)
+  const drawerId = id === 'shopModal' ? 'shopModal:build' : id;
+  const reopenShop = () => import('@/game/ui/drawer').then((d) => (typeof d['reopenBuildDrawer'] === 'function'
+    ? d['reopenBuildDrawer'](drawerId)
+    : import('@/game/ui/modals').then((m) => m['openModal']?.(id))));
+  const narrow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches;
   document.getElementById('genericModal')?.classList.add('hidden');
   return import('@/game/engine/input').then((input) => {
     const start = input['startPlacement'];
@@ -76,7 +84,10 @@ export function pickBuildSite(buildingType, reopenId = 'shopModal') {
       return undefined;
     }
     const started = start(type, {
-      onPick: (pick) => runCommand('build', { buildingType: type, gx: pick?.gx, gy: pick?.gy }),
+      onPick: (pick) => runCommand('build', { buildingType: type, gx: pick?.gx, gy: pick?.gy }).then((result) => {
+        if (!narrow() || !result?.ok) reopenShop();
+        return result;
+      }),
       onCancel: reopenShop,
     });
     if (started === false) reopenShop();

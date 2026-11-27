@@ -338,6 +338,18 @@ function damageMonster(ctx, m, amount, kId) {
 //   night = เลขคืน (นับจากเที่ยงวัน: คืนเดียวกันตั้งแต่ 12:00 ถึง 12:00 วันถัดไป) | ledger แหล่ง 'monster' (AI ของผู้ช้วย6 อ่าน econ.lastDay.out.food.monster)
 const nightOf = (minutes) => Math.floor((minutes - 720) / 1440);
 
+/**
+ * อาหารที่ถูกมอนขโมยคืนล่าสุด (pure: อ่าน state อย่างเดียว — UI ใช้ตัวนี้แทนการคิดเลขคืนเอง)
+ * @returns {{ stolen: number, cap: number, night: number, current: boolean } | null}
+ *   current = เป็นคืนปัจจุบัน (คืนหนึ่งนับ 12:00 → 12:00 วันถัดไป) | ยังไม่เคยโดน = null
+ */
+export function lastRaid(state, kId) {
+  const r = state?.kingdoms?.[kId]?.econ?.raid;
+  if (!r || typeof r !== 'object' || typeof r.night !== 'number') return null;
+  const stolen = Number(r.stolen) || 0;
+  return { stolen: Math.ceil(stolen), cap: Number(r.cap) || 0, night: r.night, current: r.night === nightOf(Number(state.minutes) || 0) };
+}
+
 function raidBox(ctx, kId) {
   const k = ctx.state.kingdoms[kId];
   if (!k) return null;

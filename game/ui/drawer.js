@@ -93,6 +93,23 @@ function syncBar() {
     btn.classList.toggle('is-open', open);
     btn.setAttribute('aria-expanded', String(open));
   });
+  syncMapInset();
+}
+
+/**
+ * จอกว้าง: ลิ้นชักเป็นแผงชิดซ้าย → การ์ดของลิ้นชักที่เปิดอยู่ใส่ data-map-inset="left"
+ * (game/world/IsometricWorld.js hudInsets: focusKingdom / ดูทั้งแผนที่ / โหมดวางใช้พื้นที่ที่ไม่ถูกบัง — เปิดแผงเองไม่เลื่อนกล้อง)
+ * จอแคบ (sheet ด้านล่าง) / หน้าต่างกลางจอ / ปิดอยู่ = ไม่ใส่
+ */
+function syncMapInset() {
+  for (const id of ['genericModal', 'hudDrawer']) {
+    const backdrop = $(id);
+    const card = backdrop?.querySelector('.modal-card');
+    if (!card) continue;
+    const on = isShown(backdrop) && backdrop.classList.contains('is-drawer') && !isSmallScreen();
+    if (on && card.getAttribute('data-map-inset') !== 'left') card.setAttribute('data-map-inset', 'left');
+    else if (!on && card.hasAttribute('data-map-inset')) card.removeAttribute('data-map-inset');
+  }
 }
 
 function showSection(name) {
@@ -240,6 +257,7 @@ export function initDrawers() {
       current = null;
       syncBar();
     }
+    syncMapInset();
     // genericModal เปิดเป็นหน้าต่างกลางจอ (ไม่ใช่ลิ้นชัก) → ซ่อนแถบแท็บหมวด
     if (gmOpen && !gm.classList.contains('is-drawer')) {
       const nav = $('genericModalTabs');
@@ -256,6 +274,21 @@ export function initDrawers() {
     if (e.detail !== 'column') toggleRightColumn(false);
     if (e.detail !== 'drawer' && current) closeDrawers();
   });
+  // ขนาดจอเปลี่ยน (หมุนจอ/ย่อหน้าต่าง) → แผงซ้าย ↔ sheet ด้านล่าง
+  window.addEventListener('resize', syncMapInset);
+}
+
+/**
+ * เปิดหน้าต่างอาคารกลับมาหลังโหมดวาง ("📍 เลือกที่วาง" — pickBuildSite ของผู้ช่วย3 เรียกตอนวางเสร็จ/ยกเลิก)
+ * = ลิ้นชักหมวดสร้าง (แผงซ้าย/sheet) แท็บเดิม ไม่ใช่หน้าต่างกลางจอ | เปิดอยู่แล้ว = วาดใหม่ (ไม่สลับปิด)
+ * @param {string} [modalId] id ที่ปุ่มส่งมา เช่น 'shopModal' / 'shopModal:build'
+ */
+export function reopenBuildDrawer(modalId = 'shopModal:build') {
+  const hit = findByModal(String(modalId || 'shopModal:build'));
+  const cat = hit?.cat ?? 'build';
+  const tab = hit?.tab.key ?? 'build';
+  if (current?.cat === cat && isShown($('genericModal'))) return openPanel(findTab(cat, tab)?.modal ?? modalId);
+  return openCategory(cat, tab);
 }
 
 /**

@@ -356,7 +356,8 @@ export function updateUI() {
   setText('clockText', formatClock(minutes));
   setText('dayPhaseBadge', getDayPhaseInfo(minutes).label);
   const autoPaused = !isOnline() && isAutoPaused();
-  const speedText = autoPaused ? '⏸ หยุด (เมนู)' : Number(gameState.speed) === 0 ? 'หยุด' : `${gameState.speed}x`;
+  // ป้ายสั้นพอดีการ์ดเวลา (236px) — คำอธิบายเต็มอยู่ใน tooltip
+  const speedText = autoPaused ? '⏸ เมนู' : Number(gameState.speed) === 0 ? 'หยุด' : `${gameState.speed}x`;
   const speedEl = setText('speedLabel', isOnline() ? `ออนไลน์ • ${speedText}` : speedText);
   if (speedEl) {
     setTone(speedEl, Number(gameState.speed) === 0 ? 'warn' : 'muted');
