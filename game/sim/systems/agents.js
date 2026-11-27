@@ -22,6 +22,7 @@
 // ตัวแปรระดับโมดูลเป็น cache ที่สร้างใหม่ใน onReset เท่านั้น
 import { PROFESSIONS } from '@/game/config/professions';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { MAP_OBJECTS, STONE_TYPES, TREE_TYPES } from '@/game/config/mapObjects';
 import * as economy from '@/game/sim/systems/economy';
 import * as professions from '@/game/sim/systems/professions';
 import * as guild from '@/game/sim/systems/guild';
@@ -29,14 +30,16 @@ import { NEIGHBORS4, getTile, idOrder, kingdomBuildings, tileIsWalkable, townHal
 import { findNearest, findPath, findNearestRanked } from '@/game/sim/world/pathfinding';
 import { buildingById } from '@/game/sim/world/housing';
 
-/** วัตถุบนแผนที่ → ทรัพยากรที่ได้ */
+// วัตถุบนแผนที่มาจาก game/config/mapObjects.js (§20: ต้นไม้/หินหลายหน้าตาตามเขต ให้ทรัพยากรเท่าเดิม)
+/** วัตถุบนแผนที่ → ทรัพยากรที่ได้ ('fish' = ตกปลาจากริมน้ำ) */
 export const OBJECT_RESOURCE = Object.freeze({
-  oak: 'wood', pine: 'wood', jungle_tree: 'wood', stone: 'stone', gold_ore: 'gold', berry: 'food', herb: 'herbs', fish: 'food',
+  ...Object.fromEntries(Object.entries(MAP_OBJECTS).filter(([t]) => t !== 'fish_spot').map(([t, o]) => [t, o.resource])),
+  fish: 'food',
 });
-const OBJECT_GROUP = { oak: 'tree', pine: 'tree', jungle_tree: 'tree', stone: 'ore', gold_ore: 'ore', berry: 'berry', herb: 'herb', fish: 'fish' };
-const TREES = ['oak', 'pine', 'jungle_tree'];
-const JOB_OBJECTS = { woodcutter: TREES, miner: ['stone', 'gold_ore'], forager: ['berry'], herbalist: ['herb'], fisher: ['fish'] };
-const FOCUS_OBJECTS = { food: ['berry', 'fish'], wood: TREES, stone: ['stone'], gold: ['gold_ore'], herbs: ['herb'] };
+const OBJECT_GROUP = { ...Object.fromEntries(Object.entries(MAP_OBJECTS).map(([t, o]) => [t, o.group])), fish: 'fish' };
+const TREES = TREE_TYPES;
+const JOB_OBJECTS = { woodcutter: TREES, miner: [...STONE_TYPES, 'gold_ore'], forager: ['berry'], herbalist: ['herb'], fisher: ['fish'] };
+const FOCUS_OBJECTS = { food: ['berry', 'fish'], wood: TREES, stone: STONE_TYPES, gold: ['gold_ore'], herbs: ['herb'] };
 
 /** งานติดตัวที่เหมาะกับการประจำอาคารแต่ละชนิด (ใช้เลือกคนประจำอาคาร) */
 const BUILDING_JOB = {

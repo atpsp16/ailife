@@ -12,7 +12,6 @@ export const WORLD = {
     minWaterGroup: 3, // กลุ่มน้ำในแผ่นดินที่เล็กกว่านี้กลายเป็นหญ้า
     fishSpotChance: 0.15, // น้ำในแผ่นดิน (ภาพจุดปลามีวงน้ำ+ปลากระโดด 0.45 ดูแน่นเกิน) + จุดปลาไม่ติดกัน 8 ทิศ
     edgeFishSpotChance: 0.08, // วงน้ำรอบขอบแผนที่ (เดิม 45% เห็นเป็นลายเรียงและตกปลาได้ทุกที่ริมขอบ)
-    biomeNoiseScale: 0.09,
     // หน้าผา + น้ำตก (ขนาดเป็นสัดส่วนของ mapSize เทียบกับแผนที่ 48 ช่อง)
     cliffCount: 3,
     cliffRadius: 4.4,
@@ -31,23 +30,53 @@ export const WORLD = {
     cliffRelax: [[0.8, 2], [0.65, 1], [0.5, 0]],
     // เกาะ (หญ้าที่ไม่มีเมืองไหนเดินถึง) ขนาดไม่เกินนี้ถมเป็นน้ำ ใหญ่กว่านี้ขุดทางเชื่อม
     islandFillMax: 12,
+    // ---- 7 เขต (§20 ธีมโอเอซิสทะเลทราย): Voronoi บิดด้วย noise → ผืนธรรมชาติ ขอบกลืนกัน ----
+    // id/ชื่อไทย/เขตที่เริ่มเมืองได้ อยู่ใน game/config/mapObjects.js (BIOMES)
+    biomes: {
+      cellSize: 11, // ระยะห่างโดยประมาณระหว่างใจกลางเขต (ช่อง) บนแผนที่ 48 — แผนที่อื่นปรับตาม √(size/48)
+      warp: 0.14, // บิดขอบเขต ±(สัดส่วน mapSize) → ขอบเป็นคลื่น ไม่ใช่เส้นตรง
+      warpNoiseScale: 0.09,
+      edgeJitter: 1.8, // ขอบหยักละเอียด ±ช่อง (noise ความถี่สูง) → ขอบกลืนกันไม่เป็นเส้น
+      edgeJitterScale: 0.3,
+      townBonus: 2, // เขตของเมืองกว้างกว่าเขตอื่นเล็กน้อย (ระยะถึงใจกลางเมือง − ค่านี้ × size/48)
+      townMargin: 3, // ใจกลางเขตที่อยู่อาศัยไม่ได้ ห่างขอบอาณาเขตเมือง ≥ ค่านี้
+      // เขตที่ต้องมีอย่างน้อย 1 แห่งถ้ามีที่ (วางก่อนเขตสุ่ม) และน้ำหนักสุ่มของเขตที่เหลือ
+      mustHave: ['desert', 'canyon', 'highland', 'saltflat'],
+      weights: { desert: 3, canyon: 2, highland: 2, saltflat: 1.6, savanna: 1.5, jungle: 1.2, oasis: 1 },
+      // ทะเลสาบตามเขต: บวกกับ lakeThreshold (ลบ = น้ำมากขึ้น)
+      lakeShift: { saltflat: -0.09, jungle: -0.06, oasis: -0.03, highland: 0, savanna: 0.02, canyon: 0.05, desert: 0.12 },
+      fishMult: { saltflat: 0 }, // ทะเลสาบเกลือไม่มีปลา (เขตอื่น ×1)
+      // ภูเขา: โอกาสยอมรับตำแหน่งตามเขต (หุบผา = เมซา, ที่ราบสูง = ยอดหิมะ) | ใจกลางเขตภูเขาได้ลองวางก่อน
+      cliffBias: { canyon: 1, highland: 1, desert: 0.35, savanna: 0.25, saltflat: 0.12, oasis: 0.1, jungle: 0.1 },
+      mountainBiomes: ['canyon', 'highland'],
+    },
   },
 
-  // โอกาสเกิดวัตถุบนหญ้าต่อช่อง ตาม biome (รวมกันต้องไม่เกิน 1)
+  // วัตถุบนหญ้าต่อช่องตามเขต (รวมกันต้องไม่เกิน 1) + ชนิดต้นไม้/หินของเขต (หน้าตาต่างกัน ให้ไม้/หินเท่ากัน)
   objects: {
-    mint: { tree: 0.13, stone: 0.05, berry: 0.045, herb: 0.045 },
-    amber: { tree: 0.12, stone: 0.06, berry: 0.045, herb: 0.04 },
-    jungle: { tree: 0.22, stone: 0.04, berry: 0.06, herb: 0.06 },
+    oasis: { tree: 0.11, stone: 0.035, berry: 0.06, herb: 0.05, trees: ['date_palm'] },
+    jungle: { tree: 0.22, stone: 0.03, berry: 0.06, herb: 0.06, trees: ['jungle_tree'] },
+    savanna: { tree: 0.08, stone: 0.07, berry: 0.05, herb: 0.035, trees: ['acacia'] },
+    desert: { tree: 0.035, stone: 0.05, berry: 0, herb: 0.01, trees: ['cactus'] },
+    canyon: { tree: 0.015, stone: 0.1, berry: 0, herb: 0.01, gold: 0.02, trees: ['cactus'] },
+    saltflat: { tree: 0, stone: 0.07, berry: 0, herb: 0, trees: [], stones: ['salt_crystal'] },
+    highland: { tree: 0.14, stone: 0.07, berry: 0.02, herb: 0.05, gold: 0.012, trees: ['olive', 'pine'] },
+    fallbackTree: 'cactus', // เขตที่ไม่มีต้นไม้ (ทุ่งเกลือ) แต่ต้องเติมต้นไม้ใกล้เมือง
     nearCliffOre: 0.35,
     nearCliffGoldShare: 0.35,
   },
 
-  // ปริมาณต่อแหล่ง และวันที่ใช้งอกใหม่ (0 = หมดแล้วหายไปเลย)
+  // ปริมาณต่อแหล่ง และวันที่ใช้งอกใหม่ (0 = หมดแล้วหายไปเลย) — ต้นไม้ทุกชนิดให้ไม้ 1/รอบ ต่างกันแค่ปริมาณต่อต้น
   resources: {
     oak: { amount: 40, regrowDays: 8 },
     pine: { amount: 40, regrowDays: 8 },
     jungle_tree: { amount: 50, regrowDays: 10 },
+    date_palm: { amount: 40, regrowDays: 8 },
+    acacia: { amount: 40, regrowDays: 8 },
+    olive: { amount: 40, regrowDays: 8 },
+    cactus: { amount: 30, regrowDays: 10 }, // ไม้น้อยต่อต้น (ทะเลทรายไม่ใช่เขตเริ่มเมือง)
     stone: { amount: 40, regrowDays: 0 },
+    salt_crystal: { amount: 40, regrowDays: 0 },
     gold_ore: { amount: 24, regrowDays: 0 },
     berry: { amount: 24, regrowDays: 4 },
     herb: { amount: 20, regrowDays: 5 },

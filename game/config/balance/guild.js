@@ -4,12 +4,14 @@ export const GUILD = {
   // ชนิดมอนสเตอร์ (generateWorld ของผู้ช่วย3 อ่านรายการนี้ตอนสร้างโลก)
   //   aggressive = เข้าโจมตีชาวเมืองที่อยู่ใกล้เอง / ไม่ aggressive = สู้กลับเมื่อถูกตีเท่านั้น
   //   weight = โอกาสถูกสุ่มเกิด
+  //   name = ชื่อบนจอ (ธีมทะเลทราย §20) — type คงเดิมเพราะภาพ/เซฟ/โค้ดวาดอ้าง type | เซฟเก่าได้ชื่อใหม่ตอนโหลด (schemas/save.js)
+  //   icon = อีโมจิประจำชนิด แยกจากชื่อ ไม่ต้องตัดออกเวลาเอาชื่อไปต่อในประโยค | desc = คำบรรยายสั้นสำหรับการ์ด/tooltip (ข้อความโดยผู้ช่วย2)
   monsterTypes: [
-    { type: 'slime_blue', name: 'สไลม์พุดดิ้งฟ้า', hp: 25, atk: 3, tier: 'small', aggressive: false, weight: 30 },
-    { type: 'mushroom', name: 'ภูตเห็ดจิ๋ว', hp: 35, atk: 4, tier: 'small', aggressive: false, weight: 25 },
-    { type: 'cloud_puff', name: 'วิญญาณเมฆปุย', hp: 55, atk: 6, tier: 'medium', aggressive: true, weight: 20 },
-    { type: 'baby_drake', name: 'ลูกมังกรน้อย', hp: 80, atk: 9, tier: 'medium', aggressive: true, weight: 15 },
-    { type: 'slime_fire', name: 'ราชาพุดดิ้งส้ม', hp: 140, atk: 14, tier: 'rare', aggressive: true, weight: 10 },
+    { type: 'slime_blue', name: 'สไลม์ทราย', icon: '🟡', desc: 'ก้อนวุ้นสีทรายกลิ้งไปตามเนินทราย ไม่ทำร้ายใครถ้าไม่ไปแหย่', hp: 25, atk: 3, tier: 'small', aggressive: false, weight: 30 },
+    { type: 'mushroom', name: 'ภูตกระบองเพชร', icon: '🌵', desc: 'ภูตตัวจิ๋วหนามทู่ ชอบแอบนั่งในดงกระบองเพชร', hp: 35, atk: 4, tier: 'small', aggressive: false, weight: 25 },
+    { type: 'cloud_puff', name: 'วิญญาณพายุฝุ่น', icon: '🌪️', desc: 'ลมหมุนที่มีชีวิต พัดฝุ่นใส่ชาวเมืองที่ออกไปไกลเมือง', hp: 55, atk: 6, tier: 'medium', aggressive: true, weight: 20 },
+    { type: 'baby_drake', name: 'แมงป่องทรายยักษ์', icon: '🦂', desc: 'หางพิษยาวเท่าคน ออกล่าตอนกลางคืน', hp: 80, atk: 9, tier: 'medium', aggressive: true, weight: 15 },
+    { type: 'slime_fire', name: 'ราชาหนอนทราย', icon: '🪱', desc: 'หนอนยักษ์ใต้ผืนทราย โผล่มาเมื่อไรเนินทรายสะเทือนไปทั้งแถบ', hp: 140, atk: 14, tier: 'rare', aggressive: true, weight: 10 },
   ],
 
   monsters: {

@@ -445,7 +445,7 @@ describe('ป้ายกิจกรรมชาวเมือง (agent.activ
   it('ทุกรหัสได้ป้ายไทยพร้อมอีโมจิ ไม่มีรหัสอังกฤษหลุด', () => {
     const codes = [
       ...Object.keys(ACTIVITY_LABELS),
-      ...['oak', 'pine', 'jungle_tree', 'stone', 'gold_ore', 'berry', 'herb', 'fish'].map((t) => `gather:${t}`),
+      ...['oak', 'pine', 'jungle_tree', 'stone', 'gold_ore', 'berry', 'herb', 'fish', 'fish_spot', 'date_palm', 'acacia', 'olive', 'cactus', 'salt_crystal'].map((t) => `gather:${t}`),
       ...['food', 'wood', 'stone', 'gold', 'herbs', 'crystal'].map((r) => `carry:${r}`),
       ...['farm', 'fishing_dock', 'herb_garden', 'lumber_camp', 'quarry', 'workshop', 'shop', 'restaurant', 'hospital', 'police_station', 'school'].map((b) => `work:${b}`),
       'build:house', 'work:new_building', 'gather:mystery',
@@ -456,6 +456,12 @@ describe('ป้ายกิจกรรมชาวเมือง (agent.activ
       expect(label, code).not.toMatch(/[a-z]{3,}/);
     }
     expect(activityLabel('gather:oak')).toBe('🪓 ไปตัดต้นโอ๊ก');
+    // ธีมโอเอซิส (§20): ชื่อจาก game/config/mapObjects.js ของผู้ช่วย3
+    expect(activityLabel('gather:cactus')).toBe('🪓 ไปตัดกระบองเพชร');
+    expect(activityLabel('gather:date_palm')).toBe('🪓 ไปตัดปาล์มอินทผลัม');
+    expect(activityLabel('gather:salt_crystal')).toBe('⛏️ ไปขุดผลึกเกลือ');
+    expect(activityLabel('gather:berry')).toBe('🫐 ไปเก็บเบอร์รี่');
+    expect(activityLabel('gather:mystery')).toBe('🧺 ออกไปหาของ');
     expect(activityLabel('work:quarry')).toBe('⛏️ สกัดหินที่เหมืองหิน');
     expect(activityLabel('build:house')).toBe('🔨 สร้างบ้าน');
     for (const bad of [undefined, '', 'gather:', 'work:<b>', 'dance', 42]) expect(activityLabel(bad)).toBe(ACTIVITY_LABELS.idle);

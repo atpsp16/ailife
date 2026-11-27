@@ -30,3 +30,4 @@ next-env.d.ts
 # ภาพตรวจที่สคริปต์ภาพสร้างใหม่ทุกครั้ง (scripts/art)
 /scripts/art/atlas.debug.png
 /scripts/art/ground.preview.png
+/scripts/art/pixel.debug.png

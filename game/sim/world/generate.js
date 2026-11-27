@@ -7,6 +7,8 @@
 //   - เริ่มด้วยกระท่อมตามระดับความยาก (อย่างน้อย 1 หลัง) และชาวเมืองได้บ้านตามลำดับ
 //   - มีภูเขาอย่างน้อย 1–2 ลูกแม้มีหลายอาณาจักร (ผ่อนขนาด/ระยะเป็นขั้น) | ไม่มีเกาะที่ไม่มีเมืองไหนเดินถึง
 //   - ทุกอาณาจักรมีแร่ทองที่เดินถึง และทรัพยากรใกล้เมือง (ระยะเดิน ≤ 20) ต่างกันไม่เกิน maxRatio เท่า ต่อชนิด
+//   - §20: 7 เขต (tile.biome) เป็นผืนธรรมชาติขอบกลืนกัน ทุกเมืองเริ่มในเขตอยู่อาศัยได้ (โอเอซิส/สะวันนา/ป่าปาล์ม)
+//     ต้นไม้/หินหน้าตาตามเขต ให้ทรัพยากรเท่าเดิม | ภูเขาเอนไปทางหุบผา/ที่ราบสูง | ทะเลสาบมาก-น้อยตามเขต
 import { BALANCE } from '@/game/config/balance';
 import { createRng, hashSeed } from '@/game/core/rng';
 import { nextId } from '@/game/core/ids';
@@ -17,17 +19,31 @@ import { NEIGHBORS4, chebyshev, getTile, tileIsWalkable } from '@/game/sim/world
 import { countReachable, findPath } from '@/game/sim/world/pathfinding';
 import { findBuildSite, placeBuilding } from '@/game/sim/world/placement';
 import { START_JOBS, createCitizen, pickCitizenName } from '@/game/sim/world/citizens';
+import { BIOME_IDS, HABITABLE_BIOMES, kindOfObject } from '@/game/config/mapObjects';
 import { assignHomes } from '@/game/sim/world/housing';
 
-const TREE_TYPES = new Set(['oak', 'pine', 'jungle_tree']);
-const ORE_TYPES = new Set(['stone', 'gold_ore']);
-/** หมวดทรัพยากรที่การันตีต่อเมือง → ฟังก์ชันตรวจชนิดวัตถุ */
+/** หมวดทรัพยากรที่การันตีต่อเมือง → ฟังก์ชันตรวจชนิดวัตถุ (ชนิด/หมวดมาจาก game/config/mapObjects.js) */
 const CATEGORY_MATCH = {
-  tree: (type) => TREE_TYPES.has(type),
-  stone: (type) => ORE_TYPES.has(type),
+  tree: (type) => kindOfObject(type) === 'tree',
+  stone: (type) => kindOfObject(type) === 'stone' || type === 'gold_ore',
   berry: (type) => type === 'berry',
   herb: (type) => type === 'herb',
 };
+
+/** ต้นไม้ของเขตนี้ (หลายชนิด = สุ่ม) | เขตไม่มีต้นไม้ = fallbackTree */
+function treeOf(biome, W, rng) {
+  const list = W.objects[biome]?.trees;
+  if (!list?.length) return W.objects.fallbackTree ?? 'pine';
+  return list.length === 1 ? list[0] : rng.pick(list);
+}
+/** หินของเขตนี้ (ทุ่งเกลือ = ผลึกเกลือ) */
+function stoneOf(biome, W, rng) {
+  const list = W.objects[biome]?.stones;
+  if (!list?.length) return 'stone';
+  return list.length === 1 ? list[0] : rng.pick(list);
+}
+/** ชนิดวัตถุที่จะวางสำหรับหมวด kind บนช่อง t (เติมตอนการันตี/ความยุติธรรม) */
+const typeForKind = (kind, t, W, rng) => (kind === 'tree' ? treeOf(t.biome, W, rng) : kind === 'stone' ? stoneOf(t.biome, W, rng) : kind);
 
 // ---------------------------------------------------------------------------
 // value noise แบบมี seed (เรียบกว่าการสุ่มรายช่อง ใช้กับ biome และทะเลสาบ)
@@ -96,7 +112,7 @@ function reachableWithin(world, start, center, radius) {
   return out;
 }
 
-const kindOf = (type) => (TREE_TYPES.has(type) ? 'tree' : type);
+const kindOf = (type) => kindOfObject(type);
 const FISH_SPOT = () => ({ type: 'fish_spot', amount: 999, maxAmount: 999 });
 const RING8 = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
 /** บ่อรูปตัว L 3 ช่อง (ไม่มีน้ำช่องเดี่ยว) — ช่องแรก 2 ช่องมีจุดตกปลา */
@@ -202,11 +218,80 @@ function reachDistOf(dist, size, gx, gy) {
 }
 
 /**
+ * แผนที่เขต (§20): ใจกลางเขต = ศาลากลางทุกเมือง (เขตอยู่อาศัยได้ สลับกัน) + จุดสุ่มอื่นๆ ห่างกันราว cellSize
+ * เขตที่อยู่อาศัยไม่ได้วางห่างเขตเมือง | ช่องแต่ละช่องเป็นของใจกลางที่ใกล้ที่สุดหลังบิดพิกัดด้วย noise (ขอบเป็นคลื่น)
+ * เขตเมืองได้โบนัสระยะ (กว้างกว่า) และรัศมีเขตเมืองบังคับเป็นเขตของเมืองเสมอ
+ * @returns {{ at: (gx: number, gy: number) => string, centers: { x: number, y: number, biome: string, town: boolean }[] }}
+ */
+function buildBiomes(rng, spawns, size, W, noiseSeed) {
+  const B = W.map.biomes;
+  const k = size / 48;
+  const cell = B.cellSize * Math.sqrt(k);
+  const habit = rng.shuffle([...HABITABLE_BIOMES]);
+  const centers = spawns.map((sp, i) => ({ x: sp.gx, y: sp.gy, biome: habit[i % habit.length], town: true, bonus: B.townBonus * k }));
+  const harshFree = (x, y) => spawns.every((sp) => Math.hypot(x - sp.gx, y - sp.gy) >= sp.radius + B.townMargin);
+  const spaced = (x, y) => centers.every((c) => Math.hypot(x - c.x, y - c.y) >= cell * 0.75);
+  const weighted = (ids) => {
+    const total = ids.reduce((sum, id) => sum + (B.weights[id] ?? 1), 0);
+    let r = rng.float(0, total);
+    for (const id of ids) { r -= B.weights[id] ?? 1; if (r <= 0) return id; }
+    return ids[ids.length - 1];
+  };
+  const harsh = BIOME_IDS.filter((b) => !HABITABLE_BIOMES.includes(b));
+  // 1) เขตที่ต้องมี: หาที่ห่างเมือง (สุ่มหลายครั้ง ไม่ได้ = แผนที่แน่นเกิน ข้าม)
+  for (const biome of rng.shuffle([...(B.mustHave ?? [])])) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const x = rng.int(1, size - 2), y = rng.int(1, size - 2);
+      if (harshFree(x, y) && spaced(x, y)) { centers.push({ x, y, biome, town: false, bonus: 0 }); break; }
+    }
+  }
+  // 2) เติมเขตสุ่มจนเต็มแผนที่ (ใกล้เมือง = เขตอยู่อาศัยได้เท่านั้น)
+  const target = Math.max(centers.length + 2, Math.round((size / cell) ** 2));
+  for (let attempt = 0; attempt < 600 && centers.length < target; attempt++) {
+    const x = rng.int(0, size - 1), y = rng.int(0, size - 1);
+    if (!spaced(x, y)) continue;
+    const biome = harshFree(x, y) ? weighted([...harsh, ...HABITABLE_BIOMES]) : weighted(HABITABLE_BIOMES);
+    centers.push({ x, y, biome, town: false, bonus: 0 });
+  }
+  // 3) ช่องละเขต: ใจกลางที่ใกล้สุดหลังบิดพิกัด
+  const amp = B.warp * size;
+  const ws = B.warpNoiseScale;
+  const grid = [];
+  for (let gx = 0; gx < size; gx++) {
+    const col = [];
+    for (let gy = 0; gy < size; gy++) {
+      // บิด 2 ชั้น: คลื่นใหญ่ (ผืนเขตไม่เป็นเหลี่ยม) + หยักละเอียด (ขอบกลืนกัน ไม่เป็นเส้นตรงยาว)
+      const js = B.edgeJitterScale ?? 0.3, ja = B.edgeJitter ?? 0;
+      const wx = gx + (fbm(gx * ws + 3.1, gy * ws - 7.7, noiseSeed ^ 0x2b7e1516) - 0.5) * 2 * amp + (valueNoise(gx * js + 41.7, gy * js - 3.3, noiseSeed ^ 0x15881ad7) - 0.5) * 2 * ja;
+      const wy = gy + (fbm(gx * ws - 11.3, gy * ws + 5.9, noiseSeed ^ 0x7e151628) - 0.5) * 2 * amp + (valueNoise(gx * js - 9.1, gy * js + 27.5, noiseSeed ^ 0x3c6ef372) - 0.5) * 2 * ja;
+      let best = null, bestScore = Infinity;
+      for (const c of centers) {
+        const score = Math.hypot(wx - c.x, wy - c.y) - c.bonus;
+        if (score < bestScore) { bestScore = score; best = c; }
+      }
+      col.push(best.biome);
+    }
+    grid.push(col);
+  }
+  // 4) เขตเมืองบังคับ (รัศมีอาณาเขตเริ่มต้น + 1) — เมืองเริ่มในเขตอยู่อาศัยได้เสมอ
+  spawns.forEach((sp, i) => {
+    const r = sp.radius + 1;
+    for (let gx = Math.max(0, sp.gx - r); gx <= Math.min(size - 1, sp.gx + r); gx++) {
+      for (let gy = Math.max(0, sp.gy - r); gy <= Math.min(size - 1, sp.gy + r); gy++) {
+        if (Math.hypot(gx - sp.gx, gy - sp.gy) <= r) grid[gx][gy] = centers[i].biome;
+      }
+    }
+  });
+  return { at: (gx, gy) => grid[gx]?.[gy] ?? 'oasis', centers };
+}
+
+/**
  * วางหน้าผา/ภูเขา: ตามเงื่อนไขเดิมก่อน (ห่างเขตเมือง) ถ้าได้น้อยกว่าขั้นต่ำ ผ่อนรัศมี/ระยะห่างเป็นขั้น
  * แล้วสุดท้ายสแกนทุกตำแหน่งหาช่องว่างระหว่างเมืองที่กว้างที่สุด (แผนที่ 5 อาณาจักรเดิมไม่มีภูเขาเลย)
  */
-function placeCliffs(rng, spawns, size, W, scale) {
+function placeCliffs(rng, spawns, size, W, scale, biomes = null) {
   const M = W.map;
+  const bias = (x, y) => (biomes ? (M.biomes?.cliffBias?.[biomes.at(x, y)] ?? 1) : 1);
   const baseRadius = M.cliffRadius * scale;
   const cliffs = [];
   const fits = (cx, cy, r, clearance) => spawns.every((sp) => Math.hypot(cx - sp.gx, cy - sp.gy) > sp.radius + r + clearance)
@@ -223,7 +308,27 @@ function placeCliffs(rng, spawns, size, W, scale) {
     return false;
   };
   const minR = M.cliffMinRadius ?? 2;
-  for (let i = 0; i < M.cliffCount; i++) randomTry(Math.max(minR, baseRadius), M.cliffClearanceFromTown, 60, true);
+  // ใจกลางเขตภูเขา (หุบผา = เมซา, ที่ราบสูง = ยอดหิมะ) ได้ลองวางก่อน
+  const mountainCenters = (biomes?.centers ?? []).filter((c) => (M.biomes?.mountainBiomes ?? []).includes(c.biome));
+  // (ไม่นับรวมในโควตา cliffCount — หุบผา/ที่ราบสูงมีภูเขาของตัวเองเสมอถ้าวางได้)
+  for (const c of mountainCenters) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const r = Math.max(minR, baseRadius) * rng.float(M.cliffSizeVary?.[0] ?? 1, M.cliffSizeVary?.[1] ?? 1);
+      const cx = Math.round(c.x + rng.float(-2, 2)), cy = Math.round(c.y + rng.float(-2, 2));
+      if (cx < Math.ceil(r) + 2 || cy < Math.ceil(r) + 2 || cx > size - Math.ceil(r) - 3 || cy > size - Math.ceil(r) - 3) continue;
+      if (fits(cx, cy, r, M.cliffClearanceFromTown)) { add(cx, cy, r); break; }
+    }
+  }
+  // ที่เหลือสุ่ม: ยอมรับตามโอกาสของเขต (ทะเลทราย/สะวันนามีบ้าง โอเอซิส/ป่าน้อยมาก)
+  const fromCenters = cliffs.length;
+  for (let i = 0; i < M.cliffCount - Math.min(fromCenters, 1); i++) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const r = Math.max(minR, baseRadius) * rng.float(M.cliffSizeVary?.[0] ?? 1, M.cliffSizeVary?.[1] ?? 1);
+      const cx = rng.int(Math.ceil(r) + 2, size - Math.ceil(r) - 3);
+      const cy = rng.int(Math.ceil(r) + 2, size - Math.ceil(r) - 3);
+      if (fits(cx, cy, r, M.cliffClearanceFromTown) && rng.chance(bias(cx, cy))) { add(cx, cy, r); break; }
+    }
+  }
 
   const minCliffs = size >= (M.cliffLargeMapFrom ?? Infinity) ? (M.cliffMinLarge ?? 1) : (M.cliffMinSmall ?? 0);
   for (const [frac, clearance] of M.cliffRelax ?? []) {
@@ -406,8 +511,7 @@ function balanceNearResources(world, spawns, plazaOf, F, W, clearRadius, rng) {
         }
         for (const t of freeSpots(world, sp, dists[i], F.minDist, F.radius, spawns, clearRadius, rng, opts)) {
           if (need <= 0) break;
-          const type = kind === 'tree' ? (t.biome === 'jungle' ? 'jungle_tree' : rng.chance(0.5) ? 'pine' : 'oak') : kind;
-          t.object = makeObject(type, W);
+          t.object = makeObject(typeForKind(kind, t, W, rng), W);
           need--; added++;
         }
       });
@@ -460,8 +564,9 @@ export function generateWorld(world, options = {}) {
   const noiseSeed = rng.int(0, 0x7fffffff);
   const scale = size / 48;
 
-  // ---- หน้าผา/น้ำตก: วางห่างจากเมือง (ผ่อนเป็นขั้นจนได้ขั้นต่ำ) ----
-  const cliffs = placeCliffs(rng, spawns, size, W, scale);
+  // ---- เขตภูมิประเทศ (§20) แล้วหน้าผา/น้ำตก: วางห่างจากเมือง เอนไปทางเขตภูเขา (ผ่อนเป็นขั้นจนได้ขั้นต่ำ) ----
+  const biomes = buildBiomes(rng, spawns, size, W, noiseSeed);
+  const cliffs = placeCliffs(rng, spawns, size, W, scale, biomes);
   const nearTown = (gx, gy, extra) => spawns.some((s) => chebyshev(gx, gy, s.gx, s.gy) <= W.town.clearRadius + extra);
 
   // ---- ภูมิประเทศ + วัตถุ ----
@@ -471,11 +576,7 @@ export function generateWorld(world, options = {}) {
     for (let gy = 0; gy < size; gy++) {
       const distEdge = Math.min(gx, gy, size - 1 - gx, size - 1 - gy);
       const deco = rng.next();
-      // biome แบบเดิม (ล่าง = ป่า, ขวาบน = ทุ่งอำพัน, ที่เหลือ = ทุ่งมินต์) แต่ขอบเป็นคลื่นจาก noise
-      const wobble = (fbm(gx * W.map.biomeNoiseScale, gy * W.map.biomeNoiseScale, noiseSeed) - 0.5) * size * 0.16;
-      let biome = 'mint';
-      if (gy + wobble >= size * 0.5) biome = 'jungle';
-      else if (gx - wobble > size * 0.52) biome = 'amber';
+      const biome = biomes.at(gx, gy);
 
       let terrain = 'grass';
       let elevation = 0;
@@ -499,27 +600,30 @@ export function generateWorld(world, options = {}) {
       if (terrain === 'grass') {
         const lake = fbm(gx * W.map.lakeNoiseScale + 101.7, gy * W.map.lakeNoiseScale - 33.3, noiseSeed ^ 0x51ed27);
         if (distEdge === 0) terrain = 'water';
-        else if (distEdge > 2 && !nearTown(gx, gy, 3) && lake > W.map.lakeThreshold) terrain = 'water';
+        else if (distEdge > 2 && !nearTown(gx, gy, 3) && lake > W.map.lakeThreshold + (W.map.biomes?.lakeShift?.[biome] ?? 0)) terrain = 'water';
       }
 
       let object = null;
       if (terrain === 'water') {
         // วงน้ำรอบขอบแผนที่: ปลาน้อย (เดิม 45% เห็นเป็นลายเรียงรอบขอบ และตกได้ทุกที่ริมขอบ)
-        const fishHere = rng.chance(distEdge === 0 ? (W.map.edgeFishSpotChance ?? W.map.fishSpotChance) : W.map.fishSpotChance);
+        const fishMult = distEdge === 0 ? 1 : (W.map.biomes?.fishMult?.[biome] ?? 1); // ทะเลสาบเกลือไม่มีปลา
+        const fishHere = rng.chance((distEdge === 0 ? (W.map.edgeFishSpotChance ?? W.map.fishSpotChance) : W.map.fishSpotChance) * fishMult);
         // เว้นระยะ: ไม่วางติดจุดปลาที่สร้างไปแล้ว (ช่องที่ยังไม่สร้างจะเช็คกับช่องนี้ตอนถึงคิวของมัน)
         const prev = grid[gx - 1];
         const touching = (prev && [gy - 1, gy, gy + 1].some((y) => prev[y]?.object?.type === 'fish_spot')) || column[gy - 1]?.object?.type === 'fish_spot';
         if (fishHere && !touching) object = FISH_SPOT();
       } else if (terrain === 'grass') {
         if (nearCliff && rng.chance(W.objects.nearCliffOre)) {
-          object = makeObject(rng.chance(W.objects.nearCliffGoldShare) ? 'gold_ore' : 'stone', W);
+          object = makeObject(rng.chance(W.objects.nearCliffGoldShare) ? 'gold_ore' : stoneOf(biome, W, rng), W);
         } else {
-          const p = W.objects[biome] ?? W.objects.mint;
+          const p = W.objects[biome] ?? W.objects.oasis;
           const r = rng.next();
-          if (r < p.tree) object = makeObject(biome === 'jungle' ? 'jungle_tree' : (rng.chance(0.5) ? 'pine' : 'oak'), W);
-          else if (r < p.tree + p.stone) object = makeObject('stone', W);
-          else if (r < p.tree + p.stone + p.berry) object = makeObject('berry', W);
-          else if (r < p.tree + p.stone + p.berry + p.herb) object = makeObject('herb', W);
+          let acc = p.tree ?? 0;
+          if (r < acc) object = makeObject(treeOf(biome, W, rng), W);
+          else if (r < (acc += p.stone ?? 0)) object = makeObject(stoneOf(biome, W, rng), W);
+          else if (r < (acc += p.berry ?? 0)) object = makeObject('berry', W);
+          else if (r < (acc += p.herb ?? 0)) object = makeObject('herb', W);
+          else if (r < (acc += p.gold ?? 0)) object = makeObject('gold_ore', W);
         }
       }
       column.push({ gx, gy, terrain, biome, deco, elevation, hasWaterfall, object, building: null, owner: null, explored: false, reserved: null });
@@ -612,8 +716,7 @@ export function generateWorld(world, options = {}) {
     for (const [cat, need] of Object.entries(guaranteed)) {
       for (let n = counts[cat]; n < need && free.length; n++) {
         const t = free.pop();
-        const type = cat === 'tree' ? (t.biome === 'jungle' ? 'jungle_tree' : 'oak') : cat;
-        t.object = makeObject(type, W);
+        t.object = makeObject(typeForKind(cat, t, W, rng), W);
       }
     }
   }

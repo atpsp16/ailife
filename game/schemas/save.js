@@ -11,6 +11,8 @@ import { KINGDOM_IDS, KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { AI_MODES, createKingdomObject, DEFAULT_STATE, MAX_KINGDOM_NAME, SAVE_VERSION } from '@/game/core/defaults';
 import { MAIN_QUEST_IDS, QUEST_BASE_KEYS, QUEST_IDS, TIMED_QUEST_IDS, nextQuestId } from '@/game/config/quests';
 import { ACTIVITY_PATTERN } from '@/game/ai/dialogue/activity';
+import { LEGACY_BIOME } from '@/game/config/mapObjects';
+import { BALANCE } from '@/game/config/balance';
 import { dayFloat, START_MINUTES } from '@/game/core/clock';
 import { LOG_LIMITS } from '@/game/core/logs';
 
@@ -340,9 +342,15 @@ const buildingSchema = z.object({
   level: z.number().optional().catch(undefined),
 });
 
+// เขต (ENGINE.md §20 ธีมโอเอซิส): ชื่อเขตเดิม mint → oasis, amber → desert — แปลงเมื่อตัวสร้างแผนที่ใช้เขตใหม่แล้ว
+// (ดูจาก balance.world.objects.oasis ของผู้ช่วย3 — ตาราง LEGACY_BIOME อยู่ใน game/config/mapObjects.js) ก่อนหน้านั้นคงชื่อเดิม ให้เซฟ/โหลดกลางทางได้ผลเท่าเล่นต่อเนื่อง
+export const THEME_BIOMES_LIVE = Boolean(BALANCE.world?.objects?.oasis);
+const DEFAULT_BIOME = THEME_BIOMES_LIVE ? 'oasis' : 'mint';
+const biomeOf = (b) => (THEME_BIOMES_LIVE ? LEGACY_BIOME[b] ?? b : b);
+
 const tileSchema = z.object({
   terrain: z.enum(TERRAINS).catch('grass'),
-  biome: z.string().regex(SLUG).catch('mint'),
+  biome: z.string().regex(SLUG).transform(biomeOf).catch(DEFAULT_BIOME),
   deco: num(0, 0, 1),
   // หน้าผาใช้ balance.world.map.cliffElevation (24) เผื่อไว้กว้างๆ ห้ามบีบจนภูเขาเตี้ยลงหลังโหลด
   elevation: num(0, -64, 64),
@@ -376,6 +384,9 @@ const agentSchema = z.object({
   // กิจกรรมตอนนี้ (รหัสสั้น §19: gather:oak, work:farm, sleep ...) ไม่มี = ระบบตั้งให้ใน step ถัดไป | ผิดรูปแบบ → 'idle'
   activity: z.string().regex(ACTIVITY_PATTERN).optional().catch('idle'),
 });
+
+/** ชื่อมอนสเตอร์ตามชนิด (balance.guild.monsterTypes ของผู้ช้วย5) */
+const MONSTER_NAMES = new Map((BALANCE.guild?.monsterTypes ?? []).map((m) => [m.type, cleanText(m.name, MAX_KINGDOM_NAME)]));
 
 const monsterSchema = z.object({
   type: z.string().regex(SLUG).catch('slime_blue'),
@@ -605,6 +616,11 @@ export function buildFromSaveV5(raw, { passthrough = true } = {}) {
   const common = { size, kingdomSet, passthrough };
   const agents = sanitizeList(rawWorld.agents, agentSchema, { ...common, limit: LIST_LIMITS.agents, kingdomRequired: true });
   const monsters = sanitizeList(rawWorld.monsters, monsterSchema, { ...common, limit: LIST_LIMITS.monsters });
+  // ชื่อมอนสเตอร์ตามชนิดจาก config ปัจจุบัน (ธีมเปลี่ยนชื่อได้โดย type คงเดิม — เซฟเก่าจะได้ชื่อใหม่ §20)
+  for (const m of monsters.list) {
+    const name = MONSTER_NAMES.get(m.type);
+    if (name) m.name = name;
+  }
   const drops = sanitizeList(rawWorld.drops, dropSchema, { ...common, limit: LIST_LIMITS.drops });
 
   const buildings = grid.flat().map((t) => t.building).filter(Boolean);

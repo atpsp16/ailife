@@ -9,6 +9,7 @@ import { NEIGHBORS4, bedsOf, borderTiles, chebyshev, freeBuildSlots, frontierTil
 import { cooldownLeft, getRelation, pendingOffer } from '@/game/sim/systems/diplomacy';
 import { militaryStrength, warOutlook } from '@/game/sim/systems/territory';
 import { aiModeOf, isAutoAi } from '@/game/ai/mode';
+import { resourceOfObject } from '@/game/config/mapObjects';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
@@ -23,7 +24,9 @@ export function daysToWinter(minutes) {
 }
 
 // วัตถุบนแผนที่ → ทรัพยากรที่ชาวเมืองเก็บได้ (ตรงกับ FOCUS_OBJECTS ใน sim/systems/agents.js)
-const SOURCE_OF = { oak: 'wood', pine: 'wood', jungle_tree: 'wood', stone: 'stone', gold_ore: 'gold', berry: 'food', herb: 'herbs' };
+// ชนิดวัตถุ → ทรัพยากร มาจากตารางกลางของผู้ช่วย3 (game/config/mapObjects.js §20) — ต้นไม้/หินชนิดใหม่นับเป็นแหล่งได้เอง
+// จุดตกปลา (ในน้ำ) นับแยกด้านล่าง
+const sourceOf = (type) => (type === 'fish_spot' ? null : resourceOfObject(type));
 
 /**
  * สำรวจแหล่งทรัพยากรที่ชาวเมืองเดินไปเก็บได้จริง: BFS จากศาลากลางผ่านช่องที่เดินได้
@@ -49,7 +52,7 @@ export function surveySources(ctx, kId) {
   while (head < queue.length && head < maxNodes) {
     const [gx, gy, d] = queue[head++];
     const t = world.grid[gx][gy];
-    const res = t.object && t.object.amount > 0 ? SOURCE_OF[t.object.type] : null;
+    const res = t.object && t.object.amount > 0 ? sourceOf(t.object.type) : null;
     if (res && !t.building) { out[res].nodes++; out[res].amount += t.object.amount; }
     for (const [dx, dy] of NEIGHBORS4) {
       const nx = gx + dx, ny = gy + dy;

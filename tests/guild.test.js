@@ -201,13 +201,13 @@ describe('ความปลอดภัยของเมือง (สมด�
     const monsterOut = (K().econ.lastDay?.out?.food?.monster || 0) + (K().econ.ledger.out.food?.monster || 0);
     expect(monsterOut).toBeCloseTo(box.stolen, 1); // แหล่ง 'monster' ยังอยู่ (AI อ่าน)
     for (const m of ms) if (world.monsters.includes(m) && m.raiding) expect(m.raidUntil).toBeLessThanOrEqual(gameState.minutes);
-    const log = gameState.kingdomLogs.K1.find((l) => l.text.startsWith('🐺'));
+    const log = gameState.kingdomLogs.K1.find((l) => l.text.startsWith('⚠️ [') && l.text.includes('ขโมยอาหาร'));
     expect(log.text).toContain(`${Math.ceil(box.stolen)} หน่วยเมื่อคืน`);
     expect(log.text).toMatch(/สร้างกิลด์นักผจญภัยหรือสถานีตำรวจ/);
-    expect(toasts.filter((t) => t.message?.startsWith('🐺'))).toEqual([expect.objectContaining({ kingdomId: 'K1', ownerOnly: true, tone: 'warn' })]);
+    expect(toasts.filter((t) => t.message?.startsWith('⚠️ [') && t.message.includes('ขโมยอาหาร'))).toEqual([expect.objectContaining({ kingdomId: 'K1', ownerOnly: true, tone: 'warn' })]);
     // สรุปครั้งเดียวต่อคืน
     simulation.runMinutes(120);
-    expect(gameState.kingdomLogs.K1.filter((l) => l.text.startsWith('🐺'))).toHaveLength(1);
+    expect(gameState.kingdomLogs.K1.filter((l) => l.text.startsWith('⚠️ [') && l.text.includes('ขโมยอาหาร'))).toHaveLength(1);
     // lastRaid (UI): คืนนี้ยังนับเป็นคืนปัจจุบันถึงเที่ยง หลังเที่ยงไม่ใช่แล้ว
     expect(lastRaid(gameState, 'K1')).toEqual({ stolen: Math.ceil(box.stolen), cap, night: box.night, current: true });
     simulation.runMinutes(4 * 60);

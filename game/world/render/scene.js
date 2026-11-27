@@ -9,11 +9,14 @@ import { glowRadius } from '@/game/world/render/objects';
 import { mountainSprite, resourceSprite } from '@/game/render/assets';
 import { monsterAnim } from '@/game/render/monsterAnim';
 import { followTick } from '@/game/render/camera';
+import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 
 export class SceneRenderer {
   render(ctx, width, height, overlays) {
     // กล้องตามชาวเมือง (camera.js) ก่อนวาดพื้นและคำนวณส่วนที่อยู่บนจอ
+    // ชุดพิกเซล: ซูมที่ยังไม่อยู่บนขั้นปัดเข้าขั้นก่อน (pixelZoom.js)
+    snapCameraZoom(this.camera, width, height);
     followTick(this);
     const dayPhase = getDayPhaseInfo(gameState.minutes);
     const grid = this.grid;
@@ -45,7 +48,8 @@ export class SceneRenderer {
     this.drawGround(ctx, width, height, overlays, isWinter);
 
     ctx.save();
-    ctx.translate(width / 2 + this.camera.x, this.camera.y);
+    // ชุดพิกเซล: จุดกำเนิดโลกปัดเต็มพิกเซลจอ ตรงกับภาพพื้น
+    ctx.translate(snapScreen(width / 2 + this.camera.x), snapScreen(this.camera.y));
     ctx.scale(this.camera.zoom, this.camera.zoom);
 
     const ht = this.hoveredTile;

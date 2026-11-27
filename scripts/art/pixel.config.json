@@ -1,0 +1,958 @@
+{
+  "scale": 0.5,
+  "pixel": true,
+  "block": 8,
+  "palette": "source-pixel/palette.json",
+  "srcDir": "source-pixel",
+  "out": "../../public/assets/pixel",
+  "sprites": [
+    {
+      "name": "tile.desert.v1",
+      "src": "G1-ground-a.png",
+      "pick": 0,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.desert.v2",
+      "src": "G1-ground-a.png",
+      "pick": 3,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.desert.v1"
+    },
+    {
+      "name": "tile.desert.v3",
+      "src": "G1-ground-a.png",
+      "pick": 6,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.desert.v1"
+    },
+    {
+      "name": "tile.oasis.v1",
+      "src": "G1-ground-a.png",
+      "pick": 1,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.oasis.v2",
+      "src": "G1-ground-a.png",
+      "pick": 4,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.oasis.v1"
+    },
+    {
+      "name": "tile.oasis.v3",
+      "src": "G1-ground-a.png",
+      "pick": 7,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.oasis.v1"
+    },
+    {
+      "name": "tile.savanna.v1",
+      "src": "G1-ground-a.png",
+      "pick": 2,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.savanna.v2",
+      "src": "G1-ground-a.png",
+      "pick": 5,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.savanna.v1"
+    },
+    {
+      "name": "tile.savanna.v3",
+      "src": "G1-ground-a.png",
+      "pick": 8,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.savanna.v1"
+    },
+    {
+      "name": "tile.jungle.v1",
+      "src": "G2-ground-b.png",
+      "pick": 0,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.jungle.v2",
+      "src": "G2-ground-b.png",
+      "pick": 3,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.jungle.v1"
+    },
+    {
+      "name": "tile.jungle.v3",
+      "src": "G2-ground-b.png",
+      "pick": 6,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.jungle.v1"
+    },
+    {
+      "name": "tile.canyon.v1",
+      "src": "G2-ground-b.png",
+      "pick": 1,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.canyon.v2",
+      "src": "G2-ground-b.png",
+      "pick": 4,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.canyon.v1"
+    },
+    {
+      "name": "tile.canyon.v3",
+      "src": "G2-ground-b.png",
+      "pick": 7,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.canyon.v1"
+    },
+    {
+      "name": "tile.highland.v1",
+      "src": "G2-ground-b.png",
+      "pick": 2,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.highland.v2",
+      "src": "G2-ground-b.png",
+      "pick": 5,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.highland.v1"
+    },
+    {
+      "name": "tile.highland.v3",
+      "src": "G2-ground-b.png",
+      "pick": 8,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.highland.v1"
+    },
+    {
+      "name": "tile.saltflat.v1",
+      "src": "G3-ground-c.png",
+      "pick": 0,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.saltflat.v2",
+      "src": "G3-ground-c.png",
+      "pick": 3,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.saltflat.v1"
+    },
+    {
+      "name": "tile.saltflat.v3",
+      "src": "G3-ground-c.png",
+      "pick": 6,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.saltflat.v1"
+    },
+    {
+      "name": "tile.plaza.v1",
+      "src": "G3-ground-c.png",
+      "pick": 1,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.plaza.v2",
+      "src": "G3-ground-c.png",
+      "pick": 4,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.plaza.v1"
+    },
+    {
+      "name": "tile.plaza.v3",
+      "src": "G3-ground-c.png",
+      "pick": 7,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.plaza.v1"
+    },
+    {
+      "name": "tile.water.f1",
+      "src": "G3-ground-c.png",
+      "pick": 2,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.water.f2",
+      "src": "G3-ground-c.png",
+      "pick": 5,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.water.f1"
+    },
+    {
+      "name": "tile.water.f3",
+      "src": "G3-ground-c.png",
+      "pick": 8,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none",
+      "unify": "tile.water.f1"
+    },
+    {
+      "name": "tile.desert.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 0,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.oasis.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 3,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.jungle.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 6,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.savanna.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 1,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.canyon.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 4,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.saltflat.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 7,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.highland.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 2,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.plaza.v1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 5,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "tile.water.f1.winter",
+      "src": "G4-ground-winter.png",
+      "pick": 8,
+      "kind": "tile",
+      "mask": "tile",
+      "door": "none"
+    },
+    {
+      "name": "building.townhall.K1",
+      "src": "B1-townhalls.png",
+      "pick": 0,
+      "kind": "tile"
+    },
+    {
+      "name": "building.townhall.K2",
+      "src": "B1-townhalls.png",
+      "pick": 1,
+      "kind": "tile"
+    },
+    {
+      "name": "building.townhall.K3",
+      "src": "B1-townhalls.png",
+      "pick": 2,
+      "kind": "tile"
+    },
+    {
+      "name": "building.townhall.K4",
+      "src": "B1-townhalls.png",
+      "pick": 3,
+      "kind": "tile"
+    },
+    {
+      "name": "building.townhall.K5",
+      "src": "B1-townhalls.png",
+      "pick": 4,
+      "kind": "tile"
+    },
+    {
+      "name": "building.house.L1",
+      "src": "B2-homes.png",
+      "pick": 0,
+      "kind": "tile"
+    },
+    {
+      "name": "building.house.L2",
+      "src": "B2-homes.png",
+      "pick": 1,
+      "kind": "tile"
+    },
+    {
+      "name": "building.house.L3",
+      "src": "B2-homes.png",
+      "pick": 2,
+      "kind": "tile"
+    },
+    {
+      "name": "building.house.L4",
+      "src": "B2-homes.png",
+      "pick": 3,
+      "kind": "tile"
+    },
+    {
+      "name": "building.farm",
+      "src": "B2-homes.png",
+      "pick": 4,
+      "kind": "tile"
+    },
+    {
+      "name": "building.fishing_dock",
+      "src": "B2-homes.png",
+      "pick": 5,
+      "kind": "tile"
+    },
+    {
+      "name": "building.herb_garden",
+      "src": "B3-production.png",
+      "pick": 0,
+      "kind": "tile"
+    },
+    {
+      "name": "building.lumber_camp",
+      "src": "B3-production.png",
+      "pick": 1,
+      "kind": "tile"
+    },
+    {
+      "name": "building.quarry",
+      "src": "B3-production.png",
+      "pick": 2,
+      "kind": "tile"
+    },
+    {
+      "name": "building.workshop",
+      "src": "B3-production.png",
+      "pick": 3,
+      "kind": "tile"
+    },
+    {
+      "name": "building.warehouse",
+      "src": "B3-production.png",
+      "pick": 4,
+      "kind": "tile"
+    },
+    {
+      "name": "building.shop",
+      "src": "B3-production.png",
+      "pick": 5,
+      "kind": "tile"
+    },
+    {
+      "name": "building.restaurant",
+      "src": "B4-services.png",
+      "pick": 0,
+      "kind": "tile"
+    },
+    {
+      "name": "building.hospital",
+      "src": "B4-services.png",
+      "pick": 1,
+      "kind": "tile"
+    },
+    {
+      "name": "building.police_station",
+      "src": "B4-services.png",
+      "pick": 2,
+      "kind": "tile"
+    },
+    {
+      "name": "building.school",
+      "src": "B4-services.png",
+      "pick": 3,
+      "kind": "tile"
+    },
+    {
+      "name": "building.guild_hall",
+      "src": "B4-services.png",
+      "pick": 4,
+      "kind": "tile"
+    },
+    {
+      "name": "resource.date_palm",
+      "src": "O1-trees.png",
+      "pick": 0,
+      "kind": "actor",
+      "height": 60
+    },
+    {
+      "name": "resource.jungle_tree",
+      "src": "O1-trees.png",
+      "pick": 1,
+      "kind": "actor",
+      "height": 56
+    },
+    {
+      "name": "resource.acacia",
+      "src": "O1-trees.png",
+      "pick": 2,
+      "kind": "actor",
+      "width": 60
+    },
+    {
+      "name": "resource.olive",
+      "src": "O1-trees.png",
+      "pick": 3,
+      "kind": "actor",
+      "height": 44
+    },
+    {
+      "name": "resource.pine",
+      "src": "O1-trees.png",
+      "pick": 4,
+      "kind": "actor",
+      "height": 56
+    },
+    {
+      "name": "resource.cactus",
+      "src": "O1-trees.png",
+      "pick": 5,
+      "kind": "actor",
+      "height": 44
+    },
+    {
+      "name": "resource.berry",
+      "src": "O2-objects.png",
+      "pick": 0,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "resource.herb",
+      "src": "O2-objects.png",
+      "pick": 2,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "resource.stone",
+      "src": "O2-objects.png",
+      "pick": 4,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "resource.gold_ore",
+      "src": "O2-objects.png",
+      "pick": 6,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "resource.salt_crystal",
+      "src": "O2-objects.png",
+      "pick": 8,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "deco.reeds",
+      "src": "O2-objects.png",
+      "pick": 1,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "deco.bones",
+      "src": "O2-objects.png",
+      "pick": 3,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "drop.small",
+      "src": "O2-objects.png",
+      "pick": 5,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "drop.medium",
+      "src": "O2-objects.png",
+      "pick": 7,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "drop.rare",
+      "src": "O2-objects.png",
+      "pick": 9,
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "resource.fish_spot.f0",
+      "src": "O3-fish.png",
+      "pick": 0,
+      "kind": "actor",
+      "anchorMode": "ring",
+      "width": 40
+    },
+    {
+      "name": "resource.fish_spot.f1",
+      "src": "O3-fish.png",
+      "pick": 1,
+      "kind": "actor",
+      "anchorMode": "ring",
+      "scaleLike": "resource.fish_spot.f0"
+    },
+    {
+      "name": "resource.fish_spot.f2",
+      "src": "O3-fish.png",
+      "pick": 2,
+      "kind": "actor",
+      "anchorMode": "ring",
+      "scaleLike": "resource.fish_spot.f0"
+    },
+    {
+      "name": "resource.fish_spot.f3",
+      "src": "O3-fish.png",
+      "pick": 3,
+      "kind": "actor",
+      "anchorMode": "ring",
+      "scaleLike": "resource.fish_spot.f0"
+    },
+    {
+      "name": "terrain.mountain.canyon.high",
+      "src": "M1-mountains.png",
+      "pick": 0,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.canyon.low",
+      "src": "M1-mountains.png",
+      "pick": 1,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.canyon.fall",
+      "src": "M1-mountains.png",
+      "pick": 2,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.highland.peak",
+      "src": "M1-mountains.png",
+      "pick": 3,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.highland.low",
+      "src": "M1-mountains.png",
+      "pick": 4,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "terrain.mountain.highland.ridge",
+      "src": "M1-mountains.png",
+      "pick": 5,
+      "kind": "tile",
+      "door": "none"
+    },
+    {
+      "name": "monster.slime_blue.f1",
+      "src": "MON-monsters.png",
+      "crop": [
+        0,
+        0,
+        370,
+        250
+      ],
+      "kind": "actor",
+      "width": 28
+    },
+    {
+      "name": "monster.slime_blue.f2",
+      "src": "MON-monsters.png",
+      "crop": [
+        370,
+        0,
+        360,
+        250
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.slime_blue.f1"
+    },
+    {
+      "name": "monster.slime_blue.attack",
+      "src": "MON-monsters.png",
+      "crop": [
+        730,
+        0,
+        392,
+        250
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.slime_blue.f1"
+    },
+    {
+      "name": "monster.mushroom.f1",
+      "src": "MON-monsters.png",
+      "crop": [
+        0,
+        250,
+        370,
+        250
+      ],
+      "kind": "actor",
+      "height": 32
+    },
+    {
+      "name": "monster.mushroom.f2",
+      "src": "MON-monsters.png",
+      "crop": [
+        370,
+        250,
+        360,
+        250
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.mushroom.f1"
+    },
+    {
+      "name": "monster.mushroom.attack",
+      "src": "MON-monsters.png",
+      "crop": [
+        730,
+        250,
+        392,
+        250
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.mushroom.f1"
+    },
+    {
+      "name": "monster.cloud_puff.f1",
+      "src": "MON-monsters.png",
+      "crop": [
+        0,
+        500,
+        370,
+        245
+      ],
+      "kind": "actor",
+      "height": 36
+    },
+    {
+      "name": "monster.cloud_puff.f2",
+      "src": "MON-monsters.png",
+      "crop": [
+        370,
+        500,
+        360,
+        245
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.cloud_puff.f1"
+    },
+    {
+      "name": "monster.cloud_puff.attack",
+      "src": "MON-monsters.png",
+      "crop": [
+        730,
+        500,
+        392,
+        245
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.cloud_puff.f1"
+    },
+    {
+      "name": "monster.baby_drake.f1",
+      "src": "MON-monsters.png",
+      "crop": [
+        0,
+        745,
+        370,
+        260
+      ],
+      "kind": "actor",
+      "width": 48
+    },
+    {
+      "name": "monster.baby_drake.f2",
+      "src": "MON-monsters.png",
+      "crop": [
+        370,
+        745,
+        360,
+        260
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.baby_drake.f1"
+    },
+    {
+      "name": "monster.baby_drake.attack",
+      "src": "MON-monsters.png",
+      "crop": [
+        730,
+        745,
+        392,
+        260
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.baby_drake.f1"
+    },
+    {
+      "name": "monster.slime_fire.f1",
+      "src": "MON-monsters.png",
+      "crop": [
+        0,
+        1005,
+        370,
+        397
+      ],
+      "kind": "actor",
+      "height": 56
+    },
+    {
+      "name": "monster.slime_fire.f2",
+      "src": "MON-monsters.png",
+      "crop": [
+        370,
+        1005,
+        360,
+        397
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.slime_fire.f1"
+    },
+    {
+      "name": "monster.slime_fire.attack",
+      "src": "MON-monsters.png",
+      "crop": [
+        730,
+        1005,
+        392,
+        397
+      ],
+      "kind": "actor",
+      "scaleLike": "monster.slime_fire.f1"
+    },
+    {
+      "char": "char.villager.m1",
+      "src": "chars/villager_m1.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.villager.m2",
+      "src": "chars/villager_m2.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.villager.f1",
+      "src": "chars/villager_f1.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.villager.f2",
+      "src": "chars/villager_f2.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.fisherman.m",
+      "src": "chars/fisher_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.fisherman.f",
+      "src": "chars/fisher_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.herbalist.m",
+      "src": "chars/herbalist_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.herbalist.f",
+      "src": "chars/herbalist_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.chef.m",
+      "src": "chars/chef_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.chef.f",
+      "src": "chars/chef_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.builder_eng.m",
+      "src": "chars/engineer_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.builder_eng.f",
+      "src": "chars/engineer_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.doctor.m",
+      "src": "chars/doctor_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.doctor.f",
+      "src": "chars/doctor_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.police.m",
+      "src": "chars/police_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.police.f",
+      "src": "chars/police_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.barista.m",
+      "src": "chars/barista_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.barista.f",
+      "src": "chars/barista_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.office.m",
+      "src": "chars/treasurer_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.office.f",
+      "src": "chars/treasurer_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.adventurer.m",
+      "src": "chars/adventurer_m.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.adventurer.f",
+      "src": "chars/adventurer_f.png",
+      "poses": 8,
+      "height": 40
+    },
+    {
+      "char": "char.child.boy",
+      "src": "chars/child_boy.png",
+      "poses": 8,
+      "height": 28
+    },
+    {
+      "char": "char.child.girl",
+      "src": "chars/child_girl.png",
+      "poses": 8,
+      "height": 28
+    }
+  ]
+}

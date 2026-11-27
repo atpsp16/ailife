@@ -16,7 +16,9 @@ const RULES = [
   ['insult', [/โง่/, /งี่เง่า/, /ห่วย/, /กาก/, /ไร้ค่า/, /\bstupid\b/, /\bidiot/, /\bdumb\b/, /\bloser\b/, /\btrash\b/, /\bsucks?\b/]],
   ['condemn', [/ประณาม/, /ขี้โกง/, /\bcheat/]],
   ['peace', [/สงบศึก/, /คืนดี/, /สันติ/, /ขอโทษ/, /ขออภัย/, /\bsorry\b/, /\bpeace\b/, /\btruce\b/]],
-  ['monster_alert', [/มอนสเตอร์/, /สไลม์/, /มังกร/, /\bmonster/]],
+  // ธีมโอเอซิส (§20): มอนสเตอร์ทะเลทราย สไลม์ทราย/ภูตกระบองเพชร/วิญญาณพายุฝุ่น/แมงป่องทรายยักษ์/ราชาหนอนทราย
+  // ใช้ "ภูต" ไม่ใช้ "กระบองเพชร" เพราะกระบองเพชรเป็นต้นไม้ด้วย ("ไปตัดกระบองเพชร" ไม่ใช่การเตือนภัย)
+  ['monster_alert', [/มอนสเตอร์/, /สไลม์/, /มังกร/, /ภูต/, /แมงป่อง/, /หนอนทราย/, /โกเลม/, /ญิน/, /พายุฝุ่น/, /\bmonster/]],
   ['warn', [/ระวัง/, /เตือน/, /อย่าล้ำ/, /\bwarn/, /\bcareful\b/]],
   ['ally', [/พันธมิตร/, /ร่วมมือ/, /เป็นเพื่อน/, /เป็นมิตร/, /\bally\b/, /\balliance\b/, /\bfriends?\b/]],
   ['propose_land', [/ที่ดิน/, /ดินแดน/, /\bland\b/]],
@@ -32,6 +34,7 @@ const RULES = [
 
 /** intent ที่ classifyPlayerText คืนได้ (ไม่เข้าใจ = 'chat') */
 export const PLAYER_INTENTS = Object.freeze(['threaten', ...RULES.map(([intent]) => intent), 'chat']);
+const MONSTER_WORDS = RULES.find(([intent]) => intent === 'monster_alert')[1];
 
 /** อาณาจักรที่ถูกเอ่ยชื่อเป็นคนแรกในข้อความ (เทียบชื่อปัจจุบันใน state ไม่สนตัวพิมพ์เล็ก/ใหญ่) */
 function mentionedKingdom(lower, state) {
@@ -59,7 +62,9 @@ export function classifyPlayerText(text, state) {
   const target = lower ? mentionedKingdom(lower, state) : null;
   let intent = 'chat';
   if (lower) {
-    if (THREAT.some((re) => re.test(lower))) intent = NEGATION.test(lower) ? 'peace' : 'threaten';
+    // พูดถึงมอนสเตอร์โดยไม่เอ่ยชื่ออาณาจักร = เตือนภัย แม้มีคำว่าบุก/โจมตี ("หนอนทรายบุกแล้ว") — "Solis จะบุก" ยังเป็นขู่
+    if (!target && MONSTER_WORDS.some((re) => re.test(lower))) intent = 'monster_alert';
+    else if (THREAT.some((re) => re.test(lower))) intent = NEGATION.test(lower) ? 'peace' : 'threaten';
     else intent = RULES.find(([, words]) => words.some((re) => re.test(lower)))?.[0] ?? 'chat';
   }
   return target ? { intent, target } : { intent };

@@ -3,8 +3,9 @@ import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { computeDoorMasks, doorStepPoints, DOORSTEP_COLORS, forEachDoorStep } from '@/game/render/doors';
 import { gridToScreen, isRaisedMountain } from '@/game/render/iso';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
+import { biomeLook } from '@/game/render/biomeLook';
 import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
-import { drawFishShadow, drawSprite, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, mountainFlip, mountainSprite, resourceSprite, spritesVersion } from '@/game/render/assets';
+import { drawFishShadow, drawSprite, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainFlip, mountainSprite, resourceSprite, spritesVersion, waterTileFrame } from '@/game/render/assets';
 
 // พื้นผิวพื้น (assets.js loadGroundTextures) เป็น CanvasPattern ต่อ context ปูแบบพิกัดโลก (ตรงกับ Pixi GroundLayer)
 const patternCache = new WeakMap();
@@ -53,6 +54,7 @@ export class GroundRenderer {
     const key = `${N}|${isWinter ? 1 : 0}|${overlays.fog ? 1 : 0}|${overlays.grid ? 1 : 0}|${overlays.territory ? 1 : 0}|${spritesVersion()}`;
     const gc = this.groundCache;
     const sameWorld = gc && gc.key === key && gc.gridRef === this.grid;
+    // ชุดพิกเซล: ภาพพื้นวาดที่ซูมขั้นพอดี (pixelZoom.js) ภาพ cache จึงวางตรงพิกเซลจอเสมอ
     const zooming = now - (this.lastZoomChangeAt || 0) < 200;
 
     let useCache = false;
@@ -114,6 +116,9 @@ export class GroundRenderer {
     if (tile.object?.type === 'fish_spot') s += 2000;
     if (overlays.fog && tile.explored) s += 4000;
     if (overlays.territory && tile.owner && KINGDOM_SPAWNS[tile.owner]) s += 10000 * (tile.owner.charCodeAt(tile.owner.length - 1) - 47);
+    // ชุดพิกเซล: เส้นเขตแดนเฉพาะด้านที่ติดนอกเขต → ช่องข้างเคียงเปลี่ยนเจ้าของต้องวาดใหม่
+    const border = this.borderMask(tile.gx, tile.gy, overlays);
+    if (border) s += 100000000 * border;
     if (tile.reserved === 'plaza') s += 100000;
     const door = this.doorMasks?.[tile.gx * this.grid.length + tile.gy];
     if (door) s += 200000 * door;
@@ -210,6 +215,12 @@ export class GroundRenderer {
         const tile = this.grid[gx][gy];
         if (overlays.fog && !tile.explored) continue;
         const pos = gridToScreen(gx, gy);
+        // ชุดพิกเซล: ผิวน้ำเปลี่ยนเฟรมทั้งช่อง → ซ่อมทั้งช่อง + ช่องด้านหน้าที่ทับ เฉพาะตอนเฟรมเปลี่ยน (animateGroundCache)
+        if (tile.terrain === 'water' && isPixelArt() && waterTileFrame(0)) {
+          const rect = this.snapToCachePixels(this.tileBounds(gx, gy, overlays));
+          list.push({ pixelWater: true, gx, gy, tile, pos, rect, front: this.frontTilesOver(gx, gy, rect, overlays, false) });
+          continue;
+        }
         // น้ำแบบพื้นผิว (ไม่มีขีดคลื่น) → ช่องที่ไม่มีแหล่งปลาไม่มีอะไรขยับ ไม่ต้องวาดซ่อมทุกเฟรม (แหล่งปลามีเงาปลาว่าย)
         if (tile.terrain === 'water' && groundImage('water') && tile.object?.type !== 'fish_spot') continue;
         if (tile.terrain === 'water') {
@@ -232,14 +243,22 @@ export class GroundRenderer {
     const gc = this.groundCache;
     const ctx = gc.ctx;
     const t = this.animTime;
+    const wf = isPixelArt() ? waterTileFrame(t, isWinter) : null;
+    const waterChanged = !!wf && wf !== gc.waterFrame;
+    if (wf) gc.waterFrame = wf;
     for (const a of gc.anim) {
       const r = a.rect;
+      // ผิวน้ำชุดพิกเซล: วาดใหม่เฉพาะตอนเปลี่ยนเฟรม (ช่องนี้ก่อน แล้วช่องด้านหน้าที่ทับ ตามลำดับเดิม) | แหล่งปลามีเงาปลาว่ายทุกเฟรม
+      if (a.pixelWater && !waterChanged && a.tile.object?.type !== 'fish_spot') continue;
       // ซ่อมเฉพาะในกรอบ r (วงเงาแหล่งปลาเกินกรอบเล็กน้อย ถ้าไม่ clip จะเข้มขึ้นทุกเฟรม)
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
       ctx.clip();
-      if (a.water && a.front.length === 0) {
+      if (a.pixelWater) {
+        this.drawGroundTile(ctx, a.gx, a.gy, overlays, isWinter, t);
+        for (const [tx, ty] of a.front) this.drawGroundTile(ctx, tx, ty, overlays, isWinter, t);
+      } else if (a.water && a.front.length === 0) {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(r.x, r.y, r.w, r.h);
         this.drawWaterAnim(ctx, a.gx, a.gy, a.tile, a.pos, t);
@@ -263,7 +282,9 @@ export class GroundRenderer {
     }
 
     const texture = groundPattern(ctx, groundTextureName(tile, isWinter));
-    if (tile.terrain === 'water') {
+    if (isPixelArt() && this.drawPixelGroundTile(ctx, tile, gx, gy, pos, overlays, isWinter, animTime)) {
+      // พื้นชุดพิกเซล (ประตู/เขตแดนวาดต่อด้านล่าง)
+    } else if (tile.terrain === 'water') {
       this.drawExtrudedTile(ctx, pos.x, pos.y + 4, texture || '#38bdf8', '#0284c7', '#0369a1', overlays.grid ? 'rgba(255,255,255,0.12)' : null);
       const shore = this.shoreMasks?.[gx * this.grid.length + gy];
       if (shore) this.drawShore(ctx, pos.x, pos.y, gx, gy, shore, isWinter);
@@ -280,11 +301,8 @@ export class GroundRenderer {
         this.drawPlazaTile(ctx, pos.x, pos.y, isWinter, leftDirt, rightDirt, overlays.grid ? 'rgba(15, 23, 42, 0.12)' : null);
       }
     } else {
-      let topCol = '#86efac';
-      if (isWinter) topCol = '#e2e8f0';
-      else if (tile.biome === 'jungle') topCol = (gx + gy) % 2 === 0 ? '#34d399' : '#10b981';
-      else if (tile.biome === 'amber') topCol = (gx + gy) % 2 === 0 ? '#fde047' : '#facc15';
-      else topCol = (gx + gy) % 2 === 0 ? '#86efac' : '#6ee7b7';
+      const look = biomeLook(tile.biome);
+      const topCol = isWinter ? '#e2e8f0' : (gx + gy) % 2 === 0 ? look.a : look.b;
 
       const leftDirt = isWinter ? '#94a3b8' : '#b3826d';
       const rightDirt = isWinter ? '#64748b' : '#8f6250';
@@ -293,7 +311,7 @@ export class GroundRenderer {
 
       // จุดตกแต่งเฉพาะพื้นสีเรียบ (พื้นผิวมีรายละเอียดในตัวแล้ว)
       if (!texture && !tile.object && !tile.building && tile.deco > 0.78) {
-        ctx.fillStyle = isWinter ? '#ffffff' : tile.biome === 'jungle' ? '#047857' : '#fef08a';
+        ctx.fillStyle = isWinter ? '#ffffff' : look.deco;
         ctx.beginPath(); ctx.arc(pos.x - 3, pos.y + 14, 1.8, 0, Math.PI * 2); ctx.fill();
       }
     }
@@ -303,8 +321,56 @@ export class GroundRenderer {
 
     if (overlays.territory && tile.owner && KINGDOM_SPAWNS[tile.owner]) {
       const kCfg = KINGDOM_SPAWNS[tile.owner];
-      this.drawFlatDiamond(ctx, pos.x, pos.y, `${kCfg.color}33`, kCfg.border);
+      if (isPixelArt()) {
+        // ชุดพิกเซล: สีจางทั้งผืน + เส้นเฉพาะด้านที่ติดนอกเขต (ตรงกับ Pixi GroundLayer)
+        this.drawFlatDiamond(ctx, pos.x, pos.y, `${kCfg.color}24`, null);
+        const border = this.borderMask(gx, gy, overlays);
+        if (border) {
+          const T = [pos.x, pos.y], R = [pos.x + TILE_W / 2, pos.y + TILE_H / 2], B = [pos.x, pos.y + TILE_H], L = [pos.x - TILE_W / 2, pos.y + TILE_H / 2];
+          ctx.strokeStyle = kCfg.border;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (const [p, q, bit] of [[T, R, 1], [L, T, 2], [R, B, 4], [B, L, 8]]) if (border & bit) { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+          ctx.stroke();
+        }
+      } else {
+        this.drawFlatDiamond(ctx, pos.x, pos.y, `${kCfg.color}33`, kCfg.border);
+      }
     }
+  }
+
+  // ชุดพิกเซล: บิตด้านของช่องที่ติดช่องนอกเขต (บนขวา gy-1 = 1 | บนซ้าย gx-1 = 2 | ล่างขวา gx+1 = 4 | ล่างซ้าย gy+1 = 8)
+  borderMask(gx, gy, overlays) {
+    if (!overlays.territory || !isPixelArt()) return 0;
+    const owner = this.grid[gx][gy].owner;
+    if (!owner || !KINGDOM_SPAWNS[owner]) return 0;
+    let m = 0;
+    if (this.grid[gx]?.[gy - 1]?.owner !== owner) m |= 1;
+    if (this.grid[gx - 1]?.[gy]?.owner !== owner) m |= 2;
+    if (this.grid[gx + 1]?.[gy]?.owner !== owner) m |= 4;
+    if (this.grid[gx]?.[gy + 1]?.owner !== owner) m |= 8;
+    return m;
+  }
+
+  /**
+   * ช่องพื้นชุดพิกเซล (ตรงกับ Pixi GroundLayer drawPixelTile): ภาพช่องจาก atlas จุดยึดกลางช่อง (x, y + 16)
+   * น้ำ = ภาพเฟรมตามเวลา ต่ำกว่าพื้น 4 + ฟองตลิ่ง + เงาปลา | ภูเขาที่มีภาพ = พื้นของเขตใต้ภาพ | คืน false = วาดแบบเดิม
+   */
+  drawPixelGroundTile(ctx, tile, gx, gy, pos, overlays, isWinter, animTime) {
+    if (tile.terrain === 'water') {
+      const f = waterTileFrame(animTime, isWinter);
+      if (!f) return false;
+      // (ฟองตลิ่งแบบเส้นนุ่มไม่ใช้กับชุดพิกเซล: ขอบตลิ่งเห็นจากระดับน้ำที่ต่ำกว่าอยู่แล้ว — ฟองพิกเซลเป็นขั้นถัดไป)
+      drawSprite(ctx, f, pos.x, pos.y + TILE_H / 2 + 4);
+      this.drawWaterAnim(ctx, gx, gy, tile, pos, animTime);
+      return true;
+    }
+    if (tile.terrain === 'mountain' && !mountainSprite(this.grid, gx, gy)) return false;
+    const f = groundTileFrame(tile, gx, gy, isWinter);
+    if (!f) return false;
+    drawSprite(ctx, f, pos.x, pos.y + TILE_H / 2);
+    if (overlays.grid) this.drawFlatDiamond(ctx, pos.x, pos.y, null, 'rgba(15, 23, 42, 0.12)');
+    return true;
   }
 
   // แผ่นหินหน้าประตูอาคาร (game/render/doors.js) ตรงกับ Pixi GroundLayer
@@ -356,8 +422,8 @@ export class GroundRenderer {
       ctx.beginPath(); ctx.ellipse(pos.x, pos.y + 16, 12, 5.5, 0, 0, Math.PI * 2); ctx.fill();
     }
 
-    // ขีดคลื่นสีขาวเฉพาะน้ำสีเรียบ (พื้นผิวน้ำมีลายคลื่นในตัว)
-    if (!groundImage('water')) {
+    // ขีดคลื่นสีขาวเฉพาะน้ำสีเรียบ (พื้นผิวน้ำ / ภาพน้ำชุดพิกเซลมีลายคลื่นในตัว)
+    if (!groundImage('water') && !waterTileFrame(0)) {
       const wave = Math.sin(animTime * 2.5 + gx * 0.7 + gy * 0.5) * 1.5;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.lineWidth = 1.2;

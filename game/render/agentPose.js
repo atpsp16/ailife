@@ -1,3 +1,5 @@
+import { isPixelArt } from '@/game/render/assets';
+
 // ============================================================================
 // ท่าทางชาวเมืองต่อเฟรม (ใช้ร่วมกัน Canvas2D characters.js และ Pixi actors.js ให้ขยับเหมือนกัน)
 // - เดิน: สลับท่า walkA/walkB ตามจังหวะก้าว (sin(walkPhase·1.4)) ตัวยกขึ้นเบาๆ ≤ 0.9 หน่วยโลก ยอดอยู่กลางแต่ละก้าว
@@ -5,6 +7,8 @@
 // - ทำงาน: ไม่ยกตัว โยกเอียงซ้ายขวาเล็กน้อย + ย่อตัวลง ~3% ช้าๆ ~1.6 ครั้ง/วินาที เฟสต่างกันต่อคน (จาก id)
 // - ยืนเฉย: นิ่ง
 // ไม่แตะข้อมูลเกม (walkPhase จาก sim / positionSmoother, animTime จากลูปวาด)
+// ชุดพิกเซลอาร์ต (assets.js isPixelArt): ไม่หมุน/ไม่ย่อ (ภาพพิกเซลจะเพี้ยน) — เดินยกตัวทีละ 1 พิกเซลศิลป์ (2 หน่วยโลก)
+//   กลางก้าว | ทำงานสลับท่า workA ↔ idle ~2.4 ครั้ง/วินาที
 // ============================================================================
 
 const TAU = Math.PI * 2;
@@ -32,15 +36,21 @@ function phaseOf(id) {
 }
 
 /**
- * → { moving, working, pose: 'idle'|'walkA'|'walkB', bob, rot, sy, armWave, footStep }
+ * → { moving, working, pose: 'idle'|'walkA'|'walkB'|'workA', bob, rot, sy, armWave, footStep }
  * bob = ยกตัวขึ้น (หน่วยโลก) | rot/sy = เอียง/ย่อรอบจุดเท้า | armWave/footStep = ชิ้นส่วนรูปเวกเตอร์
  */
 export function agentPose(agent, walkPhase = agent.walkPhase, animTime = 0) {
   const moving = agent.state === 'MOVING' || agent.state === 'RETURNING';
   const working = agent.state === 'WORKING';
+  const pixel = isPixelArt();
   if (moving) {
     const step = Math.sin((walkPhase || 0) * 1.4);
-    return { moving, working, pose: step >= 0 ? 'walkA' : 'walkB', bob: Math.abs(step) * WALK_BOB, rot: 0, sy: 1, armWave: 0, footStep: step * 2 };
+    const bob = pixel ? (Math.abs(step) > 0.75 ? 2 : 0) : Math.abs(step) * WALK_BOB;
+    return { moving, working, pose: step >= 0 ? 'walkA' : 'walkB', bob, rot: 0, sy: 1, armWave: 0, footStep: step * 2 };
+  }
+  if (working && pixel) {
+    const a = animTime * WORK_HZ * 1.5 + phaseOf(agent.id);
+    return { moving, working, pose: Math.floor(a) % 2 === 0 ? 'workA' : 'idle', bob: 0, rot: 0, sy: 1, armWave: 0, footStep: 0 };
   }
   if (working) {
     const a = animTime * TAU * WORK_HZ + phaseOf(agent.id);

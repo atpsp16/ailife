@@ -4,7 +4,9 @@ import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { computeDoorMasks, doorStepPoints, DOORSTEP_COLORS, forEachDoorStep } from '@/game/render/doors';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
 import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
-import { drawFishShadow, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, mountainSprite, resourceSprite, spritesVersion } from '@/game/render/assets';
+import { drawFishShadow, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, groundTileFrame, isPixelArt, mountainSprite, resourceSprite, spritesVersion, waterTileFrame } from '@/game/render/assets';
+import { atlasTexture } from '@/game/render/pixi/atlasTextures';
+import { biomeLook } from '@/game/render/biomeLook';
 import { css, mixColor, toHex } from '@/game/render/pixi/colors';
 import { disposeSprite, disposeTree, place, spec } from '@/game/render/pixi/TextureCache';
 import { PLAZA_COLORS } from '@/game/world/render/ground';
@@ -17,6 +19,8 @@ import { PLAZA_COLORS } from '@/game/world/render/ground';
 //   * ถ้ามีช่องด้านหน้าบังได้ (น้ำตก / น้ำหลังภูเขา) จะตัดแถบหลังแนวทแยงของช่องนั้น
 //     แล้ววางส่วนที่ขยับไว้ระหว่างแถบ ช่องด้านหน้า (แถบถัดไป) จึงบังได้ถูกต้องเหมือน ground.js
 //   * ที่เหลือไม่มีอะไรบัง วางไว้ชั้นบนสุดของพื้นรวมกันชุดเดียว (batch เดียว)
+// - ชุดพิกเซลอาร์ต (assets.js isPixelArt): ช่องพื้นเป็นภาพ tile.<เขต>.v1..v3 จาก atlas (Graphics.texture ในแถบเดิม)
+//   ผิวน้ำเป็น Sprite ในชั้นใต้แถบทั้งหมด (waterLayer) สลับเฟรม f1..f3 — ช่องบกที่อยู่สูงกว่าทับขอบน้ำเองตามลำดับ
 // ============================================================================
 
 const HW = TILE_W / 2;
@@ -39,6 +43,18 @@ const C = {
   plazaAWinter: css(PLAZA_COLORS.slabAWinter), plazaBWinter: css(PLAZA_COLORS.slabBWinter), plazaMortarWinter: css(PLAZA_COLORS.mortarWinter),
   stepBase: css(DOORSTEP_COLORS.base), stepTop: css(DOORSTEP_COLORS.top), stepBaseWinter: css(DOORSTEP_COLORS.baseWinter), stepTopWinter: css(DOORSTEP_COLORS.topWinter)
 };
+
+// สีพื้นเรียบต่อเขต (biomeLook.js) แปลงเป็นสี Pixi ครั้งเดียวต่อเขต
+const BIOME_CSS = new Map();
+function biomeCss(biome) {
+  let c = BIOME_CSS.get(biome);
+  if (!c) {
+    const l = biomeLook(biome);
+    c = { a: css(l.a), b: css(l.b), deco: css(l.deco) };
+    BIOME_CSS.set(biome, c);
+  }
+  return c;
+}
 
 const WAVE_COLOR = 0xffffff;
 const FISH_COLOR = 0xfb923c;
@@ -130,9 +146,14 @@ export class GroundLayer {
     this.sigs = null;
     this.ownerIds = new Map();
     this.lastT = NaN;
+    // ผิวน้ำชุดพิกเซล (ใต้แถบพื้นทั้งหมด)
+    this.waterLayer = new Container();
+    this.waterFrame = null;
+    this.isWinter = false;
   }
 
   update(world, overlays, isWinter, t) {
+    this.isWinter = isWinter;
     const grid = world.grid;
     const N = grid.length;
     if (grid !== this.gridRef || N !== this.size) this.layout(grid);
@@ -147,7 +168,7 @@ export class GroundLayer {
     if (key !== this.key) {
       this.key = key;
       for (let gx = 0; gx < N; gx++) {
-        for (let gy = 0; gy < N; gy++) this.sigs[gx * N + gy] = this.tileSig(grid[gx][gy], overlays, doors[gx * N + gy], shores[gx * N + gy]);
+        for (let gy = 0; gy < N; gy++) this.sigs[gx * N + gy] = this.tileSig(grid[gx][gy], overlays, doors[gx * N + gy], shores[gx * N + gy], borderMask(grid, gx, gy, overlays));
       }
       for (const band of this.bands) band.dirty = true;
       animDirty = true;
@@ -157,7 +178,7 @@ export class GroundLayer {
         const col = grid[gx];
         for (let gy = 0; gy < N; gy++) {
           const i = gx * N + gy;
-          const s = this.tileSig(col[gy], overlays, doors[i], shores[i]);
+          const s = this.tileSig(col[gy], overlays, doors[i], shores[i], borderMask(grid, gx, gy, overlays));
           if (sigs[i] !== s) {
             sigs[i] = s;
             this.bands[this.bandOfDiag[gx + gy]].dirty = true;
@@ -175,7 +196,7 @@ export class GroundLayer {
   }
 
   // ข้อมูลที่มีผลต่อหน้าตาพื้นของช่อง (แบบเดียวกับ tileGroundSig ใน ground.js)
-  tileSig(tile, overlays, doorMask = 0, shoreMask = 0) {
+  tileSig(tile, overlays, doorMask = 0, shoreMask = 0, border = 0) {
     let s = tile.terrain.charCodeAt(0);
     if (!tile.object && !tile.building) s += 1000;
     if (tile.object?.type === 'fish_spot') s += 2000;
@@ -188,6 +209,7 @@ export class GroundLayer {
     if (tile.reserved === 'plaza') s += 100000;
     if (doorMask) s += 200000 * doorMask;
     if (shoreMask) s += 4000000 * shoreMask;
+    if (border) s += 100000000 * border;
     return s;
   }
 
@@ -199,7 +221,10 @@ export class GroundLayer {
       disposeTree(band.anim);
     }
     for (const c of this.freeAnim.removeChildren()) disposeSprite(c);
+    for (const c of this.waterLayer.removeChildren()) disposeSprite(c);
     this.root.removeChildren();
+    this.root.addChild(this.waterLayer);
+    this.waterFrame = null;
 
     const N = grid.length;
     this.gridRef = grid;
@@ -250,6 +275,10 @@ export class GroundLayer {
     for (const it of items) {
       const parent = it.occluded ? this.bands[this.bandOfDiag[it.gx + it.gy]].anim : this.freeAnim;
       if (it.water) {
+        it.px = new Sprite(Texture.EMPTY);
+        it.px.roundPixels = true;
+        it.px.visible = false;
+        this.waterLayer.addChild(it.px);
         it.wave = new Sprite(Texture.WHITE);
         it.wave.scale.set(14, 1.2);
         it.wave.alpha = 0.55;
@@ -293,10 +322,12 @@ export class GroundLayer {
     const g = band.g;
     g.clear();
     g.context.batchMode = 'no-batch';
+    // ชุดพิกเซล: ปัดจุดเต็มพิกเซลจอ (ชุดเดิมไม่ปัด เหมือนก่อน) — แถบวาดใหม่ทุกครั้งที่ชุดภาพเปลี่ยน (key มี spritesVersion)
+    g.roundPixels = isPixelArt();
     for (let d = band.d0; d <= band.d1; d++) {
       const gx0 = Math.max(0, d - N + 1);
       const gx1 = Math.min(d, N - 1);
-      for (let gx = gx0; gx <= gx1; gx++) drawTile(g, grid[gx][d - gx], gx, d - gx, overlays, isWinter, this.doorMasks?.[gx * N + d - gx] || 0, grid, this.shoreMasks?.[gx * N + d - gx] || 0);
+      for (let gx = gx0; gx <= gx1; gx++) drawTile(g, grid[gx][d - gx], gx, d - gx, overlays, isWinter, this.doorMasks?.[gx * N + d - gx] || 0, grid, this.shoreMasks?.[gx * N + d - gx] || 0, borderMask(grid, gx, d - gx, overlays));
     }
     band.dirty = false;
   }
@@ -312,8 +343,11 @@ export class GroundLayer {
       const kColor = kCfg ? css(kCfg.color).color : -1;
       it.visible = visible;
       if (it.water) {
+        // ชุดพิกเซล: ผิวน้ำเป็นภาพเฟรม (animate) ไม่มีขีดคลื่น
+        const pixel = isPixelArt() && !!waterTileFrame(0);
+        it.px.visible = visible && pixel;
         // ขีดคลื่นเฉพาะน้ำสีเรียบ (พื้นผิวน้ำมีลายคลื่นและเลื่อนเอง driftWater)
-        it.wave.visible = visible && !groundImage('water');
+        it.wave.visible = visible && !pixel && !groundImage('water');
         it.wave.tint = kColor < 0 ? WAVE_COLOR : mixColor(WAVE_COLOR, kColor, TERRITORY_MIX);
         const hasFish = visible && tile.object?.type === 'fish_spot' && !resourceSprite('fish_spot');
         // แหล่งปลาภาพวาด: sprite เดียวกันแสดงเงาปลาว่ายตอนปลาพัก (animate)
@@ -335,12 +369,27 @@ export class GroundLayer {
       }
     }
     this.lastT = NaN;
+    this.waterFrame = null;
   }
 
   animate(t) {
     if (t === this.lastT) return;
     this.lastT = t;
     driftWater(t);
+    // ผิวน้ำชุดพิกเซล: เปลี่ยน texture ทุกช่องพร้อมกันเฉพาะตอนเฟรมเปลี่ยน (~2 ครั้ง/วินาที)
+    const wf = isPixelArt() ? waterTileFrame(t, this.isWinter) : null;
+    if (wf && wf !== this.waterFrame) {
+      this.waterFrame = wf;
+      const tex = atlasTexture(wf);
+      const k = wf.width / wf.sw;
+      for (const it of this.items) {
+        if (!it.water) continue;
+        it.px.texture = tex;
+        it.px.scale.set(k, k);
+        // ผิวน้ำต่ำกว่าพื้น 4 หน่วย (2 พิกเซลศิลป์) เหมือนพื้นเวกเตอร์ extruded(y + 4)
+        it.px.position.set(it.x + wf.left, it.y + HH + 4 + wf.top);
+      }
+    }
     for (const it of this.items) {
       if (!it.visible) continue;
       if (it.water) {
@@ -372,6 +421,7 @@ export class GroundLayer {
   destroy() {
     for (const c of this.freeAnim.children.slice()) disposeSprite(c);
     for (const band of this.bands) disposeTree(band.anim);
+    for (const c of this.waterLayer.children.slice()) disposeSprite(c);
     this.root.destroy({ children: true });
     this.bands = [];
     this.items = [];
@@ -396,7 +446,39 @@ function drawShore(g, x, y, gx, gy, mask, isWinter) {
   });
 }
 
-function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null, shoreMask = 0) {
+/**
+ * ช่องพื้นชุดพิกเซล: ภาพช่องจาก atlas (จุดยึดกลางช่อง (x, y + 16)) | น้ำ = ผิวน้ำอยู่ใน waterLayer แถบวาดแค่ฟองตลิ่ง
+ * ภูเขาที่มีภาพ: พื้นของเขตใต้ภาพภูเขา (ObjectLayer วาดตัวภูเขา) | คืน false = ไม่มีภาพ ให้วาดแบบเดิม
+ */
+const OPAQUE_FILL = { color: 0xffffff, alpha: 1 };
+function drawPixelTile(g, tile, gx, gy, x, y, overlays, isWinter, shoreMask, grid) {
+  if (tile.terrain === 'water') {
+    // (ฟองตลิ่งแบบเส้นนุ่มไม่ใช้กับชุดพิกเซล ตรงกับ Canvas2D — ฟองพิกเซลเป็นขั้นถัดไป)
+    return !!waterTileFrame(0);
+  }
+  if (tile.terrain === 'mountain' && !mountainSprite(grid, gx, gy)) return false;
+  const f = groundTileFrame(tile, gx, gy, isWinter);
+  if (!f) return false;
+  // GraphicsContext.texture() ใช้ alpha ของ fill ล่าสุด (เขตแดน 0.14 / ฟองตลิ่ง 0.55–0.9) → ตั้งกลับทึบก่อนทุกครั้ง
+  g.setFillStyle(OPAQUE_FILL);
+  g.texture(atlasTexture(f), 0xffffff, x + f.left, y + HH + f.top, f.width, f.height);
+  if (overlays.grid) g.poly([x, y, x + HW, y + HH, x, y + TILE_H, x - HW, y + HH], true).stroke({ width: 1, color: C.grassStroke.color, alpha: C.grassStroke.alpha });
+  return true;
+}
+
+// ชุดพิกเซล: เขตแดนเป็นสีจางทั้งผืน + เส้นขอบเฉพาะด้านที่ติดช่องนอกเขต (ไม่ขีดทุกช่องจนพื้นพิกเซลกลายเป็นตาราง)
+// บิตด้าน (แบบ shore.js): บนขวา gy-1 = 1 | บนซ้าย gx-1 = 2 | ล่างขวา gx+1 = 4 | ล่างซ้าย gy+1 = 8
+const BORDER_DIRS = [[0, -1, 1], [-1, 0, 2], [1, 0, 4], [0, 1, 8]];
+function borderMask(grid, gx, gy, overlays) {
+  if (!overlays.territory || !isPixelArt()) return 0;
+  const owner = grid[gx][gy].owner;
+  if (!owner || !KINGDOM_SPAWNS[owner]) return 0;
+  let m = 0;
+  for (const [dx, dy, bit] of BORDER_DIRS) if (grid[gx + dx]?.[gy + dy]?.owner !== owner) m |= bit;
+  return m;
+}
+
+function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null, shoreMask = 0, border = 0) {
   const x = (gx - gy) * HW;
   const y = (gx + gy) * HH;
 
@@ -406,7 +488,9 @@ function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null
   }
 
   const tex = groundFill(groundTextureName(tile, isWinter));
-  if (tile.terrain === 'water') {
+  if (isPixelArt() && drawPixelTile(g, tile, gx, gy, x, y, overlays, isWinter, shoreMask, grid)) {
+    // พื้นชุดพิกเซล (ประตู/เขตแดนวาดต่อด้านล่างเหมือนเดิม)
+  } else if (tile.terrain === 'water') {
     extruded(g, x, y + 4, tex || C.water, C.waterLeft, C.waterRight, overlays.grid ? C.waterStroke : null);
     // แหล่งปลา: เงาน้ำลึกใต้ปลา (คลื่น/ปลาเป็น sprite วาดทับทีหลัง) ตรงกับ ground.js drawWaterAnim
     if (tile.object?.type === 'fish_spot' && !resourceSprite('fish_spot')) g.ellipse(x, y + 16, 12, 5.5).fill(C.fishShadow);
@@ -430,9 +514,7 @@ function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null
     const even = (gx + gy) % 2 === 0;
     let top;
     if (isWinter) top = C.snow;
-    else if (tile.biome === 'jungle') top = even ? C.jungleA : C.jungleB;
-    else if (tile.biome === 'amber') top = even ? C.amberA : C.amberB;
-    else top = even ? C.mintA : C.mintB;
+    else top = even ? biomeCss(tile.biome).a : biomeCss(tile.biome).b;
     extruded(g, x, y, tex || top,
       isWinter ? C.dirtLeftWinter : C.dirtLeft,
       isWinter ? C.dirtRightWinter : C.dirtRight,
@@ -440,7 +522,7 @@ function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null
 
     // จุดตกแต่งเฉพาะพื้นสีเรียบ (พื้นผิวมีรายละเอียดในตัวแล้ว)
     if (!tex && !tile.object && !tile.building && tile.deco > 0.78) {
-      g.circle(x - 3, y + 14, 1.8).fill(isWinter ? C.decoWinter : tile.biome === 'jungle' ? C.decoJungle : C.decoMint);
+      g.circle(x - 3, y + 14, 1.8).fill(isWinter ? C.decoWinter : biomeCss(tile.biome).deco);
     }
   }
 
@@ -454,7 +536,15 @@ function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null
 
   if (overlays.territory && tile.owner) {
     const kCfg = KINGDOM_SPAWNS[tile.owner];
-    if (kCfg) {
+    if (kCfg && isPixelArt()) {
+      const base = css(kCfg.color);
+      const edge = css(kCfg.border);
+      g.poly([x, y, x + HW, y + HH, x, y + TILE_H, x - HW, y + HH], true).fill({ color: base.color, alpha: TERRITORY_MIX * 0.7 });
+      const T = [x, y], R = [x + HW, y + HH], B = [x, y + TILE_H], L = [x - HW, y + HH];
+      for (const [p, q, bit] of [[T, R, 1], [L, T, 2], [R, B, 4], [B, L, 8]]) {
+        if (border & bit) g.moveTo(p[0], p[1]).lineTo(q[0], q[1]).stroke({ width: 2, color: edge.color, alpha: Math.min(1, edge.alpha + 0.25) });
+      }
+    } else if (kCfg) {
       const base = css(kCfg.color);
       const border = css(kCfg.border);
       g.poly([x, y, x + HW, y + HH, x, y + TILE_H, x - HW, y + HH], true)

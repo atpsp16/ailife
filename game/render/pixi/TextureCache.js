@@ -1,4 +1,5 @@
 import { CanvasSource, Texture } from 'pixi.js';
+import { isPixelArt } from '@/game/render/assets';
 
 // ============================================================================
 // คลังภาพเล็ก (texture) ที่วาดด้วย Canvas2D ครั้งเดียวแล้วใช้กับ Sprite ซ้ำได้ทุกเฟรม
@@ -9,6 +10,8 @@ import { CanvasSource, Texture } from 'pixi.js';
 //   ไล่ออกจากคลังก่อน แล้วขอให้ render group สร้างคำสั่งวาดใหม่ (rebuildRequested) จึงค่อยทำลายจริงในรอบถัดไป
 //   เพราะ batch ของ Pixi อาจยังอ้าง texture เก่าอยู่ (Batcher.checkAndUpdateTexture เปลี่ยน texture ใน batch เดิม
 //   โดยไม่สร้างคำสั่งใหม่) ถ้าทำลายทันทีจะ bind texture ที่ถูกทำลาย → "reading 'addressModeU'" แล้วลูปตาย
+// - ชุดพิกเซลอาร์ต: กรอบภาพปัดเป็นเลขคู่ (1 พิกเซลศิลป์ = 2 หน่วยโลก) พิกเซลศิลป์จึงตรงกริดพิกเซลของ texture พอดี
+//   texture แบบ nearest + Sprite ปัดตำแหน่งเต็มพิกเซลจอ (roundPixels) → ขอบคมทุกตัว
 // ============================================================================
 
 // ขอบเผื่อรอบภาพ (หน่วยพิกเซลโลก) ไม่ให้ขอบ antialias ถูกตัด แม้ซูมเล็กสุด 0.3
@@ -41,12 +44,16 @@ export class TextureCache {
     let e = this.entries.get(key);
     if (e === undefined) {
       const s = factory(arg);
+      const pixel = isPixelArt();
+      const x = pixel ? 2 * Math.floor((s.x - PAD) / 2) : s.x - PAD;
+      const y = pixel ? 2 * Math.floor((s.y - PAD) / 2) : s.y - PAD;
       e = {
         key,
-        x: s.x - PAD,
-        y: s.y - PAD,
-        w: s.w + PAD * 2,
-        h: s.h + PAD * 2,
+        x,
+        y,
+        w: pixel ? 2 * Math.ceil((s.x + s.w + PAD - x) / 2) : s.w + PAD * 2,
+        h: pixel ? 2 * Math.ceil((s.y + s.h + PAD - y) / 2) : s.h + PAD * 2,
+        pixel,
         draw: s.draw,
         persistent,
         used: this.frame,
@@ -125,7 +132,7 @@ export class TextureCache {
       paint(e, s);
       // สร้างด้วย resolution 1 ก่อน (ขนาดพิกเซลตรงกับ canvas เป๊ะ) แล้วค่อยตั้ง resolution
       // ถ้าส่ง resolution ตอนสร้าง pw / s * s อาจคลาดทศนิยมจน Pixi ย่อ canvas ทิ้งไป 1 พิกเซล
-      e.source = new CanvasSource({ resource: e.canvas, resolution: 1 });
+      e.source = new CanvasSource({ resource: e.canvas, resolution: 1, scaleMode: e.pixel ? 'nearest' : 'linear' });
       e.source.resolution = s;
       e.texture = new Texture({ source: e.source, dynamic: true });
     } else {
@@ -191,4 +198,6 @@ export function disposeTree(container) {
 export function place(sprite, entry, x, y) {
   if (sprite.texture !== entry.texture) sprite.texture = entry.texture;
   sprite.position.set(x + entry.x, y + entry.y);
+  // ชุดพิกเซล: ปัดตำแหน่งเต็มพิกเซลจอ (ไม่งั้นตัวที่เดินอยู่ถูกสุ่มตัวอย่างครึ่งพิกเซล ขอบพิกเซลกว้างไม่เท่ากัน)
+  if (entry.pixel && !sprite.roundPixels) sprite.roundPixels = true;
 }

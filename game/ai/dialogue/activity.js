@@ -3,6 +3,7 @@
 //   home sleep school guild flee idle play — ไฟล์นี้แปลงเป็นป้าย "🪓 ไปตัดต้นโอ๊ก" ให้ UI (ผู้ช่วย1) แสดงบนการ์ดชาวเมือง
 // ไม่มี state ไม่ใช้ rng | ผลเป็นข้อความล้วน (UI escapeHtml เอง) | รหัสที่ไม่รู้จักได้ป้าย "ว่างอยู่" เสมอ (ไม่โชว์รหัสอังกฤษ)
 import { BUILDING_INFO } from '@/game/config/buildingNames';
+import { MAP_OBJECTS } from '@/game/config/mapObjects';
 
 export const ACTIVITY_PLAIN = Object.freeze(['home', 'sleep', 'school', 'guild', 'flee', 'idle', 'play']);
 export const ACTIVITY_PREFIXES = Object.freeze(['gather', 'work', 'carry', 'build']);
@@ -19,18 +20,20 @@ export const ACTIVITY_LABELS = Object.freeze({
   play: '🪁 เล่นกับเพื่อน',
 });
 
-// gather:<objectType> — กริยาตามชนิดแหล่ง (ชื่อตรงกับป้ายวัตถุบนแผนที่ใน game/engine/input.js)
-export const GATHER_LABELS = Object.freeze({
-  oak: '🪓 ไปตัดต้นโอ๊ก',
-  pine: '🪓 ไปตัดต้นสน',
-  jungle_tree: '🪓 ไปตัดต้นไม้ป่า',
-  stone: '⛏️ ไปขุดหิน',
-  gold_ore: '⛏️ ไปขุดแร่ทอง',
-  berry: '🫐 ไปเก็บเบอร์รี่',
-  herb: '🌿 ไปเก็บสมุนไพร',
-  fish: '🎣 ไปตกปลา',
-  fish_spot: '🎣 ไปตกปลา',
-});
+// gather:<objectType> — ชื่อวัตถุจากตารางกลาง game/config/mapObjects.js (ผู้ช่วย3) + กริยาตามหมวด (kind)
+// วัตถุชนิดใหม่ของธีมได้ป้ายเองโดยไม่ต้องแก้ไฟล์นี้ เช่น cactus → "🪓 ไปตัดกระบองเพชร"
+const GATHER_VERB = Object.freeze({ tree: '🪓 ไปตัด', stone: '⛏️ ไปขุด', gold_ore: '⛏️ ไปขุด' });
+// พืช/น้ำ ใช้ประโยคเฉพาะ (ชื่อวัตถุ "พุ่มเบอร์รี่"/"ฝูงปลา" ต่อกริยาตรงๆ ไม่เป็นธรรมชาติ)
+const GATHER_SPECIAL = Object.freeze({ berry: '🫐 ไปเก็บเบอร์รี่', herb: '🌿 ไปเก็บสมุนไพร', fish_spot: '🎣 ไปตกปลา', fish: '🎣 ไปตกปลา' });
+
+/** ป้ายตอนไปเก็บวัตถุชนิดนี้ (ไม่รู้จัก → "🧺 ออกไปหาของ") */
+export function gatherLabel(type) {
+  if (GATHER_SPECIAL[type]) return GATHER_SPECIAL[type];
+  const info = MAP_OBJECTS[type];
+  const verb = info && GATHER_VERB[info.kind];
+  return verb ? `${verb}${info.name}` : '🧺 ออกไปหาของ';
+}
+export const GATHER_LABELS = Object.freeze(Object.fromEntries([...Object.keys(MAP_OBJECTS), 'fish'].map((type) => [type, gatherLabel(type)])));
 
 // carry:<resource> — ขนของไปคลัง/ลานเมือง
 export const CARRY_LABELS = Object.freeze({
@@ -71,7 +74,7 @@ export function activityLabel(code) {
   if (typeof code !== 'string' || !ACTIVITY_PATTERN.test(code)) return ACTIVITY_LABELS.idle;
   if (ACTIVITY_LABELS[code]) return ACTIVITY_LABELS[code];
   const [kind, arg] = code.split(':');
-  if (kind === 'gather') return GATHER_LABELS[arg] ?? '🧺 ออกไปหาของ';
+  if (kind === 'gather') return gatherLabel(arg);
   if (kind === 'carry') return CARRY_LABELS[arg] ?? '🧺 ขนของเข้าคลัง';
   if (kind === 'work') return WORK_LABELS[arg] ?? (nameOf(arg) ? `${iconOf(arg)} ทำงานที่${nameOf(arg)}` : '🛠️ ทำงานในเมือง');
   if (kind === 'build') return nameOf(arg) ? `🔨 สร้าง${nameOf(arg)}` : '🔨 ก่อสร้าง';

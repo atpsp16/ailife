@@ -1,7 +1,7 @@
 import { gameState } from '@/game/core/state';
 import { gridToScreen, isVisibleAt, screenToWorld, tileAt, worldToGrid } from '@/game/render/iso';
 import { positionSmoother } from '@/game/render/interp';
-import { buildingSprite, characterFlip, characterSprite, monsterSprite, resourceSprite, spriteAlphaAt, spriteBox, spriteFlip } from '@/game/render/assets';
+import { buildingSprite, characterFlip, characterSprite, monsterSprite, objectLook, resourceSprite, spriteAlphaAt, spriteBox, spriteFlip } from '@/game/render/assets';
 import { doorSide, townhallLabelTop } from '@/game/world/render/objects';
 
 // ============================================================================
@@ -109,7 +109,7 @@ export function hitTest(world, sx, sy, width, height, overlays = gameState.overl
       } else {
         const type = t.object.type;
         const spr = resourceSprite(type);
-        const box = spr ? spriteBox(spr, type === 'fish_spot' ? 20 : 16) : TREES.has(type) ? TREE_BOX : type === 'fish_spot' ? FISH_BOX : SMALL_OBJECT_BOX;
+        const box = spr ? spriteBox(spr, type === 'fish_spot' ? 20 : 16) : TREES.has(objectLook(type)) ? TREE_BOX : type === 'fish_spot' ? FISH_BOX : SMALL_OBJECT_BOX;
         // แหล่งปลาเฟรมเปลี่ยนตลอด ใช้กรอบวงน้ำ | ภาพอื่นนับเฉพาะพิกเซลทึบ
         const hit = inBox(w.x, w.y, a.x, a.y, box) && (type === 'fish_spot' || opaque(spr, w.x - a.x, w.y - a.y - 16, false));
         if (hit) consider(gx + gy, order, { kind: 'object', ref: t.object, tile: t, gx, gy });

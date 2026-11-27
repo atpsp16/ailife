@@ -1,5 +1,5 @@
 import { EVENTS, on } from '@/game/core/events';
-import { spriteFrame } from '@/game/render/assets';
+import { isPixelArt, spriteFrame } from '@/game/render/assets';
 
 // ============================================================================
 // ท่าทางมอนสเตอร์ที่เป็นภาพวาดสำเร็จรูป (เฉพาะตัววาด ไม่แตะข้อมูลเกม ใช้เวลาจริงจาก loop)
@@ -10,6 +10,8 @@ import { spriteFrame } from '@/game/render/assets';
 // - ตาย/หายจากโลก: ยุบลงและจางหายใน 0.45 วินาที (ตัววาดวาด "ผี" จาก ghosts())
 // - เฟรมที่ 2 (monster.<type>.f2): ตาหลับ → กระพริบตาทุก 2–5 วินาที (สุ่มจาก id) | cloud_puff ภาพหลักหลับตา
 //   f2 = ลืมตา ใช้ตอนเดิน/โกรธ | baby_drake f2 = ปีกยก กระพือตอนเดิน/กระโดด
+// - ชุดพิกเซลอาร์ต (f1/f2 = ท่ายืน 2 จังหวะ, attack = ท่าโจมตี): สลับ f1/f2 ~2 ครั้ง/วินาที (เดิน ~4) | พุ่งโจมตีใช้ attack
+//   ไม่หมุน/ไม่ยืดหด (ภาพพิกเซลจะเพี้ยน) ระยะลอย/พุ่ง/สั่นปัดทีละ 1 พิกเซลศิลป์ (2 หน่วยโลก) | ตายแล้วจางอย่างเดียว
 // ============================================================================
 
 const TAU = Math.PI * 2;
@@ -196,6 +198,14 @@ export const monsterAnim = {
 
     p.oy -= lift;
     p.shadow = Math.max(0.45, 1 - lift / 14);
+    if (isPixelArt()) {
+      const lunging = lk >= 0 && lk < 1.6;
+      p.frame = lunging ? 'attack' : Math.floor(t * (moving ? 4 : 2)) % 2 === 0 ? 'f1' : 'f2';
+      p.sx = 1; p.sy = 1; p.rot = 0;
+      p.ox = Math.round(p.ox / 2) * 2;
+      p.oy = Math.round(p.oy / 2) * 2;
+      p.shake = Math.round(p.shake / 2) * 2;
+    }
     return p;
   },
 };

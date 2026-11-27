@@ -11,6 +11,7 @@ import {
 import { countReachable, findNearest, findNearestRanked, findPath } from '@/game/sim/world/pathfinding';
 import { checkBuildSite, findBuildSite, listBuildSites, placeBuilding } from '@/game/sim/world/placement';
 import { buildingById } from '@/game/sim/world/housing';
+import { BIOME_IDS, HABITABLE_BIOMES, MAP_OBJECTS, kindOfObject } from '@/game/config/mapObjects';
 
 const W = BALANCE.world;
 const ids = (n) => Array.from({ length: n }, (_, i) => `K${i + 1}`);
@@ -128,8 +129,8 @@ describe('generateWorld', () => {
           if (t.terrain === 'water' && t.object?.type === 'fish_spot') fishing = true;
           if (!tileIsWalkable(t) || chebyshev(nx, ny, hall.gx, hall.gy) > W.town.guaranteeRadius) continue;
           const type = t.object?.type;
-          if (['oak', 'pine', 'jungle_tree'].includes(type)) found.tree++;
-          else if (type === 'stone' || type === 'gold_ore') found.stone++;
+          if (kindOfObject(type) === 'tree') found.tree++;
+          else if (kindOfObject(type) === 'stone' || type === 'gold_ore') found.stone++;
           else if (type === 'berry') found.berry++;
           else if (type === 'herb') found.herb++;
           queue.push({ gx: nx, gy: ny });
@@ -413,7 +414,7 @@ describe('ผู้เล่นเลือกช่องวางอาคา�
 // แผนที่ใหม่ต้องยุติธรรม (QA ผู้ใช้ "เช็คแผนที่ใหม่แบบละเอียด เรื่องน้ำ ทรัพยากร"): ทุกขนาด × 2–5 อาณาจักร × หลาย seed
 describe('แผนที่ยุติธรรม: ภูเขา / แร่ทอง / ทรัพยากรใกล้เมือง / ไม่มีเกาะ', () => {
   const NEAR = 20; // ระยะเดินที่ถือว่าใกล้เมือง (ข้อกำหนด ai-01)
-  const kindOf = (type) => (['oak', 'pine', 'jungle_tree'].includes(type) ? 'tree' : type);
+  const kindOf = (type) => kindOfObject(type);
   const walk = (world, start) => {
     const n = world.grid.length;
     const dist = Array.from({ length: n }, () => new Int32Array(n).fill(-1));
@@ -483,5 +484,72 @@ describe('แผนที่ยุติธรรม: ภูเขา / แร�
   it('สร้างซ้ำ seed เดิมได้แผนที่เดิมทุกช่อง (มีการเติมทรัพยากร/ภูเขาแบบผ่อน)', () => {
     expect(hashWorld(make(64352, 48, 5))).toBe(hashWorld(make(64352, 48, 5)));
     expect(hashWorld(make(1000, 28, 5))).toBe(hashWorld(make(1000, 28, 5)));
+  });
+});
+
+// §20 ธีมโอเอซิสทะเลทราย: 7 เขตเป็นผืนธรรมชาติ เมืองเริ่มในเขตอยู่อาศัยได้ วัตถุตามเขต (ทรัพยากรเท่าเดิม)
+describe('แผนที่ 7 เขต (§20)', () => {
+  it.each([[28, 5], [40, 3], [48, 2], [48, 3], [48, 5], [64, 4]])('แผนที่ %i (%i เมือง): ทุกเมืองและอาณาเขตเริ่มต้นอยู่ในเขตอยู่อาศัยได้ | ทุกช่องมีเขตที่รู้จัก', (size, n) => {
+    for (const seed of [11, 22, 33]) {
+      const world = make(seed, size, n);
+      for (const col of world.grid) for (const t of col) expect(BIOME_IDS, `${t.gx},${t.gy}`).toContain(t.biome);
+      for (const kId of ids(n)) {
+        const hall = townHallOf(world, kId);
+        expect(HABITABLE_BIOMES, `${seed} ${kId}`).toContain(getTile(world, hall.gx, hall.gy).biome);
+        const own = world.grid.flat().filter((t) => t.owner === kId);
+        const habitable = own.filter((t) => HABITABLE_BIOMES.includes(t.biome)).length;
+        expect(habitable / own.length, `${seed} ${kId} อาณาเขตเริ่มต้นเป็นเขตอยู่อาศัย`).toBeGreaterThanOrEqual(0.95);
+      }
+    }
+  });
+
+  it.each([[48, 3], [48, 4], [48, 5], [64, 3], [64, 5]])('แผนที่ %i (%i เมือง): มีครบทั้ง 7 เขต และแต่ละเขตเป็นผืน ไม่ใช่จุดกระจาย', (size, n) => {
+    for (const seed of [11, 22, 33]) {
+      const world = make(seed, size, n);
+      const count = Object.fromEntries(BIOME_IDS.map((b) => [b, 0]));
+      let sameNeighbor = 0, pairs = 0;
+      for (const col of world.grid) {
+        for (const t of col) {
+          count[t.biome]++;
+          const right = getTile(world, t.gx + 1, t.gy);
+          if (right) { pairs++; if (right.biome === t.biome) sameNeighbor++; }
+        }
+      }
+      for (const b of BIOME_IDS) expect(count[b], `${seed} ${b}`).toBeGreaterThan(size / 2);
+      // ผืนต่อเนื่อง: ช่องติดกันเป็นเขตเดียวกันเกือบทั้งหมด (สุ่มรายช่องจะได้ราว 1/7)
+      expect(sameNeighbor / pairs, `${seed}`).toBeGreaterThan(0.85);
+    }
+  });
+
+  it('ต้นไม้/หินตรงกับเขตที่อยู่ (ทุ่งเกลือ = ผลึกเกลือ) และไม่สร้างต้นโอ๊กแบบเดิมแล้ว | ภูเขาอยู่ในหุบผา/ที่ราบสูงมากกว่าเขตเมือง', () => {
+    const mountain = Object.fromEntries(BIOME_IDS.map((b) => [b, 0]));
+    const area = Object.fromEntries(BIOME_IDS.map((b) => [b, 0]));
+    for (const seed of [11, 22, 33, 44]) {
+      const world = make(seed, 48, 3);
+      for (const t of world.grid.flat()) {
+        area[t.biome]++;
+        if (t.terrain === 'mountain') mountain[t.biome]++;
+        const type = t.object?.type;
+        if (!type) continue;
+        expect(type, `${t.gx},${t.gy}`).not.toBe('oak');
+        if (kindOfObject(type) === 'tree') {
+          const trees = W.objects[t.biome].trees.length ? W.objects[t.biome].trees : [W.objects.fallbackTree];
+          expect(trees, `${t.biome} ${type}`).toContain(type);
+        }
+        if (kindOfObject(type) === 'stone') expect(type).toBe(t.biome === 'saltflat' ? 'salt_crystal' : 'stone');
+      }
+    }
+    const share = (b) => mountain[b] / Math.max(1, area[b]);
+    for (const hb of ['canyon', 'highland']) for (const town of HABITABLE_BIOMES) expect(share(hb), `${hb} vs ${town}`).toBeGreaterThan(share(town));
+  });
+
+  it('ทุกชนิดวัตถุให้ทรัพยากรที่ถูกต้อง และมีปริมาณในค่าสมดุล (ต้นไม้ชนิดใหม่ = ไม้เท่าเดิมต่อรอบ)', () => {
+    for (const [type, o] of Object.entries(MAP_OBJECTS)) {
+      if (type === 'fish_spot') continue;
+      expect(['wood', 'stone', 'gold', 'food', 'herbs'], type).toContain(o.resource);
+      expect(W.resources[type]?.amount, type).toBeGreaterThan(0);
+      if (o.kind === 'tree') expect(o.resource).toBe('wood');
+    }
+    expect(MAP_OBJECTS.salt_crystal.resource).toBe('stone');
   });
 });

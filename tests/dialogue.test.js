@@ -370,6 +370,10 @@ describe('classifyPlayerText (แชทผู้เล่น ENGINE.md §17)', (
     ['ช่วยด้วย', { intent: 'ask_help' }],
     ['ระวังไว้ให้ดี Ares', { intent: 'warn', target: 'K5' }],
     ['ระวังมอนสเตอร์', { intent: 'monster_alert' }],
+    ['มีแมงป่องยักษ์โผล่ทางทิศใต้', { intent: 'monster_alert' }], // ธีมโอเอซิส (§20)
+    ['หนอนทรายบุกแล้ว', { intent: 'monster_alert' }], // มีคำว่าบุก แต่ไม่ได้เอ่ยชื่ออาณาจักร = เตือนภัย
+    ['มังกรโจมตีเมืองเรา', { intent: 'monster_alert' }],
+    ['เห็นภูตกระบองเพชรแถวเนินทราย', { intent: 'monster_alert' }],
     ['เราจะบุกยึด Sylva', { intent: 'threaten', target: 'K3' }],
     ['we will attack you', { intent: 'threaten' }],
     ['เราจะไม่บุกใคร', { intent: 'peace' }],

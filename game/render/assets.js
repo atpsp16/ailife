@@ -1,4 +1,6 @@
 import { SOCIETY } from '@/game/config/balance/society';
+import { BIOMES, LEGACY_BIOME, MAP_OBJECTS } from '@/game/config/mapObjects';
+import { biomeLook } from '@/game/render/biomeLook';
 
 // ============================================================================
 // ภาพวาดสำเร็จรูป (PNG atlas จาก scripts/art/build-atlas.mjs) ให้ตัววาดทั้ง Canvas2D และ Pixi ใช้แทนรูปเวกเตอร์
@@ -17,6 +19,10 @@ import { SOCIETY } from '@/game/config/balance/society';
 // - ประตู: ภาพอาคารหันประตูไปผนังหน้าซ้าย (frame.door 'L' ค่าเริ่มต้น) → อาคารที่ประตูอยู่ผนังขวาใช้ภาพกลับซ้ายขวา
 // - Pixi วาดชิ้นภาพลง TextureCache ด้วยฟังก์ชันเดียวกับ Canvas2D (ย่อตามซูมด้วยคุณภาพสูง = ไม่ต้องพึ่ง mipmap)
 //   key ของภาพใน cache ใส่ spritesVersion() ไว้ด้วย โหลด atlas เสร็จแล้วภาพจึงเปลี่ยนเอง
+// - ชุดพิกเซลอาร์ต (docs/ENGINE.md §20, manifest.pixel = true, public/assets/pixel/): เปิดด้วย ?art=pixel (จำใน localStorage
+//   'ailife.art' | ?art=classic = กลับชุดเดิม) — 1 พิกเซลศิลป์ = 2 หน่วยโลก วาดแบบ nearest (ไม่เบลอ) ซูมเป็นขั้น (pixelZoom.js)
+//   พื้นเป็นภาพช่อง tile.<เขต>.v1..v3 (สุ่มคงที่ตามช่อง) | น้ำ tile.water.f1..f3 วนตามเวลา | ท่าทางเป็นเฟรม ไม่หมุน/ยืด
+//   ไม่มีชิ้นไหน = ใช้ของเดิม (เวกเตอร์ / สีพื้น)
 // ============================================================================
 
 let atlas = null;
@@ -36,6 +42,7 @@ export async function loadSpriteAtlas(url) {
     img.src = new URL(m.image || 'atlas.png', base).href;
     await img.decode();
     const scale = Number(m.scale) > 0 ? Number(m.scale) : 3;
+    const pixel = m.pixel === true;
     const frames = new Map();
     for (const [name, f] of Object.entries(m.frames || {})) {
       frames.set(name, {
@@ -55,7 +62,7 @@ export async function loadSpriteAtlas(url) {
       charVariants.get(m[1]).add(m[2]);
     }
     for (const [k, set] of charVariants) charVariants.set(k, [...set].sort());
-    atlas = { url: base.href, image: img, scale, frames, charVariants };
+    atlas = { url: base.href, image: img, scale, frames, charVariants, pixel };
     lookups.clear();
     version++;
     return true;
@@ -78,6 +85,24 @@ export const spritesVersion = () => version;
 
 export function spriteFrame(name) {
   return atlas ? atlas.frames.get(name) ?? null : null;
+}
+
+/** ชุดภาพปัจจุบันเป็นพิกเซลอาร์ต (nearest, ซูมเป็นขั้น, ท่าทางเป็นเฟรม) */
+export const isPixelArt = () => !!atlas?.pixel;
+
+/** ผู้ใช้เลือกชุดพิกเซล: ?art=pixel | ?art=classic (จำไว้ใน localStorage) */
+export function wantsPixelArt() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const q = new URLSearchParams(window.location.search).get('art');
+    if (q === 'pixel' || q === 'classic') {
+      try { window.localStorage.setItem('ailife.art', q); } catch { /* โหมดส่วนตัว */ }
+      return q === 'pixel';
+    }
+    return window.localStorage.getItem('ailife.art') === 'pixel';
+  } catch {
+    return false;
+  }
 }
 
 // หาชิ้นแรกที่มีตามลำดับชื่อ (จำผลไว้ต่อชุดภาพ)
@@ -149,6 +174,7 @@ export function characterKind(agent) {
  * หา: ชนิดตัวเอง → villager (ผู้ใหญ่ที่อาชีพนั้นยังไม่มีภาพ) | แบบคงที่ตาม id จากแบบที่มีภาพ | ท่าเดิน → ท่ายืน
  * ชนิดที่ไม่มีภาพเลย (เช่น เด็กก่อนมีภาพ child) = null → วาดเวกเตอร์
  */
+// pose: 'idle' | 'walkA' | 'walkB' | 'workA' (ชุดพิกเซล 8 ท่า) — ท่าที่ไม่มีภาพใช้ท่ายืน
 export function characterSprite(agent, front, pose = 'idle') {
   if (!atlas || !agent) return null;
   let kind = characterKind(agent);
@@ -174,6 +200,7 @@ export function mountainSprite(grid, gx, gy) {
   if (!atlas) return null;
   const tile = grid?.[gx]?.[gy];
   if (!tile || tile.terrain !== 'mountain') return null;
+  if (atlas.pixel) return pixelMountain(grid, gx, gy, tile);
   // น้ำตกที่สายน้ำมองเห็น (ช่องด้านหน้าไม่ใช่ภูเขาทั้งหมด) = cliff_fall | ช่องน้ำตกที่ถูกภูเขาด้านหน้าบังหมด = ภูเขาธรรมดา
   if (tile.hasWaterfall && !frontAllMountain(grid, gx, gy)) return spriteFrame('terrain.mountain.cliff_fall');
   let n = 0;
@@ -191,6 +218,30 @@ export function mountainSprite(grid, gx, gy) {
   return null;
 }
 
+// ชุดพิกเซล: terrain.mountain.<canyon|highland>.<ชิ้น> — ที่ราบสูง = ยอดเทา/หิมะ | เขตอื่น (หุบผา ทะเลทราย …) = เมซาแดง
+// ช่องด้านในเทือก (เพื่อนภูเขา ≥ 6) = ชิ้นสูง | ริม = ชิ้นต่ำ | น้ำตก = canyon.fall
+const PIXEL_MOUNTAINS = {
+  canyon: { peak: ['canyon.high'], hill: ['canyon.low'] },
+  highland: { peak: ['highland.peak'], hill: ['highland.low', 'highland.ridge'] },
+};
+function pixelMountain(grid, gx, gy, tile) {
+  if (tile.hasWaterfall && !frontAllMountain(grid, gx, gy)) {
+    return spriteFrame('terrain.mountain.canyon.fall') || spriteFrame('terrain.mountain.highland.low');
+  }
+  const set = PIXEL_MOUNTAINS[biomeId(tile.biome) === 'highland' ? 'highland' : 'canyon'];
+  let n = 0;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if ((dx || dy) && grid[gx + dx]?.[gy + dy]?.terrain === 'mountain') n++;
+  const h = (Math.imul(gx + 1, 73856093) ^ Math.imul(gy + 1, 19349663)) >>> 0;
+  for (const cls of n >= 6 ? ['peak', 'hill'] : ['hill', 'peak']) {
+    const list = set[cls];
+    for (let i = 0; i < list.length; i++) {
+      const f = spriteFrame(`terrain.mountain.${list[(h + i) % list.length]}`);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
 function frontAllMountain(grid, gx, gy) {
   return grid[gx + 1]?.[gy]?.terrain === 'mountain' && grid[gx]?.[gy + 1]?.terrain === 'mountain' && grid[gx + 1]?.[gy + 1]?.terrain === 'mountain';
 }
@@ -201,7 +252,7 @@ function frontAllMountain(grid, gx, gy) {
  */
 export function mountainFlip(grid, gx, gy, f) {
   if (!f) return false;
-  if (f.name === 'terrain.mountain.cliff_fall') {
+  if (f.name === 'terrain.mountain.cliff_fall' || f.name === 'terrain.mountain.canyon.fall') {
     const isW = (x, y) => grid[x]?.[y]?.terrain === 'water';
     return isW(gx, gy + 1) && !isW(gx + 1, gy);
   }
@@ -218,7 +269,18 @@ export function resourceSprite(type, isWinter = false) {
   if (!atlas) return null;
   const r = `resource.${type}`;
   // แหล่งปลาแบบแอนิเมชัน (f0..f3) ใช้ f1 เป็นตัวแทน (กรอบ hitTest / ธงว่ามีภาพ)
-  return firstOf(`R|${type}|${isWinter ? 1 : 0}`, isWinter ? [`${r}.winter`, r, `${r}.f1`] : [r, `${r}.f1`]);
+  const names = isWinter ? [`${r}.winter`, r, `${r}.f1`] : [r, `${r}.f1`];
+  // ชนิดใหม่ที่ยังไม่มีภาพ (§20 date_palm/acacia/…): ใช้ภาพของ MAP_OBJECTS[type].look แทน
+  const look = objectLook(type);
+  if (look !== type) names.push(...(isWinter ? [`resource.${look}.winter`, `resource.${look}`] : [`resource.${look}`]));
+  // ชุดพิกเซลไม่มีต้นโอ๊ก (เซฟเก่า): ใช้ต้นมะกอก
+  if (type === 'oak') names.push('resource.olive');
+  return firstOf(`R|${type}|${isWinter ? 1 : 0}`, names);
+}
+
+/** ชนิดภาพสำรองของวัตถุ (mapObjects.js look) — ชนิดที่ไม่รู้จักคืนตัวเอง */
+export function objectLook(type) {
+  return MAP_OBJECTS[type]?.look || type;
 }
 
 // ---------------------------------------------------------------------------
@@ -299,8 +361,15 @@ export async function loadGroundTextures(url) {
   }
 }
 
-/** โหลดภาพทั้งหมดของเกม (atlas วัตถุ + พื้นผิวพื้น) */
-export function loadGameArt(base = '/assets') {
+/**
+ * โหลดภาพทั้งหมดของเกม (atlas วัตถุ + พื้นผิวพื้น) | ผู้ใช้เลือกชุดพิกเซล (?art=pixel) = atlas พิกเซลชุดเดียว
+ * (พื้นเป็นภาพช่องใน atlas ไม่ใช้พื้นผิวเดิม) โหลดไม่ได้ = กลับชุดเดิม
+ */
+export async function loadGameArt(base = '/assets') {
+  if (wantsPixelArt()) {
+    unloadGroundTextures();
+    if (await loadSpriteAtlas(`${base}/pixel/atlas.json`)) return [true, false];
+  }
   return Promise.all([loadSpriteAtlas(`${base}/sprites/atlas.json`), loadGroundTextures(`${base}/ground/ground.json`)]);
 }
 
@@ -327,13 +396,55 @@ export function groundTextureName(tile, isWinter) {
   else if (tile.terrain === 'grass') {
     if (tile.reserved === 'plaza') name = 'plaza';
     else if (isWinter) name = 'snow';
-    else name = tile.biome === 'jungle' ? 'grass_jungle' : tile.biome === 'amber' ? 'grass_amber' : 'grass_mint';
+    else name = biomeLook(tile.biome).tex; // เขต §20 → พื้นผิวเดิมชั่วคราว (null = สีเรียบของเขต)
   }
   return name && ground.images.has(name) ? name : null;
 }
 
 export function monsterSprite(type) {
-  return atlas ? firstOf(`M|${type}`, [`monster.${type}`]) : null;
+  return atlas ? firstOf(`M|${type}`, [`monster.${type}`, `monster.${type}.f1`]) : null;
+}
+
+/** เฟรมมอนสเตอร์ตามท่า (monsterAnim frame: 'f1' | 'f2' | 'attack') ไม่มีภาพท่านั้น = ภาพหลัก */
+export function monsterFrame(type, frame = 'f1') {
+  if (!atlas) return null;
+  if (frame === 'f2' || frame === 'attack') {
+    const f = firstOf(`M|${type}|${frame}`, frame === 'attack' ? [`monster.${type}.attack`, `monster.${type}.f2`] : [`monster.${type}.f2`]);
+    if (f) return f;
+  }
+  return monsterSprite(type);
+}
+
+// ---------------------------------------------------------------------------
+// พื้นชุดพิกเซล: ภาพช่อง 32×20 พิกเซลศิลป์ (หน้าบน 32×16 + ด้านข้าง 4) จุดยึด = กลางหน้าบน = กลางช่อง (x, y + 16)
+// ---------------------------------------------------------------------------
+/** ชื่อเขตที่มีภาพ (ชื่อเดิม mint/amber ผ่าน LEGACY_BIOME | ไม่รู้จัก = oasis) */
+function biomeId(b) {
+  if (BIOMES[b]) return b;
+  return LEGACY_BIOME[b] || 'oasis';
+}
+
+/** ภาพช่องพื้นของช่อง (ไม่ใช่น้ำ) หรือ null | แบบ v1 50% · v2 25% · v3 25% คงที่ตามช่อง | ฤดูหนาวใช้ .winter ถ้ามี */
+export function groundTileFrame(tile, gx, gy, isWinter = false) {
+  if (!atlas?.pixel || !tile) return null;
+  const b = tile.reserved === 'plaza' ? 'plaza' : biomeId(tile.biome);
+  const h = (Math.imul(gx + 3, 2246822519) ^ Math.imul(gy + 7, 3266489917)) >>> 0;
+  const v = [1, 1, 2, 3][(h >>> 13) & 3];
+  const names = [`tile.${b}.v${v}`, `tile.${b}.v1`, 'tile.oasis.v1'];
+  if (isWinter) names.unshift(`tile.${b}.v${v}.winter`, `tile.${b}.v1.winter`);
+  return firstOf(`T|${b}|${v}|${isWinter ? 1 : 0}`, names);
+}
+
+const WATER_FRAME_S = 0.55;
+/** ภาพผิวน้ำเฟรมปัจจุบัน (t = วินาที) — ฤดูหนาวเป็นน้ำแข็งนิ่ง (tile.water.f1.winter) */
+export function waterTileFrame(t, isWinter = false) {
+  if (!atlas?.pixel) return null;
+  if (isWinter) {
+    const ice = firstOf('W|ice', ['tile.water.f1.winter']);
+    if (ice) return ice;
+  }
+  const k = 1 + (Math.floor(t / WATER_FRAME_S) % 3);
+  return firstOf(`W|${k}`, [`tile.water.f${k}`, 'tile.water.f1']);
 }
 
 export function dropSprite(tier) {
@@ -343,7 +454,8 @@ export function dropSprite(tier) {
 /** วาดชิ้นภาพให้จุดยึดอยู่ที่ (x, y) ในพิกัดโลก (ใช้ได้ทั้ง canvas หลักและ canvas ของ TextureCache) flip = กลับซ้ายขวารอบจุดยึด */
 export function drawSprite(ctx, f, x, y, flip = false) {
   const prevQ = ctx.imageSmoothingQuality;
-  ctx.imageSmoothingEnabled = true;
+  // พิกเซลอาร์ต: ขยาย ≥ 1 เท่า = nearest (ขอบพิกเซลคม) | ย่อเล็กกว่าภาพจริง (ซูมออกมาก) = เกลี่ยแบบเดิม ไม่ให้ลายแตก
+  ctx.imageSmoothingEnabled = !(atlas?.pixel && f.image === atlas.image && pixelScale(ctx, f) >= 0.99);
   ctx.imageSmoothingQuality = 'high';
   if (flip) {
     ctx.save();
@@ -355,6 +467,12 @@ export function drawSprite(ctx, f, x, y, flip = false) {
     ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x + f.left, y + f.top, f.width, f.height);
   }
   ctx.imageSmoothingQuality = prevQ;
+}
+
+// พิกเซลจอต่อพิกเซลภาพของ ctx ตอนนี้
+function pixelScale(ctx, f) {
+  const m = ctx.getTransform();
+  return Math.hypot(m.a, m.b) / f.scale;
 }
 
 // ค่าความทึบ (alpha) ของ atlas ทั้งภาพ อ่านครั้งเดียวเมื่อ hitTest ต้องใช้ (คลิกโดนเฉพาะส่วนที่มีภาพจริง ไม่ใช่กรอบสี่เหลี่ยม)

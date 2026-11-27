@@ -350,6 +350,20 @@ describe('บุคลิก', () => {
     expect(fisher(1).contrib.food).toBeLessThan(fisher(30).contrib.food);
   });
 
+  it('วัตถุชนิดใหม่ของแผนที่ 7 เขต (§20) นับเป็นแหล่งทรัพยากร: กระบองเพชร/ปาล์ม = ไม้, ผลึกเกลือ = หิน', () => {
+    const world = start();
+    const ctx = simulation.context();
+    const hall = world.grid.flat().find((t) => t.building?.type === 'townhall' && t.building.kingdom === 'K1');
+    for (const col of world.grid) for (const t of col) if (t.object && t.terrain !== 'water') t.object = null;
+    expect(perceive(ctx, 'K1').sources.wood.nodes).toBe(0);
+    const near = world.grid.flat().filter((t) => t.terrain === 'grass' && !t.building && !t.reserved && Math.abs(t.gx - hall.gx) + Math.abs(t.gy - hall.gy) <= 6);
+    const types = ['cactus', 'date_palm', 'acacia', 'olive', 'salt_crystal'];
+    types.forEach((type, i) => { near[i].object = { type, amount: 20, maxAmount: 20 }; });
+    const s = perceive(ctx, 'K1');
+    expect(s.sources.wood).toEqual({ nodes: 4, amount: 80 });
+    expect(s.sources.stone).toEqual({ nodes: 1, amount: 20 });
+  });
+
   it('ค่าจ้างมืออาชีพค้างจ่าย → ไม่ฝึกอาชีพเพิ่ม และถือว่าทองขาด', () => {
     start();
     const ctx = simulation.context();

@@ -3,6 +3,7 @@
 // โหมดวางอาคาร (docs/ENGINE.md §19, ผู้ช่วย4): startPlacement(type, { onPick, onCancel }) — ดูท้ายไฟล์
 // คลิกสิ่งของ: onInspect(handler) ให้ UI (การ์ดชาวเมืองของผู้ช่วย1) รับไปแสดงเองแทน toast
 import { buildingLabel } from '@/game/config/buildings';
+import { BIOMES, LEGACY_BIOME, objectLabel } from '@/game/config/mapObjects';
 import { myKingdomId } from '@/game/client/dispatch';
 import { canExecute } from '@/game/commands';
 import { clearPlacement, placement, setPlacement } from '@/game/render/placement';
@@ -18,10 +19,6 @@ import { hitTest } from '@/game/render/hitTest';
 import { showToast } from '@/game/ui/toast';
 import { isoWorld } from '@/game/world/IsometricWorld';
 
-const OBJECT_NAMES = {
-  oak: '🌳 ต้นโอ๊ก', pine: '🌲 ต้นสน', jungle_tree: '🌴 ต้นไม้ป่า', berry: '🫐 พุ่มเบอร์รี่', herb: '🌿 สมุนไพร',
-  stone: '🪨 หิน', gold_ore: '🪙 แร่ทอง', fish_spot: '🐟 ฝูงปลา',
-};
 
 const kingdomName = (id) => gameState.kingdoms[id]?.name || id;
 
@@ -185,7 +182,13 @@ export function inspectGridTile(gx, gy) {
   if (!t) return;
   if (t.building) showToast(describeBuilding(t.building));
   else if (t.object) showToast(describeObject(t.object, gx, gy));
-  else if (t.owner) showToast(`🗺️ พื้นที่ของ ${kingdomName(t.owner)} (${gx}, ${gy})${t.reserved === 'plaza' ? ' • ลานศาลากลาง' : ''}`);
+  else {
+    // ชื่อเขต (§20): เซฟก่อนเปิดเขตใหม่ยังเป็น mint/amber → แปลงชื่อด้วย LEGACY_BIOME
+    const biome = BIOMES[t.biome] || BIOMES[LEGACY_BIOME[t.biome]];
+    const where = t.reserved === 'plaza' ? ' • ลานศาลากลาง' : biome?.name ? ` • ${biome.name}` : '';
+    if (t.owner) showToast(`🗺️ พื้นที่ของ ${kingdomName(t.owner)} (${gx}, ${gy})${where}`);
+    else if (biome?.name) showToast(`🗺️ ${biome.name} (${gx}, ${gy})`);
+  }
 }
 
 function describeAgent(a) {
@@ -206,7 +209,7 @@ function describeBuilding(b) {
 }
 
 function describeObject(o, gx, gy) {
-  const name = OBJECT_NAMES[o.type] || o.type;
+  const name = objectLabel(o.type); // ชื่อกลาง (game/config/mapObjects.js, §16) รองรับวัตถุชนิดใหม่ของ §20
   const amount = Number.isFinite(o.amount) && Number.isFinite(o.maxAmount) && o.type !== 'fish_spot' ? ` เหลือ ${Math.round(o.amount)}/${o.maxAmount}` : '';
   return `${name} (${gx}, ${gy})${amount}`;
 }

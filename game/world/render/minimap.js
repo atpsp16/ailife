@@ -1,6 +1,7 @@
 import { KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { gameState } from '@/game/core/state';
+import { biomeLook } from '@/game/render/biomeLook';
 import { screenToWorld, worldToGrid } from '@/game/render/iso';
 
 // ============================================================================
@@ -10,7 +11,6 @@ import { screenToWorld, worldToGrid } from '@/game/render/iso';
 // ============================================================================
 
 const CHECK_EVERY_MS = 250;
-const BIOME_COLORS = { mint: '#86efac', jungle: '#10b981', amber: '#facc15' };
 const caches = new WeakMap();
 
 function tileColor(t, fog) {
@@ -19,7 +19,7 @@ function tileColor(t, fog) {
   if (t.terrain === 'mountain') return '#94a3b8';
   if (t.building) return (t.building.cfg || KINGDOM_SPAWNS[t.building.kingdom] || KINGDOM_PALETTES.K1).color;
   if (t.reserved === 'plaza') return '#d6d3d1';
-  return BIOME_COLORS[t.biome] || BIOME_COLORS.mint;
+  return biomeLook(t.biome).map;
 }
 
 // ลายเซ็นของข้อมูลที่มีผลกับชั้นพื้น (hash 32 บิต)

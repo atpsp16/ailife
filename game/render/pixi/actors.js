@@ -1,6 +1,6 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import { TILE_H, TILE_W } from '@/game/config/constants';
-import { characterFlip, characterSprite, drawSprite, dropSprite, monsterSprite, spriteFrame, spritesVersion } from '@/game/render/assets';
+import { characterFlip, characterSprite, drawSprite, dropSprite, monsterFrame, monsterSprite, spritesVersion } from '@/game/render/assets';
 import { SICK_FILTER } from '@/game/world/render/characters';
 import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
@@ -486,7 +486,7 @@ export class MonsterView {
   // ภาพวาด + ท่าทาง (game/render/monsterAnim.js) ตรงกับ drawMonsterSprite ใน characters.js
   updateArt(mon, cache, art, gx, gy) {
     const p = monsterAnim.pose(mon, gx, gy);
-    const f = (p.frame === 'f2' && spriteFrame(`monster.${mon.type}.f2`)) || art;
+    const f = monsterFrame(mon.type, p.frame) || art;
     this.root.alpha = p.alpha;
     // เงาบนพื้น: วงรีเดิม (กว้าง 8.5) ย่อขยายตามขนาดภาพและความสูงที่ลอย
     const shadow = cache.get('M|shadow|1', monShadowSpec, 1.1, true);

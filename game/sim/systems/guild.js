@@ -391,7 +391,7 @@ function reportRaids(ctx) {
     const hint = counts.guild_hall || counts.police_station
       ? 'รับชาวเมืองเข้ากิลด์หรือฝึกตำรวจเพิ่มเพื่อกันได้'
       : `สร้าง${buildingName('guild_hall')}หรือ${buildingName('police_station')}เพื่อกันได้`;
-    const text = `🐺 [${k.name}] มอนสเตอร์ขโมยอาหารในคลังไป ${Math.ceil(box.stolen)} หน่วยเมื่อคืน — ${hint}`;
+    const text = `⚠️ [${k.name}] มอนสเตอร์ขโมยอาหารในคลังไป ${Math.ceil(box.stolen)} หน่วยเมื่อคืน — ${hint}`;
     pushEventLog(text, kId);
     ctx.emit(EVENTS.TOAST, { message: text, tone: 'warn', kingdomId: kId, ownerOnly: true });
   }

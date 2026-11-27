@@ -7,6 +7,7 @@ import { positionSmoother } from '@/game/render/interp';
 import { isRaisedMountain } from '@/game/render/iso';
 import { spritesVersion } from '@/game/render/assets';
 import { followTick } from '@/game/render/camera';
+import { snapCameraZoom, snapScreen } from '@/game/render/pixelZoom';
 import { PLACEMENT_COLORS, placement, placementGhost } from '@/game/render/placement';
 import { ChatLayer } from '@/game/render/pixi/ChatLayer';
 import { css } from '@/game/render/pixi/colors';
@@ -208,6 +209,8 @@ class PixiWorldScene {
     }
 
     const now = performance.now();
+    // ชุดพิกเซล: ซูมที่ยังไม่อยู่บนขั้น (เริ่มเกม / ดูทั้งแผนที่ / เพิ่งเปลี่ยนชุดภาพ) ปัดเข้าขั้นก่อน (pixelZoom.js)
+    snapCameraZoom(world.camera, width, height);
     // กล้องตามชาวเมือง (camera.js) ก่อนคำนวณส่วนที่อยู่บนจอ
     followTick(world, now);
     const cam = world.camera;
@@ -241,8 +244,9 @@ class PixiWorldScene {
       this.tint.scale.set(width, height);
     }
 
-    const ox = width / 2 + cam.x;
-    const oy = cam.y;
+    // ชุดพิกเซล: จุดกำเนิดโลกปัดเต็มพิกเซลจอ (ทุกช่องพื้นตรงกริดพิกเซลเดียวกัน)
+    const ox = snapScreen(width / 2 + cam.x);
+    const oy = snapScreen(cam.y);
     for (const layer of this.worldLayers) {
       layer.position.set(ox, oy);
       layer.scale.set(zoom, zoom);

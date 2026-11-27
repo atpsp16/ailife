@@ -8,6 +8,11 @@ import { Simulation } from '@/game/sim/Simulation';
 import { createKingdomObject, SAVE_VERSION } from '@/game/core/defaults';
 import { LEGACY_HOUSE_LEVEL, migrateV5toV6, migrateV6toV7 } from '@/game/persistence/migrate';
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { THEME_BIOMES_LIVE } from '@/game/schemas/save';
+import { BALANCE } from '@/game/config/balance';
+
+/** ชื่อมอนสเตอร์ตามชนิดใน config (ผู้ช้วย5 เปลี่ยนชื่อตามธีมได้) */
+const MONSTER_NAME = Object.fromEntries(BALANCE.guild.monsterTypes.map((m) => [m.type, m.name]));
 import { QUEST_IDS } from '@/game/config/quests';
 import {
   cleanupLegacyStorage, loadGameFromText, MAX_SAVE_BYTES, parseSaveText, saveFileName, serializeGame,
@@ -20,7 +25,7 @@ function makeGrid(size, fill = () => ({})) {
   for (let gx = 0; gx < size; gx++) {
     const row = [];
     for (let gy = 0; gy < size; gy++) {
-      row.push({ gx, gy, terrain: 'grass', biome: 'mint', deco: 0.5, elevation: 0, hasWaterfall: false, object: null, building: null, owner: null, explored: true, reserved: null, ...fill(gx, gy) });
+      row.push({ gx, gy, terrain: 'grass', biome: 'jungle', deco: 0.5, elevation: 0, hasWaterfall: false, object: null, building: null, owner: null, explored: true, reserved: null, ...fill(gx, gy) });
     }
     grid.push(row);
   }
@@ -45,7 +50,7 @@ function makeWorld(size = 24, ids = ['K1', 'K2', 'K3']) {
     profession: 'villager', rank: 1, achProgress: 0, inGuild: false, isSick: false, carrying: null,
     skinTone: '#ffedd5', hairColor: '#78350f', casualColor: '#60a5fa', age: 25, homeId: 'bld_1', path: [{ gx: 1, gy: 2 }],
   })));
-  const monsters = [{ id: 'mon_30', type: 'slime_blue', name: 'สไลม์', gx: 20, gy: 20, hp: 25, maxHp: 25, atk: 3, tier: 'small', hitFlash: 0, animOffset: 0 }];
+  const monsters = [{ id: 'mon_30', type: 'slime_blue', name: MONSTER_NAME.slime_blue, gx: 20, gy: 20, hp: 25, maxHp: 25, atk: 3, tier: 'small', hitFlash: 0, animOffset: 0 }];
   const drops = [{ id: 'drop_31', gx: 19, gy: 19, tier: 'small', anim: 0 }];
   return { grid, agents, monsters, drops, camera: { x: 5, y: 6, zoom: 1.2 }, animTime: 99 };
 }
@@ -783,5 +788,47 @@ describe('เซฟ v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือ�
     expect(gameState.kingdoms.K1.quest).toMatchObject({ active: 'warehouse', done: early });
     expect(gameState.kingdoms.K2.quest.timed).toEqual({ first_winter: { cur: 6, max: 28 } });
     expect(gameState.kingdoms.K3.quest.timed).toEqual({}); // สำเร็จแล้วไม่ต้องเก็บความคืบหน้า
+  });
+});
+
+describe('ธีมโอเอซิส (ENGINE.md §20): ชื่อเขตในเซฟเก่า', () => {
+  function withBiomes() {
+    const file = validFile();
+    const g = file.world.grid;
+    g[0][0].biome = 'mint';
+    g[0][1].biome = 'amber';
+    g[0][2].biome = 'jungle';
+    g[0][3].biome = 'saltflat';
+    g[0][4].biome = 'NOT A SLUG';
+    g[0][7].object = { type: 'cactus', amount: 30, maxAmount: 30 }; // วัตถุชนิดใหม่ผ่าน schema
+    g[0][8].regrow = { type: 'date_palm', at: 9000 };
+    return file;
+  }
+
+  it.runIf(THEME_BIOMES_LIVE)('เขตใหม่เปิดแล้ว: mint → oasis, amber → desert, jungle คงเดิม, ผิดรูปแบบ → oasis | วัตถุชนิดใหม่ผ่าน', () => {
+    expect(loadGameFromText(JSON.stringify(withBiomes()), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    const g = loadedWorld.grid;
+    expect([0, 1, 2, 3, 4].map((y) => g[0][y].biome)).toEqual(['oasis', 'desert', 'jungle', 'saltflat', 'oasis']);
+    expect(g[0][7].object).toEqual({ type: 'cactus', amount: 30, maxAmount: 30 });
+    expect(g[0][8].regrow).toEqual({ type: 'date_palm', at: 9000 });
+  });
+
+  it.runIf(!THEME_BIOMES_LIVE)('ก่อนตัวสร้างแผนที่เปลี่ยนเขต: ชื่อเดิมคงไว้ (เซฟ/โหลดกลางทางได้ผลเท่าเล่นต่อเนื่อง) | วัตถุชนิดใหม่ผ่าน', () => {
+    expect(loadGameFromText(JSON.stringify(withBiomes()), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    const g = loadedWorld.grid;
+    expect([0, 1, 2, 3, 4].map((y) => g[0][y].biome)).toEqual(['mint', 'amber', 'jungle', 'saltflat', 'mint']);
+    expect(g[0][7].object).toEqual({ type: 'cactus', amount: 30, maxAmount: 30 });
+  });
+});
+
+describe('ชื่อมอนสเตอร์ตามธีม (§20): type คงเดิม ชื่อมาจาก config', () => {
+  it('เซฟเก่าที่ชื่อมอนสเตอร์เป็นชื่อธีมเดิม → ได้ชื่อปัจจุบันจาก config | ชนิดที่ไม่รู้จักคงชื่อในไฟล์', () => {
+    const file = validFile();
+    file.world.monsters = [
+      { id: 'mon_40', type: 'slime_fire', name: 'ราชาพุดดิ้งส้ม', gx: 5, gy: 5, hp: 100, maxHp: 140, atk: 14, tier: 'rare' },
+      { id: 'mon_41', type: 'mystery_beast', name: 'สัตว์ลึกลับ', gx: 6, gy: 6, hp: 10, maxHp: 10, atk: 1, tier: 'small' },
+    ];
+    expect(loadGameFromText(JSON.stringify(file), { sim: simWith(emptyWorld()) }).ok).toBe(true);
+    expect(loadedWorld.monsters.map((m) => m.name)).toEqual([MONSTER_NAME.slime_fire, 'สัตว์ลึกลับ']);
   });
 });

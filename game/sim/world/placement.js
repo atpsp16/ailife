@@ -6,6 +6,7 @@
 //   4) ชอบวางชิดเมือง แต่เลี่ยงแนวทางเดินทุก roadSpacing ช่อง เพื่อให้มีถนนในเมือง
 // ฟังก์ชันเหล่านี้ไม่ใช้ RNG (ผลขึ้นกับแผนที่อย่างเดียว) และไม่หักทรัพยากร (เป็นหน้าที่ของ construction)
 import { BUILDING_BLUEPRINTS } from '@/game/config/buildings';
+import { objectName } from '@/game/config/mapObjects';
 import {
   NEIGHBORS4, WALKABLE_BUILDINGS, chebyshev, getTile, isBuildableTile, kingdomBuildings, manhattan, tileIsWalkable, townHallOf,
 } from '@/game/sim/world/grid';
@@ -113,10 +114,6 @@ export function findBuildSite(world, kingdomId, buildingType, worldBalance) {
 // checkBuildSite = ช่องเดียว (คำสั่ง build ที่ส่งพิกัด) | listBuildSites = ทุกช่องในครั้งเดียว (ไฮไลต์โหมดวาง)
 // สองตัวนี้ใช้ขอบเขต BFS เดียวกันจึงตอบตรงกันเสมอ (เทสต์ world.test.js) — findBuildSite ของ AI ไม่เปลี่ยน
 // ---------------------------------------------------------------------------
-const OBJECT_NAME_TH = {
-  oak: 'ต้นโอ๊ก', pine: 'ต้นสน', jungle_tree: 'ต้นไม้ป่า', berry: 'พุ่มเบอร์รี่', herb: 'สมุนไพร',
-  stone: 'หิน', gold_ore: 'แร่ทอง', fish_spot: 'ฝูงปลา',
-};
 
 /** ประตูของอาคารทุกหลังในบริเวณ (ห้ามสร้างทับ) */
 function doorKeysNear(world, kingdomId, hall, radius) {
@@ -161,7 +158,7 @@ function tileBlockReason(world, kingdomId, buildingType, gx, gy, hall, plazaRadi
   if (t.owner !== kingdomId) return t.owner ? 'เป็นดินแดนของอาณาจักรอื่น' : 'อยู่นอกเขตเมือง ต้องขยายดินแดนก่อน';
   if (t.terrain === 'water') return 'เป็นน้ำ สร้างไม่ได้';
   if (t.terrain !== 'grass') return 'เป็นภูเขา สร้างไม่ได้';
-  if (t.object) return `มี${OBJECT_NAME_TH[t.object.type] ?? 'สิ่งของ'}อยู่ ต้องเก็บให้หมดก่อน`;
+  if (t.object) return `มี${objectName(t.object.type)}อยู่ ต้องเก็บให้หมดก่อน`;
   if (t.reserved) return 'ช่องนี้กันไว้แล้ว สร้างไม่ได้';
   if (doorKeys.has(`${gx},${gy}`)) return 'เป็นทางเข้าของอาคารอื่น';
   if (BUILDING_BLUEPRINTS[buildingType]?.placement === 'shore' && !NEIGHBORS4.some(([dx, dy]) => getTile(world, gx + dx, gy + dy)?.terrain === 'water')) {

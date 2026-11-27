@@ -14,6 +14,7 @@ import { CharacterRenderer } from '@/game/world/render/characters';
 import { MinimapRenderer } from '@/game/world/render/minimap';
 import { applyMixins } from '@/game/utils/mixins';
 import { follow as followAgent, followingId, stopFollow } from '@/game/render/camera';
+import { maxZoom, snapZoom } from '@/game/render/pixelZoom';
 
 /** ความสูงเผื่อของภูเขา/อาคารเหนือแถวบนสุดของแผนที่ (พิกเซลที่ซูม 1) */
 const MAP_TOP_HEADROOM = 56;
@@ -166,7 +167,12 @@ export class IsometricWorld {
 
   zoomAt(factor, screenX = window.innerWidth / 2, screenY = window.innerHeight / 2) {
     const prevZoom = this.camera.zoom;
-    const newZoom = Math.min(2.6, Math.max(0.3, prevZoom * factor));
+    // ชุดพิกเซล (game/render/pixelZoom.js): สะสมค่าจริงใน zoomRaw แล้วปัดเป็นขั้น — หมุนล้อ/บีบนิ้วต่อเนื่องจึงข้ามขั้นได้
+    // ชุดเดิม: snapZoom คืนค่าเดิม ทำงานเหมือนก่อน
+    const raw0 = this.camera.zoomRaw > 0 && snapZoom(this.camera.zoomRaw) === prevZoom ? this.camera.zoomRaw : prevZoom;
+    const raw = Math.min(maxZoom(2.6), Math.max(0.3, raw0 * factor));
+    this.camera.zoomRaw = raw;
+    const newZoom = snapZoom(raw);
     if (newZoom === prevZoom) return;
 
     const wx = (screenX - window.innerWidth / 2 - this.camera.x) / prevZoom;

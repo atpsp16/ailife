@@ -1,4 +1,4 @@
-import { characterFlip, characterSprite, drawSprite, monsterSprite, spriteFrame } from '@/game/render/assets';
+import { characterFlip, characterSprite, drawSprite, monsterFrame, monsterSprite } from '@/game/render/assets';
 import { AGENT_ICON_Y, agentIcon, agentPose, CARRY_DROP_NO_TAG, drawAgentIcon, hasAgentTag } from '@/game/render/agentPose';
 import { monsterAnim } from '@/game/render/monsterAnim';
 
@@ -256,7 +256,7 @@ export class CharacterRenderer {
   /** มอนสเตอร์ภาพวาด: เงาบนพื้น (เล็กลงเมื่อลอย) + แสงไฟ + ตัว (ท่าจาก monsterAnim) + หลอดเลือดเหนือหัว */
   drawMonsterSprite(ctx, x, y, mon, art, gx, gy) {
     const p = monsterAnim.pose(mon, gx, gy);
-    const f = (p.frame === 'f2' && spriteFrame(`monster.${mon.type}.f2`)) || art;
+    const f = monsterFrame(mon.type, p.frame) || art;
     const footX = x + p.ox, footY = y + 15 + p.oy;
     ctx.save();
     ctx.globalAlpha = p.alpha;

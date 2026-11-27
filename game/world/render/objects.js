@@ -1,7 +1,7 @@
 import { KINGDOM_PALETTES } from '@/game/config/kingdoms';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { gameState } from '@/game/core/state';
-import { buildingSprite, drawSprite, dropSprite, fishSpotFrame, houseLevel, resourceSprite, spriteFlip } from '@/game/render/assets';
+import { buildingSprite, drawSprite, dropSprite, fishSpotFrame, houseLevel, objectLook, resourceSprite, spriteFlip } from '@/game/render/assets';
 
 const LABEL_FONT = 'bold 11px sans-serif';
 const LABEL_MIN_W = 72;
@@ -105,7 +105,9 @@ export class ObjectRenderer {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath(); ctx.ellipse(x, y + 16, 12, 5.5, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (obj.type === 'pine') {
+    // ชนิดใหม่ (§20) ที่ยังไม่มีภาพ: วาดแบบเวกเตอร์ของชนิด look (date_palm → jungle_tree, cactus → pine, …)
+    const type = objectLook(obj.type);
+    if (type === 'pine') {
       // สน: ทรงกรวยซ้อน 3 ชั้น สีเขียวอมฟ้า ด้านขวาเงาเข้ม (แสงจากซ้ายเหมือนผนังอาคาร/ภูเขา) ต่างจากโอ๊กทรงพุ่มกลม
       ctx.fillStyle = '#78350f';
       ctx.fillRect(x - 2.5, y + 2, 5, 13);
@@ -117,11 +119,11 @@ export class ObjectRenderer {
         ctx.fillStyle = shade[i];
         ctx.beginPath(); ctx.moveTo(x, y + t.top); ctx.lineTo(x + t.hw, y + t.base); ctx.lineTo(x, y + t.base); ctx.closePath(); ctx.fill();
       });
-    } else if (obj.type === 'jungle_tree' || obj.type === 'oak') {
+    } else if (type === 'jungle_tree' || type === 'oak') {
       ctx.fillStyle = '#78350f';
       ctx.fillRect(x - 3, y - 3, 6, 18);
 
-      const isJungle = obj.type === 'jungle_tree';
+      const isJungle = type === 'jungle_tree';
       const c1 = isWinter ? '#cbd5e1' : isJungle ? '#059669' : '#34d399';
       const c2 = isWinter ? '#e2e8f0' : isJungle ? '#10b981' : '#6ee7b7';
       const c3 = isWinter ? '#ffffff' : isJungle ? '#34d399' : '#a7f3d0';
@@ -133,12 +135,12 @@ export class ObjectRenderer {
         ctx.roundRect(x - l.r, y + l.dy - l.r, l.r * 2, l.r * 1.6, l.r * 0.7);
         ctx.fill();
       });
-    } else if (obj.type === 'stone') {
+    } else if (type === 'stone') {
       ctx.fillStyle = '#94a3b8';
       ctx.beginPath(); ctx.roundRect(x - 11, y + 3, 22, 13, 6); ctx.fill();
       ctx.fillStyle = '#cbd5e1';
       ctx.beginPath(); ctx.roundRect(x - 8, y + 4, 12, 7, 4); ctx.fill();
-    } else if (obj.type === 'gold_ore') {
+    } else if (type === 'gold_ore') {
       // หินสีเข้มมีก้อนทองแวววาว ต่างจากหิน (เทาอ่อน) ทั้งความสว่างและลวดลาย ไม่ใช่แค่สี
       // จึงยังเห็นชัดบนทุ่งอำพันสีเหลืองและบนหิมะ
       ctx.fillStyle = '#57534e';
@@ -159,14 +161,14 @@ export class ObjectRenderer {
       ctx.moveTo(sx, sy - 4); ctx.lineTo(sx + 1, sy - 1); ctx.lineTo(sx + 4, sy); ctx.lineTo(sx + 1, sy + 1);
       ctx.lineTo(sx, sy + 4); ctx.lineTo(sx - 1, sy + 1); ctx.lineTo(sx - 4, sy); ctx.lineTo(sx - 1, sy - 1);
       ctx.closePath(); ctx.fill();
-    } else if (obj.type === 'berry') {
+    } else if (type === 'berry') {
       ctx.fillStyle = '#10b981';
       ctx.beginPath(); ctx.roundRect(x - 10, y + 4, 20, 12, 6); ctx.fill();
       ctx.fillStyle = '#fb7185';
       [[-4, 8], [2, 7], [-1, 12], [5, 11]].forEach(([bx, by]) => {
         ctx.beginPath(); ctx.arc(x + bx, y + by, 2.3, 0, Math.PI * 2); ctx.fill();
       });
-    } else if (obj.type === 'herb') {
+    } else if (type === 'herb') {
       // ต้นสมุนไพรใบหยักสีเขียวมรกตและดอกสมุนไพรสีม่วงฟ้า
       ctx.fillStyle = '#059669';
       ctx.beginPath();
