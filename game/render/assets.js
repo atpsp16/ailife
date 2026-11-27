@@ -19,8 +19,8 @@ import { biomeLook } from '@/game/render/biomeLook';
 // - ประตู: ภาพอาคารหันประตูไปผนังหน้าซ้าย (frame.door 'L' ค่าเริ่มต้น) → อาคารที่ประตูอยู่ผนังขวาใช้ภาพกลับซ้ายขวา
 // - Pixi วาดชิ้นภาพลง TextureCache ด้วยฟังก์ชันเดียวกับ Canvas2D (ย่อตามซูมด้วยคุณภาพสูง = ไม่ต้องพึ่ง mipmap)
 //   key ของภาพใน cache ใส่ spritesVersion() ไว้ด้วย โหลด atlas เสร็จแล้วภาพจึงเปลี่ยนเอง
-// - ชุดพิกเซลอาร์ต (docs/ENGINE.md §20, manifest.pixel = true, public/assets/pixel/): เปิดด้วย ?art=pixel (จำใน localStorage
-//   'ailife.art' | ?art=classic = กลับชุดเดิม) — 1 พิกเซลศิลป์ = 2 หน่วยโลก วาดแบบ nearest (ไม่เบลอ) ซูมเป็นขั้น (pixelZoom.js)
+// - ชุดพิกเซลอาร์ต (docs/ENGINE.md §20, manifest.pixel = true, public/assets/pixel/): ค่าเริ่มต้น | ?art=classic = ชุดเดิม
+//   (?art=pixel กลับมา — จำใน localStorage 'ailife.art') — 1 พิกเซลศิลป์ = 2 หน่วยโลก วาดแบบ nearest (ไม่เบลอ) ซูมเป็นขั้น (pixelZoom.js)
 //   พื้นเป็นภาพช่อง tile.<เขต>.v1..v3 (สุ่มคงที่ตามช่อง) | น้ำ tile.water.f1..f3 วนตามเวลา | ท่าทางเป็นเฟรม ไม่หมุน/ยืด
 //   ไม่มีชิ้นไหน = ใช้ของเดิม (เวกเตอร์ / สีพื้น)
 // ============================================================================
@@ -95,7 +95,7 @@ export const isPixelArt = () => !!atlas?.pixel;
 /** ชุดพิกเซล: พื้นหลังรอบแผนที่ = ทะเลเทอร์ควอยซ์เข้ม (สีในจานสีกลาง) แทนท้องฟ้าไล่สี+ดาว — แสงตามช่วงเวลายังทับเหมือนเดิม */
 export const PIXEL_BACKDROP = '#0a2f36';
 
-/** ผู้ใช้เลือกชุดพิกเซล: ?art=pixel | ?art=classic (จำไว้ใน localStorage) */
+/** ใช้ชุดพิกเซลไหม: ค่าเริ่มต้น = ใช้ | ?art=classic = ชุดเดิม | ?art=pixel = กลับมาพิกเซล (จำไว้ใน localStorage) */
 export function wantsPixelArt() {
   if (typeof window === 'undefined') return false;
   try {
@@ -368,7 +368,7 @@ export async function loadGroundTextures(url) {
 }
 
 /**
- * โหลดภาพทั้งหมดของเกม (atlas วัตถุ + พื้นผิวพื้น) | ผู้ใช้เลือกชุดพิกเซล (?art=pixel) = atlas พิกเซลชุดเดียว
+ * โหลดภาพทั้งหมดของเกม (atlas วัตถุ + พื้นผิวพื้น) | ชุดพิกเซล (ค่าเริ่มต้น, wantsPixelArt) = atlas พิกเซลชุดเดียว
  * (พื้นเป็นภาพช่องใน atlas ไม่ใช้พื้นผิวเดิม) โหลดไม่ได้ = กลับชุดเดิม
  */
 export async function loadGameArt(base = '/assets') {

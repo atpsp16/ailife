@@ -43,10 +43,15 @@ export const viewport: Viewport = {
 
 // ธีม UI ตั้งก่อนวาดหน้า (ไม่กระพริบสีเดิม): ?ui=pixel|classic เลือกเอง (จำใน ailife.ui) ไม่งั้นตามชุดภาพ
 // ?art=pixel|classic / ailife.art (ตรงกับ wantsPixelArt ใน game/render/assets.js) — styles/theme-pixel.css อ่าน data-ui
-const UI_THEME_SCRIPT = `(function(){try{var s=localStorage,q=new URLSearchParams(location.search),u=q.get('ui'),a=q.get('art');
-if(u==='pixel'||u==='classic')s.setItem('ailife.ui',u);else u=s.getItem('ailife.ui');
-if(u!=='pixel'&&u!=='classic'){if(a!=='pixel'&&a!=='classic')a=s.getItem('ailife.art');u=a==='classic'?'classic':'pixel';}
-if(u==='pixel')document.documentElement.setAttribute('data-ui','pixel');}catch(e){}})();`;
+// ค่าเริ่มต้น = พิกเซล | อ่านพารามิเตอร์ก่อนแตะ localStorage และแยก try ต่อการเข้าถึง: storage ถูกบล็อก (โหมดส่วนตัว/ปิดคุกกี้)
+// ยังได้ UI ตรงกับภาพ (assets.js ใน catch = พิกเซล) และ ?ui= / ?art=classic ยังมีผล
+const UI_THEME_SCRIPT = `(function(){var u=null,a=null,s=null;
+try{var q=new URLSearchParams(location.search);u=q.get('ui');a=q.get('art');}catch(e){}
+try{s=window.localStorage;}catch(e){}
+function g(k){try{return s?s.getItem(k):null;}catch(e){return null;}}
+if(u==='pixel'||u==='classic'){try{if(s)s.setItem('ailife.ui',u);}catch(e){}}else u=g('ailife.ui');
+if(u!=='pixel'&&u!=='classic'){if(a!=='pixel'&&a!=='classic')a=g('ailife.art');u=a==='classic'?'classic':'pixel';}
+if(u==='pixel')document.documentElement.setAttribute('data-ui','pixel');})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
