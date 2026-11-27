@@ -3,6 +3,7 @@ import { TILE_DEPTH, TILE_H, TILE_W } from '@/game/config/constants';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { computeDoorMasks, doorStepPoints, DOORSTEP_COLORS, forEachDoorStep } from '@/game/render/doors';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
+import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
 import { drawFishShadow, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, mountainSprite, resourceSprite, spritesVersion } from '@/game/render/assets';
 import { css, mixColor, toHex } from '@/game/render/pixi/colors';
 import { disposeSprite, disposeTree, place, spec } from '@/game/render/pixi/TextureCache';
@@ -140,11 +141,13 @@ export class GroundLayer {
     const key = `${isWinter ? 1 : 0}|${overlays.fog ? 1 : 0}|${overlays.grid ? 1 : 0}|${overlays.territory ? 1 : 0}|${spritesVersion()}`;
     // ช่องประตูอาคาร (บันไดหน้าประตู) ไล่ช่องครั้งเดียวต่อเฟรม
     const doors = this.doorMasks = computeDoorMasks(grid);
+    // ฟองตลิ่ง (shore.js): ขอบช่องน้ำที่ติดบก
+    const shores = this.shoreMasks = computeShoreMasks(grid, overlays.fog);
     let animDirty = false;
     if (key !== this.key) {
       this.key = key;
       for (let gx = 0; gx < N; gx++) {
-        for (let gy = 0; gy < N; gy++) this.sigs[gx * N + gy] = this.tileSig(grid[gx][gy], overlays, doors[gx * N + gy]);
+        for (let gy = 0; gy < N; gy++) this.sigs[gx * N + gy] = this.tileSig(grid[gx][gy], overlays, doors[gx * N + gy], shores[gx * N + gy]);
       }
       for (const band of this.bands) band.dirty = true;
       animDirty = true;
@@ -154,7 +157,7 @@ export class GroundLayer {
         const col = grid[gx];
         for (let gy = 0; gy < N; gy++) {
           const i = gx * N + gy;
-          const s = this.tileSig(col[gy], overlays, doors[i]);
+          const s = this.tileSig(col[gy], overlays, doors[i], shores[i]);
           if (sigs[i] !== s) {
             sigs[i] = s;
             this.bands[this.bandOfDiag[gx + gy]].dirty = true;
@@ -172,7 +175,7 @@ export class GroundLayer {
   }
 
   // ข้อมูลที่มีผลต่อหน้าตาพื้นของช่อง (แบบเดียวกับ tileGroundSig ใน ground.js)
-  tileSig(tile, overlays, doorMask = 0) {
+  tileSig(tile, overlays, doorMask = 0, shoreMask = 0) {
     let s = tile.terrain.charCodeAt(0);
     if (!tile.object && !tile.building) s += 1000;
     if (tile.object?.type === 'fish_spot') s += 2000;
@@ -184,6 +187,7 @@ export class GroundLayer {
     }
     if (tile.reserved === 'plaza') s += 100000;
     if (doorMask) s += 200000 * doorMask;
+    if (shoreMask) s += 4000000 * shoreMask;
     return s;
   }
 
@@ -292,7 +296,7 @@ export class GroundLayer {
     for (let d = band.d0; d <= band.d1; d++) {
       const gx0 = Math.max(0, d - N + 1);
       const gx1 = Math.min(d, N - 1);
-      for (let gx = gx0; gx <= gx1; gx++) drawTile(g, grid[gx][d - gx], gx, d - gx, overlays, isWinter, this.doorMasks?.[gx * N + d - gx] || 0, grid);
+      for (let gx = gx0; gx <= gx1; gx++) drawTile(g, grid[gx][d - gx], gx, d - gx, overlays, isWinter, this.doorMasks?.[gx * N + d - gx] || 0, grid, this.shoreMasks?.[gx * N + d - gx] || 0);
     }
     band.dirty = false;
   }
@@ -377,7 +381,22 @@ export class GroundLayer {
 // ---------------------------------------------------------------------------
 // รูปทรงพื้นแต่ละช่อง (ตรงกับ drawGroundTile / drawExtrudedTile / drawMountainCliff ใน ground.js)
 // ---------------------------------------------------------------------------
-function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null) {
+// ฟองตลิ่ง / ขอบน้ำแข็ง (shore.js) ตรงกับ ground.js drawShore
+const SHORE_PX = {
+  summer: { outer: css(SHORE_STYLE.summer.outer), inner: css(SHORE_STYLE.summer.inner), dot: css(SHORE_STYLE.summer.dot) },
+  winter: { outer: css(SHORE_STYLE.winter.outer), inner: css(SHORE_STYLE.winter.inner), dot: css(SHORE_STYLE.winter.dot) },
+};
+function drawShore(g, x, y, gx, gy, mask, isWinter) {
+  const st = SHORE_STYLE[isWinter ? 'winter' : 'summer'];
+  const px = SHORE_PX[isWinter ? 'winter' : 'summer'];
+  forEachShoreEdge(x, y, mask, (x1, y1, x2, y2, front, bit) => {
+    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: st.outerW, color: px.outer.color, alpha: px.outer.alpha, cap: 'round' });
+    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: st.innerW, color: px.inner.color, alpha: px.inner.alpha, cap: 'round' });
+    forEachFoamDot(gx, gy, x1, y1, x2, y2, bit, (cx, cy, r, a) => g.circle(cx, cy, r).fill({ color: px.dot.color, alpha: a }));
+  });
+}
+
+function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null, shoreMask = 0) {
   const x = (gx - gy) * HW;
   const y = (gx + gy) * HH;
 
@@ -391,6 +410,7 @@ function drawTile(g, tile, gx, gy, overlays, isWinter, doorMask = 0, grid = null
     extruded(g, x, y + 4, tex || C.water, C.waterLeft, C.waterRight, overlays.grid ? C.waterStroke : null);
     // แหล่งปลา: เงาน้ำลึกใต้ปลา (คลื่น/ปลาเป็น sprite วาดทับทีหลัง) ตรงกับ ground.js drawWaterAnim
     if (tile.object?.type === 'fish_spot' && !resourceSprite('fish_spot')) g.ellipse(x, y + 16, 12, 5.5).fill(C.fishShadow);
+    if (shoreMask) drawShore(g, x, y, gx, gy, shoreMask, isWinter);
   } else if (tile.terrain === 'mountain' && mountainSprite(grid, gx, gy)) {
     // ภาพวาดสำเร็จรูป: ชั้นพื้นมีแค่ฐานหินระดับพื้น ตัวภูเขาอยู่ใน ObjectLayer (ลำดับความลึก)
     extruded(g, x, y, isWinter ? C.peakSnow : C.peak, C.cliffLeft, C.cliffRight, null);

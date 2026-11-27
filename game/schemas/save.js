@@ -225,7 +225,17 @@ function sanitizeAdvice(list) {
     seen.add(r.data.id);
     const cost = {};
     for (const key of RESOURCE_KEYS) if (finite(r.data.cost[key]) && r.data.cost[key] > 0) cost[key] = r.data.cost[key];
-    out.push({ ...r.data, cost });
+    const item = { ...r.data, cost };
+    // ยังขาดของ (ผู้ช้วย6 คำนวณใหม่ทุกชั่วโมง): waitingFor { ทรัพยากร: จำนวน > 0 } + etaHours (ชั่วโมง ≥ 0 | null = ของไม่เพิ่ม)
+    // มีเฉพาะเมื่อไฟล์มีและถูกต้อง ผิดรูปแบบ → ตัดทั้งคู่
+    const wait = isPlainObject(raw.waitingFor) ? raw.waitingFor : null;
+    if (wait) {
+      const waitingFor = {};
+      for (const key of RESOURCE_KEYS) if (finite(wait[key]) && wait[key] > 0) waitingFor[key] = Math.ceil(wait[key]);
+      const eta = raw.etaHours === null ? null : finite(raw.etaHours) && raw.etaHours >= 0 ? Math.ceil(raw.etaHours) : undefined;
+      if (Object.keys(waitingFor).length && eta !== undefined) Object.assign(item, { waitingFor, etaHours: eta });
+    }
+    out.push(item);
   }
   return out;
 }

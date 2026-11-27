@@ -181,6 +181,8 @@ export function perceive(ctx, kId) {
     fill: fillRatios(ctx, kId),
     foodDays: foodDays(ctx, kId),
     dailyFood: dailyFood(ctx, kId),
+    // อาหารที่มอนสเตอร์ขโมยจากคลังเมื่อวาน (บุกถึงลานตอนทุกคนหลบในบ้าน — guild.js raidLoot) → ป้องกันเมือง = ปกป้องอาหาร
+    raidLoss: num(k.econ?.lastDay?.out?.food?.monster),
     buildings: allBuildings, // รวมที่กำลังสร้าง (กันสร้างซ้ำ)
     activeBuildings: active,
     houses,

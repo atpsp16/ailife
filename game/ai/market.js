@@ -141,6 +141,32 @@ function materialOptions(ctx, s) {
   return list;
 }
 
+/**
+ * ซื้อ/ขายเล็กน้อยสำหรับภารกิจ "ตลาดกลาง" ของเมืองผู้เล่น (ที่ปรึกษา §19) เมื่อทางเลือกตลาดปกติไม่มี
+ * ขายของที่เหลือมากที่สุด minLot หน่วย | ไม่มีของเหลือ → ซื้ออาหาร minLot หน่วย | ไม่มี contrib (utility มาจากโบนัสภารกิจ)
+ */
+export function questMarketOption(ctx, s) {
+  const M = ctx.balance.ai.market;
+  const sellable = MARKET_RESOURCES
+    .filter((r) => num(s.surplus?.[r]) >= M.minLot && !tradedRecently(ctx, s, 'buy', r))
+    .sort((a, b) => num(s.surplus[b]) - num(s.surplus[a]) || (a < b ? -1 : 1));
+  for (const resource of sellable) {
+    const deal = firstQuote(ctx, s.id, 'sell', resource, M.minLot);
+    if (!deal) continue;
+    return {
+      type: 'market', params: { side: 'sell', resource, amount: deal.amount }, key: `market:sell:${resource}`,
+      label: `ขาย${resName(resource)} ${deal.amount} หน่วยให้ตลาด (ได้ ${deal.gold} ทอง)`, contrib: {}, cost: { [resource]: deal.amount }, tags: ['trade', 'economy'],
+    };
+  }
+  if (tradedRecently(ctx, s, 'sell', 'food')) return null;
+  const deal = firstQuote(ctx, s.id, 'buy', 'food', M.minLot);
+  if (!deal) return null;
+  return {
+    type: 'market', params: { side: 'buy', resource: 'food', amount: deal.amount }, key: 'market:buy:food',
+    label: `ซื้ออาหาร ${deal.amount} หน่วยจากตลาด (${deal.gold} ทอง)`, contrib: {}, cost: { gold: deal.gold }, tags: ['trade', 'food'],
+  };
+}
+
 /** ทางเลือกตลาดทั้งหมดของเมือง (ไม่มีคำสั่ง market ในเกม → ไม่มีทางเลือก) */
 export function marketOptions(ctx, s, needs) {
   const list = [];

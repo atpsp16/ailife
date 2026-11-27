@@ -20,7 +20,8 @@ import { composeThought, replyToMessage, replyToTopic } from '@/game/ai/dialogue
 import { adjustRelation, cooldownLeft, setCooldown } from '@/game/sim/systems/diplomacy';
 import { perceive, daysToWinter } from '@/game/ai/perception';
 import { computeNeeds, needReason } from '@/game/ai/needs';
-import { generateOptions, questBuildOption } from '@/game/ai/options';
+import { generateOptions, questBuildOption, questGiftOption } from '@/game/ai/options';
+import { questMarketOption } from '@/game/ai/market';
 import { policyActions } from '@/game/ai/policy';
 import { actionBias, getPersonality, needWeight } from '@/game/ai/personalities';
 import { dialogueContext, speak } from '@/game/ai/speech';
@@ -242,6 +243,8 @@ export function thinkFor(baseCtx, kId) {
       if (forQuest) Object.assign(c, { utility: round3(c.utility + questBonusOf(A, forQuest)), quest: forQuest });
     }
   }
+  // ราคาของเรื่องภารกิจหลักที่คุ้มที่สุด (เช่น วิจัยแรก = ทอง 20) → เรื่องอื่นห้ามใช้ของจนต่ำกว่านี้ (เสนอในโหมดที่ปรึกษาเท่านั้น)
+  const questReserve = advisor ? (scored.find((x) => x.quest?.main && x.opt.cost && Object.keys(x.opt.cost).length)?.opt.cost ?? null) : null;
 
   const done = [];
   const usedAgents = new Set();
@@ -261,15 +264,21 @@ export function thinkFor(baseCtx, kId) {
       if (!chore) {
         const { opt } = item;
         if (opt.params?.agentId && usedAgents.has(opt.params.agentId)) continue;
+        // ซื้ออาหารตอนยังไม่ขาดจริง: ทองต้นเกมของผู้เล่นมีน้อย ไม่เสนอ (ยกเว้นเป็นเรื่องของภารกิจ)
+        if (opt.key === 'market:buy:food' && !item.quest && (needs.food ?? 0) < A.buyFoodMinNeed) continue;
+        // กันของไว้ให้ภารกิจหลัก: เรื่องอื่นที่ทำให้ของที่ภารกิจต้องใช้ต่ำกว่าราคาภารกิจ → ไม่เสนอ
+        if (!item.quest?.main && eatsReserve(k, questReserve, opt.cost)) continue;
         const found = findFeasible(kId, opt);
         if (!found.params) {
           const affordable = !opt.cost || canAfford(k, opt.cost);
           if (opt.type === 'build' && affordable && s.freeSlots < ctx.balance.ai.needs.freeSlotsComfort) mem.landBlockedAt = ctx.minutes;
           // สำคัญแต่ยังจ่ายไม่ไหว: เสนอได้ไม่เกิน maxWaiting เรื่อง ถ้าคาดว่ารอไม่นาน (ปุ่มรับปิด บอกว่าขาดอะไร อีกราวกี่ชั่วโมงจะพอ)
-          if (!affordable && waiting < A.maxWaiting && WAIT_TYPES.has(opt.type) && (opt.type !== 'build' || s.freeSlots > 0)) {
+          // เรื่องของภารกิจหลัก: เสนอได้เสมอ (แม้ต้องรอนานหรือของไม่เพิ่มขึ้น ผู้เล่นจะได้รู้ว่าต้องหาอะไร) ไม่กินโควตา maxWaiting
+          const mainQuest = Boolean(item.quest?.main);
+          if (!affordable && (mainQuest || waiting < A.maxWaiting) && WAIT_TYPES.has(opt.type) && (opt.type !== 'build' || s.freeSlots > 0)) {
             const info = waitInfo(k, opt.cost);
-            if (info && info.etaHours !== null && info.etaHours <= A.maxWaitHours) {
-              waiting++;
+            if (info && (mainQuest || (info.etaHours !== null && info.etaHours <= A.maxWaitHours))) {
+              if (!mainQuest) waiting++;
               candidates.push({ ...item, params: opt.variants?.[0] ?? opt.params, check: null, waiting: true });
               if (item.quest) questFound = true;
             }
@@ -448,16 +457,34 @@ function questFocus(ctx, k) {
 /** ภารกิจหลักได้ questBonus เต็ม | ข้อรอเวลา (นับคู่ขนาน) ได้ × questTimedShare — ไม่ให้แย่งข้อหลักที่ผู้เล่นกำลังทำ */
 const questBonusOf = (A, q) => A.questBonus * (q.main ? 1 : A.questTimedShare);
 
-/** ทางเลือกสร้างอาคารที่ภารกิจต้องการแต่ทางเลือกปกติไม่มี (เช่น อาหารยังพอ → ไม่มีแปลงเกษตร) */
+/**
+ * ทางเลือกที่ภารกิจต้องการแต่ทางเลือกปกติไม่มี: อาคาร (เช่น อาหารยังพอ → ไม่มีแปลงเกษตร),
+ * ซื้อ/ขายตลาดเล็กน้อย (ภารกิจตลาดกลาง), ของขวัญเล็กน้อย (ภารกิจเพื่อนบ้าน)
+ */
 function questExtraOptions(ctx, s, quest, options) {
   const have = new Set(options.map((o) => o.key));
+  const hasPrefix = (...prefixes) => options.some((o) => prefixes.some((p) => o.key.startsWith(p)));
   const out = [];
   for (const key of quest.keys) {
     if (!key.startsWith('build:') || have.has(key)) continue;
     const opt = questBuildOption(ctx, s, key.slice('build:'.length));
     if (opt) out.push(opt);
   }
+  if (quest.keys.includes('market:') && !hasPrefix('market:')) {
+    const opt = questMarketOption(ctx, s);
+    if (opt) out.push(opt);
+  }
+  if ((quest.keys.includes('gift:') || quest.keys.includes('trade:')) && !hasPrefix('gift:', 'trade:')) {
+    const opt = questGiftOption(ctx, s);
+    if (opt) out.push(opt);
+  }
   return out;
+}
+
+/** cost นี้จะทำให้ของที่ภารกิจหลักต้องใช้ (reserve) ในคลังต่ำกว่าราคาภารกิจไหม */
+function eatsReserve(k, reserve, cost) {
+  if (!reserve || !cost) return false;
+  return Object.entries(reserve).some(([key, need]) => num(cost[key]) > 0 && num(k.resources?.[key]) - num(cost[key]) < num(need));
 }
 
 // เรื่องที่ที่ปรึกษาเสนอล่วงหน้าได้ตอนยังจ่ายไม่ไหว (ปกติติดแค่ทรัพยากร)
@@ -516,6 +543,7 @@ function applyWaiting(advice, info) {
  */
 function reviewAdvice(ctx, kId, k) {
   const A = ctx.balance.ai.advisor;
+  const quest = questFocus(ctx, k);
   let waiting = 0;
   k.ai.memory.advice = k.ai.memory.advice.filter((a) => {
     if (!(a.expiresAt > ctx.minutes)) return false;
@@ -524,8 +552,11 @@ function reviewAdvice(ctx, kId, k) {
       applyWaiting(a, null);
       return canExecute(kId, a.command, a.params).ok;
     }
-    if (info.etaHours === null || info.etaHours > A.maxWaitHours || waiting >= A.maxWaiting) return false;
-    waiting++;
+    // เรื่องของภารกิจหลักเก็บไว้เสมอ (บอกว่าขาดอะไร) | เรื่องอื่นรอได้ไม่นานและไม่เกิน maxWaiting เรื่อง
+    if (!quest?.questOf(a.key)?.main) {
+      if (info.etaHours === null || info.etaHours > A.maxWaitHours || waiting >= A.maxWaiting) return false;
+      waiting++;
+    }
     applyWaiting(a, info);
     return true;
   });
@@ -612,7 +643,9 @@ function refreshAdvice(ctx, kId, s, mem, candidates) {
   const questFirst = candidates.filter((x) => x.quest && !picked.includes(x)).sort((x, y) => (y.quest.main ? 1 : 0) - (x.quest.main ? 1 : 0)); // ข้อหลักก่อน
   for (const c of questFirst.slice(0, A.questSlots)) if (picked.length < A.maxAdvice) picked.push(c);
   for (const c of candidates) if (picked.length < A.maxAdvice && !picked.includes(c)) picked.push(c);
-  picked.sort((a, b) => (a.waiting ? 1 : 0) - (b.waiting ? 1 : 0) || byUtility(a, b)); // จ่ายไหวขึ้นก่อน ยังขาดของไว้ท้าย
+  // ลำดับบนการ์ด: เรื่องของภารกิจหลักบนสุด (ผู้เล่นกำลังทำข้อนี้ แม้ยังขาดของก็บอกว่าอีกนานเท่าไร) → จ่ายไหว → ยังขาดของ
+  const rank = (c) => (c.quest?.main ? 0 : c.waiting ? 2 : 1);
+  picked.sort((a, b) => rank(a) - rank(b) || byUtility(a, b));
   for (const c of picked) {
     const item = adviceFrom(ctx, kId, s, c);
     const same = prev.find((a) => a.key === item.key && a.expiresAt > ctx.minutes);

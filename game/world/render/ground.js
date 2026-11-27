@@ -3,6 +3,7 @@ import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { computeDoorMasks, doorStepPoints, DOORSTEP_COLORS, forEachDoorStep } from '@/game/render/doors';
 import { gridToScreen, isRaisedMountain } from '@/game/render/iso';
 import { peakFaces, peakHeight, peakOf } from '@/game/render/mountain';
+import { computeShoreMasks, forEachFoamDot, forEachShoreEdge, SHORE_STYLE } from '@/game/render/shore';
 import { drawFishShadow, drawSprite, fishShadowPose, fishSpotResting, groundImage, groundMatrix, groundTextureName, mountainFlip, mountainSprite, resourceSprite, spritesVersion } from '@/game/render/assets';
 
 // พื้นผิวพื้น (assets.js loadGroundTextures) เป็น CanvasPattern ต่อ context ปูแบบพิกัดโลก (ตรงกับ Pixi GroundLayer)
@@ -43,6 +44,8 @@ export class GroundRenderer {
     const N = this.grid.length;
     // ช่องประตูอาคาร (บันไดหน้าประตู) คำนวณใหม่ทุกเฟรม (ไล่ช่องครั้งเดียว ถูกมาก) แล้วใช้ใน tileGroundSig/drawGroundTile
     this.doorMasks = computeDoorMasks(this.grid);
+    // ฟองตลิ่ง (shore.js): ขอบช่องน้ำที่ติดบก
+    this.shoreMasks = computeShoreMasks(this.grid, overlays.fog);
     const now = performance.now();
     if (zoom !== this.lastSeenZoom) { this.lastSeenZoom = zoom; this.lastZoomChangeAt = now; }
 
@@ -114,6 +117,8 @@ export class GroundRenderer {
     if (tile.reserved === 'plaza') s += 100000;
     const door = this.doorMasks?.[tile.gx * this.grid.length + tile.gy];
     if (door) s += 200000 * door;
+    const shore = this.shoreMasks?.[tile.gx * this.grid.length + tile.gy];
+    if (shore) s += 4000000 * shore;
     return s;
   }
 
@@ -260,6 +265,8 @@ export class GroundRenderer {
     const texture = groundPattern(ctx, groundTextureName(tile, isWinter));
     if (tile.terrain === 'water') {
       this.drawExtrudedTile(ctx, pos.x, pos.y + 4, texture || '#38bdf8', '#0284c7', '#0369a1', overlays.grid ? 'rgba(255,255,255,0.12)' : null);
+      const shore = this.shoreMasks?.[gx * this.grid.length + gy];
+      if (shore) this.drawShore(ctx, pos.x, pos.y, gx, gy, shore, isWinter);
       this.drawWaterAnim(ctx, gx, gy, tile, pos, animTime);
     } else if (tile.terrain === 'mountain') {
       this.drawMountainCliff(ctx, pos.x, pos.y, tile, isWinter, animTime, gx, gy);
@@ -474,6 +481,26 @@ export class GroundRenderer {
       ctx.fillStyle = color;
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.lineTo(p[4], p[5]); ctx.closePath(); ctx.fill();
     }
+  }
+
+  /** ฟองตลิ่ง / ขอบน้ำแข็ง (game/render/shore.js) ตรงกับ Pixi GroundLayer */
+  drawShore(ctx, x, y, gx, gy, mask, isWinter) {
+    const st = SHORE_STYLE[isWinter ? 'winter' : 'summer'];
+    ctx.save();
+    ctx.lineCap = 'round';
+    forEachShoreEdge(x, y, mask, (x1, y1, x2, y2, front, bit) => {
+      ctx.strokeStyle = st.outer; ctx.lineWidth = st.outerW;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = st.inner; ctx.lineWidth = st.innerW;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.fillStyle = st.dot;
+      forEachFoamDot(gx, gy, x1, y1, x2, y2, bit, (cx, cy, r, a) => {
+        ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
   }
 
   drawFlatDiamond(ctx, x, y, fill, stroke) {

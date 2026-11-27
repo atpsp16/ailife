@@ -17,9 +17,11 @@ import { findPath } from '@/game/sim/world/pathfinding';
 import * as health from '@/game/sim/systems/health';
 import * as agentsSystemModule from '@/game/sim/systems/agents';
 import {
-  RESOURCE_LABELS, addResource, buildingCounts, canAfford, canWork, citizensOf, freeSpace, notEnoughReason, professionTotal,
-  removeResource, spend, townKeepOutRadius,
+  RESOURCE_LABELS, addResource, buildingCounts, canAfford, canWork, citizensOf, ensureEcon, foodNeedPerDay, freeSpace, notEnoughReason,
+  professionTotal, removeResource, spend, townKeepOutRadius,
 } from '@/game/sim/systems/economy';
+import { EVENTS } from '@/game/core/events';
+import { buildingName } from '@/game/config/buildingNames';
 import { bestPromotionCandidate, promoteAgent } from '@/game/sim/systems/professions';
 import { PROFESSIONS, getAgentRankTitle } from '@/game/config/professions';
 
@@ -332,18 +334,54 @@ function damageMonster(ctx, m, amount, kId) {
   return m.hp <= 0;
 }
 
-/** มอนที่บุกถึงลานเมืองแต่ทุกคนหลบอยู่ในบ้าน → ขโมยอาหารในคลังแทน */
+// ยอดที่ถูกขโมยต่อคืน: kingdom.econ.raid = { night, stolen, cap, reported }
+//   night = เลขคืน (นับจากเที่ยงวัน: คืนเดียวกันตั้งแต่ 12:00 ถึง 12:00 วันถัดไป) | ledger แหล่ง 'monster' (AI ของผู้ช้วย6 อ่าน econ.lastDay.out.food.monster)
+const nightOf = (minutes) => Math.floor((minutes - 720) / 1440);
+
+function raidBox(ctx, kId) {
+  const k = ctx.state.kingdoms[kId];
+  if (!k) return null;
+  const econ = ensureEcon(k);
+  const night = nightOf(ctx.minutes);
+  if (!econ.raid || econ.raid.night !== night) {
+    const M = ctx.balance.guild.monsters;
+    const cap = Math.max(M.raidStealCapMin, Math.ceil(foodNeedPerDay(ctx, kId) * M.raidStealCapDays));
+    econ.raid = { night, stolen: 0, cap, reported: false };
+  }
+  return econ.raid;
+}
+
+/** มอนที่บุกถึงลานเมืองแต่ทุกคนหลบอยู่ในบ้าน → ขโมยอาหารในคลังแทน (ไม่เกินเพดานต่อคืนของเมืองนั้น) */
 function raidLoot(ctx, m) {
   const M = ctx.balance.guild.monsters;
   if (!m.raiding || (m.cdUntil || 0) > ctx.minutes) return;
   const town = KINGDOM_SPAWNS[m.raiding];
   if (!town || Math.hypot(town.gx - m.gx, town.gy - m.gy) > 3.5) return;
   m.cdUntil = ctx.minutes + M.attackCooldown;
-  const stolen = removeResource(ctx, m.raiding, 'food', M.raidStealFood, 'monster');
-  if (stolen > 0 && !m.lootLogged) {
-    m.lootLogged = true;
-    const k = ctx.state.kingdoms[m.raiding];
-    pushEventLog(`🍖 [${k?.name ?? m.raiding}] ${m.name}บุกถึงลานเมือง ชาวเมืองหลบในบ้าน แต่มันขโมยอาหารในคลังไป`, m.raiding);
+  const box = raidBox(ctx, m.raiding);
+  if (!box) return;
+  const room = Math.max(0, box.cap - box.stolen);
+  if (room <= 0) { m.raidUntil = ctx.minutes; return; } // ขโมยครบเพดานคืนนี้แล้ว → ถอยกลับ
+  const stolen = removeResource(ctx, m.raiding, 'food', Math.min(M.raidStealFood, room), 'monster');
+  if (stolen > 0) box.stolen = round2(box.stolen + stolen);
+}
+
+/** เช้าวันใหม่: สรุปอาหารที่ถูกขโมยเมื่อคืนครั้งเดียว (บันทึกเมือง + toast ถึงเจ้าของ) พร้อมบอกวิธีกัน */
+function reportRaids(ctx) {
+  const M = ctx.balance.guild.monsters;
+  if (ctx.hour !== M.raidReportHour) return;
+  const lastNight = nightOf(ctx.minutes);
+  for (const [kId, k] of Object.entries(ctx.state.kingdoms)) {
+    const box = k.econ?.raid;
+    if (!box || box.night !== lastNight || box.reported || !(box.stolen > 0)) continue;
+    box.reported = true;
+    const counts = buildingCounts(ctx, kId);
+    const hint = counts.guild_hall || counts.police_station
+      ? 'รับชาวเมืองเข้ากิลด์หรือฝึกตำรวจเพิ่มเพื่อกันได้'
+      : `สร้าง${buildingName('guild_hall')}หรือ${buildingName('police_station')}เพื่อกันได้`;
+    const text = `🐺 [${k.name}] มอนสเตอร์ขโมยอาหารในคลังไป ${Math.ceil(box.stolen)} หน่วยเมื่อคืน — ${hint}`;
+    pushEventLog(text, kId);
+    ctx.emit(EVENTS.TOAST, { message: text, tone: 'warn', kingdomId: kId, ownerOnly: true });
   }
 }
 
@@ -543,7 +581,6 @@ function nightRaids(ctx) {
     m.raidUntil = raidUntil;
     m.returning = false;
     m.returnPath = null;
-    m.lootLogged = false;
     const k = ctx.state.kingdoms[best.id];
     pushEventLog(`🌙 [${k.name}] ${m.name}กำลังบุกเข้าใกล้เมืองในยามค่ำคืน!`, best.id);
   }
@@ -574,6 +611,7 @@ export const guildSystem = {
     if (!ctx.world?.monsters) return;
     townGuard(ctx);
     nightRaids(ctx);
+    reportRaids(ctx);
   },
   onDay(ctx) {
     if (!ctx.world?.monsters) return;

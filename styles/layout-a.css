@@ -413,6 +413,8 @@
 .quest-side-num { color: var(--text); font-weight: 600; white-space: nowrap; }
 .quest-checks { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .quest-checks li { display: flex; align-items: baseline; gap: 6px; color: #cbd5e1; }
+/* ตัดบรรทัดที่ช่องว่างเท่านั้น (rightcol.js ห่อแต่ละช่วงคำ — ตัวตัดคำไทยแยก "อิ่มหนำ" เป็น "อิ่ม/หนำ") */
+.quest-checks .nw { white-space: nowrap; }
 .quest-checks .is-ok { color: #86efac; }
 .quest-check-mark { width: 14px; flex-shrink: 0; font-weight: 700; text-align: center; }
 .quest-checks .is-todo .quest-check-mark { color: #fca5a5; }
@@ -428,7 +430,7 @@
 .advice-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .advice-cost { flex: 1 1 120px; font-size: 13px; color: #fde68a; }
 .advice-cost.is-short { color: #fca5a5; }
-.advice-eta { display: block; font-size: 12px; color: #93c5fd; }
+.advice-eta { font-size: 12.5px; color: #93c5fd; line-height: 1.4; }
 .advice-why { font-size: 12px; color: #fca5a5; line-height: 1.4; }
 .advice-foot .btn { min-height: 36px; padding: 0 14px; }
 .advice-empty { font-size: 13px; color: #cbd5e1; line-height: 1.5; }

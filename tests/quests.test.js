@@ -46,9 +46,9 @@ beforeEach(() => {
 });
 
 describe('config/quests.js', () => {
-  it('สายหลัก 19 ข้อ + ข้อรอเวลา 1 ข้อ id ไม่ซ้ำ ข้อความไทย เป้า > 0 รางวัลเป็นทรัพยากรที่รู้จัก', () => {
-    expect(QUESTS).toHaveLength(20);
-    expect(MAIN_QUEST_IDS).toHaveLength(19);
+  it('สายหลัก 26 ข้อ + ข้อรอเวลา 1 ข้อ id ไม่ซ้ำ ข้อความไทย เป้า > 0 รางวัลเป็นทรัพยากรที่รู้จัก', () => {
+    expect(QUESTS).toHaveLength(27);
+    expect(MAIN_QUEST_IDS).toHaveLength(26);
     expect(TIMED_QUEST_IDS).toEqual(['first_winter']);
     expect(new Set(QUEST_IDS).size).toBe(QUEST_IDS.length);
     // id เดิมของเซฟ v7 ยังอยู่ทุกตัว (ลำดับเปลี่ยนได้ แต่ห้ามเปลี่ยนชื่อ)
@@ -100,7 +100,7 @@ describe('ระบบภารกิจ', () => {
     setPlayer('K1', 'off');
     questsSystem.onReset(makeCtx(world));
     expect(gameState.kingdoms.K1.quest).toEqual({
-      active: 'first_house', done: [], base: { houses: 2, tiles: 3 }, streak: {},
+      active: 'first_house', done: [], base: { houses: 2, tiles: 3, upgraded: 0, acts: 0 }, streak: {},
       progress: { cur: 0, max: 1 }, timed: { first_winter: { cur: 0, max: 28 } },
     });
     expect(gameState.kingdoms.K2).not.toHaveProperty('quest');
@@ -160,7 +160,8 @@ describe('ระบบภารกิจ', () => {
     k.happiness = 90;
     const before = { ...k.resources };
     const q = check();
-    expect(q.done).toEqual(['food_source', 'well_fed', 'first_research', 'stone_house', 'warehouse', 'brick_house', 'winter_stock']);
+    // stone_house (ต้องอัปเกรดหลังเริ่มข้อ) และ winter_stock (อาหาร 250) ยังไม่ผ่าน
+    expect(q.done).toEqual(['food_source', 'well_fed', 'first_research', 'warehouse', 'brick_house']);
     expect(q.active).toBe('first_house');
     expect(q.done).not.toContain('happy_day'); // ข้อต่อเนื่องต้องนับใหม่
     expect(k.resources).toEqual(before);
@@ -196,7 +197,10 @@ describe('ระบบภารกิจ', () => {
     expect(check().active).toBe('winter_stock');
   });
 
-  it('ข้อต่อเนื่อง "เมืองแห่งความสุข": ความสุข ≥ 70 ติดกัน 24 ชม.เกม ตกต่ำกว่าเกณฑ์ = เริ่มนับใหม่', () => {
+  it('ข้อต่อเนื่อง "เมืองแห่งความสุข": ความสุข ≥ 70 ติดกัน 24 ชม.เกม ตกต่ำกว่าเกณฑ์ = เริ่มนับใหม่ | desc บอกราคาเทศกาลและเรื่องเตียงว่าง', () => {
+    const desc = QUESTS.find((q) => q.id === 'happy_day').desc;
+    expect(desc).toContain('อาหาร 20 • ทอง 5');
+    expect(desc).toContain('เตียงว่าง');
     setPlayer('K1');
     const k = gameState.kingdoms.K1;
     k.quest = boxAt('happy_day');
@@ -256,14 +260,14 @@ describe('ระบบภารกิจ', () => {
     gameState.minutes = 5 * 1440 + 600;
     check();
     const v = questView(gameState, 'K1');
-    expect(v).toMatchObject({ id: 'first_winter', timed: true, goto: null, side: [], progress: { cur: 5, max: 28 }, step: 20, total: 20, doneCount: 19 });
+    expect(v).toMatchObject({ id: 'first_winter', timed: true, goto: null, side: [], progress: { cur: 5, max: 28 }, step: 27, total: 27, doneCount: 26 });
     for (let i = 0; i < 7; i++) addAgent(world, 'K1');
     gameState.minutes = 28 * 1440 + 600;
     check();
     expect(k.quest.done).toContain('first_winter');
     expect(questView(gameState, 'K1')).toBeNull();
     expect(toasts().at(-1).message).toContain('ทำภารกิจครบแล้ว');
-    expect(gameState.kingdomLogs.K1[0].text).toContain('ครบทั้ง 20 ข้อ');
+    expect(gameState.kingdomLogs.K1[0].text).toContain('ครบทั้ง 27 ข้อ');
     expect(questList(gameState, 'K1').every((x) => x.status === 'done')).toBe(true);
   });
 
@@ -286,12 +290,12 @@ describe('ระบบภารกิจ', () => {
       id: 'first_house', icon: '🏠', title: 'บ้านหลังใหม่', desc: expect.stringMatching(THAI), progress: { cur: 0, max: 1 }, unit: 'หลัง',
       reward: { wood: 20, stone: 10 }, rewardText: 'ไม้ 20 • หิน 10', goto: { cat: 'build', tab: 'build' }, timed: false, checks: [],
       side: [{ id: 'first_winter', icon: '❄️', title: 'ผ่านฤดูหนาวแรก', progress: { cur: 0, max: 28 }, unit: 'วัน' }],
-      step: 1, total: 20, doneCount: 0,
+      step: 1, total: 27, doneCount: 0,
     });
     const list = questList(gameState, 'K1');
     expect(list[0]).toMatchObject({ id: 'first_house', status: 'active', timed: false });
     expect(list.find((x) => x.id === 'first_winter')).toMatchObject({ status: 'active', timed: true });
-    expect(list.filter((x) => x.status === 'locked')).toHaveLength(18);
+    expect(list.filter((x) => x.status === 'locked')).toHaveLength(25);
     expect(rewardText({ gold: 25.4, happiness: 5, mana: 3 })).toBe('ทอง 25 • ความสุข +5');
   });
 });
@@ -361,6 +365,79 @@ describe('questView สด (ส่ง world) + ตรวจหลังคำส
     v = questView(gameState, 'K1', world);
     expect(v.goto).toEqual({ cat: 'people', tab: 'school' });
     expect(questView(gameState, 'K1').goto).toEqual({ cat: 'people', tab: 'school' }); // ไม่ส่ง world = ui ตั้งต้น
+  });
+});
+
+describe('ข้อที่ต้องลงมือเอง + ช่วงปลาย (ผู้ช้วย5 วัด: สำเร็จเป็นชุด)', () => {
+  it('บ้านหิน นับจากตอนเริ่มข้อ: บ้านระดับ 2 ที่มีอยู่ก่อนไม่นับ ต้องอัปเกรดใหม่ 1 หลัง', () => {
+    setPlayer('K1');
+    const k = gameState.kingdoms.K1;
+    placeBuilding(world, 'K1', 'house', { level: 2 });
+    k.quest = boxAt('first_professional');
+    placeBuilding(world, 'K1', 'school');
+    addAgent(world, 'K1', { profession: 'chef' });
+    let q = check();
+    expect(q.active).toBe('stone_house');
+    expect(q.base).toMatchObject({ upgraded: 1, acts: 0 });
+    expect(check().progress).toEqual({ cur: 0, max: 1 });
+    world.grid.flat().find((t) => t.building?.kingdom === 'K1' && t.building.type === 'house' && t.building.level === 1).building.level = 2;
+    q = check();
+    expect(q.active).toBe('market');
+  });
+
+  it('ตลาด/เพื่อนบ้าน: นับเฉพาะคำสั่งของผู้เล่นระหว่างทำข้อนั้น | ปฏิเสธข้อเสนอไม่นับ | ข้อถัดไปเริ่มนับใหม่', async () => {
+    const { afterPlayerCommand } = await import('@/game/sim/systems/quests');
+    setPlayer('K1');
+    const k = gameState.kingdoms.K1;
+    k.quest = boxAt('market', { base: { houses: 2, tiles: 3, upgraded: 0, acts: 0 } });
+    const ctx = () => ({ ...makeCtx(world), kingdomId: 'K1' });
+    // ข้อมูลตลาดในคลังมีอยู่แล้ว (เคยซื้อก่อนหน้า) ก็ยังไม่นับ
+    k.econ.market = { day: 1, bought: { food: 10 }, sold: {}, shops: 0, cap: null };
+    expect(check().progress).toEqual({ cur: 0, max: 1 });
+    afterPlayerCommand(ctx(), 'setTax', { ok: true }); // คำสั่งอื่นไม่นับ
+    expect(k.quest.active).toBe('market');
+    afterPlayerCommand(ctx(), 'market', { ok: true });
+    expect(k.quest.active).toBe('neighbor');
+    expect(k.quest.base.acts).toBe(0); // ข้อใหม่เริ่มนับใหม่
+    afterPlayerCommand(ctx(), 'respondOffer', { ok: true, data: { accepted: false } });
+    expect(k.quest.active).toBe('neighbor');
+    afterPlayerCommand(ctx(), 'respondOffer', { ok: true, data: { accepted: true } });
+    expect(k.quest.active).toBe('expand_land');
+  });
+
+  it('ช่วงปลาย (ลำดับของผู้ช้วย5): วิจัย 5 → คลัง 2 หลัง → ชำนาญการ 3 คน → คฤหาสน์ (ต้องวิจัย masonry) → คน 45 → คน 60 → กิลด์ exp 160 (ข้อสุดท้าย)', () => {
+    setPlayer('K1');
+    const k = gameState.kingdoms.K1;
+    k.quest = boxAt('five_techs');
+    k.techs = ['agriculture', 'tools', 'granary', 'herbal_medicine'];
+    expect(check().progress).toEqual({ cur: 4, max: 5 });
+    k.techs.push('anti_corrupt');
+    expect(check().active).toBe('second_warehouse');
+    placeBuilding(world, 'K1', 'warehouse');
+    expect(check().progress).toEqual({ cur: 1, max: 2 });
+    placeBuilding(world, 'K1', 'warehouse');
+    expect(check().active).toBe('skilled_3');
+    for (let i = 0; i < 3; i++) addAgent(world, 'K1', { profession: 'chef', rank: i === 0 ? 1 : 2 });
+    expect(check().progress).toEqual({ cur: 2, max: 3 });
+    addAgent(world, 'K1', { profession: 'doctor', rank: 3 });
+    expect(check().active).toBe('mansion');
+    let v = questView(gameState, 'K1', world);
+    expect(v.goto).toEqual({ cat: 'research', tab: 'tech' }); // ยังไม่ได้วิจัย masonry
+    expect(v.checks.map((c) => c.ok)).toEqual([false, false]);
+    k.techs.push('masonry');
+    v = questView(gameState, 'K1', world);
+    expect(v.goto).toEqual({ cat: 'build', tab: 'build' });
+    placeBuilding(world, 'K1', 'house', { level: 4 });
+    expect(check().active).toBe('town_45');
+    while (world.agents.filter((a) => a.kingdom === 'K1').length < 45) addAgent(world, 'K1');
+    expect(check().active).toBe('town_60');
+    while (world.agents.filter((a) => a.kingdom === 'K1').length < 60) addAgent(world, 'K1');
+    expect(check().active).toBe('guild_lv3');
+    k.guildExp = 159;
+    expect(check().progress).toEqual({ cur: 159, max: 160 });
+    k.guildExp = 160;
+    expect(check().active).toBeNull();
+    expect(questView(gameState, 'K1')).toMatchObject({ id: 'first_winter', timed: true });
   });
 });
 

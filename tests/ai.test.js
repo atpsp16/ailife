@@ -1005,11 +1005,63 @@ describe('โหมดที่ปรึกษา + ai.manual (ENGINE §19)', ()
     const quest = adviceList(gameState, 'K1').find((a) => a.key === 'build:farm' || a.key === 'build:fishing_dock');
     expect(quest, JSON.stringify(adviceList(gameState, 'K1').map((a) => a.key))).toBeTruthy();
     expect(quest.reason).toMatch(/ช่วยทำภารกิจ "แหล่งอาหารถาวร"/);
+    expect(/ช่วยทำภารกิจ "แหล่งอาหารถาวร"/.test(adviceList(gameState, 'K1')[0].reason)).toBe(true); // เรื่องของภารกิจหลักอยู่บนสุดของการ์ด
     // ภารกิจที่ไม่รู้จัก → ไม่พัง ไม่มีเหตุผลภารกิจ
     K1().quest.active = 'not_a_quest';
     K1().ai.memory.advice = [];
     thinkNow('K1');
     for (const a of adviceList(gameState, 'K1')) expect(a.reason).not.toMatch(/ช่วยทำภารกิจ/);
+  });
+
+  it('ภารกิจหลักต้องใช้ของ (วิจัยแรก) → เรื่องอื่นไม่ใช้ของจนต่ำกว่าราคาภารกิจ | ของไม่เพิ่มขึ้นเลยก็ยังเสนอพร้อมบอกว่าขาดอะไร', () => {
+    advisorWorld();
+    K1().quest = { ...(K1().quest || {}), active: 'first_research', done: [], streak: {} };
+    K1().resources.gold = 26;
+    thinkNow('K1');
+    const list = adviceList(gameState, 'K1');
+    const quest = list.find((a) => a.command === 'research');
+    expect(quest, JSON.stringify(list.map((a) => a.title))).toBeTruthy();
+    expect(quest.reason).toMatch(/ช่วยทำภารกิจ "วิจัยแรก"/);
+    for (const a of list.filter((x) => x !== quest)) {
+      for (const [key, need] of Object.entries(quest.cost)) {
+        if (a.cost[key] > 0) expect(K1().resources[key] - a.cost[key], `${a.title} ใช้${key}`).toBeGreaterThanOrEqual(need);
+      }
+    }
+    // ทองหมดและไม่มีรายได้ทอง → ยังเสนอวิจัยไว้ (บอกว่าขาดอะไร) และชั่วโมงถัดไปไม่ถูกลบ
+    K1().resources.gold = 0;
+    K1().rates = { ...K1().rates, gold: 0 };
+    K1().ai.memory.advice = [];
+    thinkNow('K1');
+    const waiting = adviceList(gameState, 'K1').find((a) => a.command === 'research');
+    expect(waiting?.waitingFor?.gold).toBeGreaterThan(0);
+    expect(waiting.etaHours).toBeNull();
+    expect(waiting.reason).toMatch(/ทองไม่เพิ่มขึ้นเลย/);
+    simulation.runMinutes(60);
+    expect(K1().ai.memory.advice.some((a) => a.id === waiting.id)).toBe(true);
+  });
+
+  it('ภารกิจตลาดกลาง/เพื่อนบ้าน: เสนอซื้อขายหรือของขวัญเล็กน้อยให้แม้ทางเลือกปกติไม่มี | ไม่เสนอซื้ออาหารตอนอาหารยังพอ', () => {
+    advisorWorld();
+    K1().quest = { ...(K1().quest || {}), active: 'market', done: [], streak: {} };
+    thinkNow('K1');
+    const market = adviceList(gameState, 'K1').find((a) => a.command === 'market');
+    expect(market, JSON.stringify(adviceList(gameState, 'K1').map((a) => a.key))).toBeTruthy();
+    expect(market.reason).toMatch(/ช่วยทำภารกิจ "ตลาดกลาง"/);
+
+    K1().quest.active = 'neighbor';
+    K1().ai.memory.advice = [];
+    thinkNow('K1');
+    const gift = adviceList(gameState, 'K1').find((a) => a.command === 'gift' || a.command === 'trade');
+    expect(gift, JSON.stringify(adviceList(gameState, 'K1').map((a) => a.key))).toBeTruthy();
+    expect(gift.reason).toMatch(/ช่วยทำภารกิจ "เพื่อนบ้าน"/);
+
+    // ไม่ใช่ภารกิจตลาด + อาหารพอราว 5 วัน → ไม่เสนอซื้ออาหาร
+    K1().quest.active = 'first_house';
+    K1().ai.memory.advice = [];
+    K1().resources.food = Math.round(5 * perceive(simulation.context(), 'K1').dailyFood);
+    K1().rates = { ...K1().rates, food: 0 };
+    thinkNow('K1');
+    expect(adviceList(gameState, 'K1').some((a) => a.key === 'market:buy:food')).toBe(false);
   });
 
   it('เล่นซ้ำได้ผลเดิมในโหมดที่ปรึกษา (คำแนะนำ/id เหมือนเดิม)', () => {

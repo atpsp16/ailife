@@ -18,6 +18,11 @@ import { evaluateProposal } from '@/game/ai/negotiation';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
+// อาคารที่กันมอนสเตอร์บุกเมือง/ขโมยอาหาร
+export const DEFENSE_BUILDINGS = new Set(['guild_hall', 'police_station']);
+/** ความรุนแรงของการถูกมอนขโมยอาหารเมื่อวาน 0..1 (= ยอดที่ถูกขโมย ÷ อาหารที่กินต่อวัน) */
+export const raidSeverity = (s) => clamp01(num(s.raidLoss) / Math.max(1, num(s.dailyFood)));
+
 // อาคารบริการที่มีเท่านี้หลังก็พอ (townhall สร้างเองไม่ได้) | ตำรวจ/โรงพยาบาลเพิ่มตามขนาดเมือง (เมืองใหญ่แออัด ไม่สงบมากขึ้น)
 const ENOUGH = { school: 1, guild_hall: 1, townhall: 0 };
 function enoughOf(ctx, s, type) {
@@ -90,6 +95,11 @@ function buildingOption(ctx, s, type, bpRaw, workers) {
   }
   if (bp.comfort) add('stability', bp.comfort * C.comfortStability);
   for (const [need, v] of Object.entries(C[type] || {})) add(need, v);
+  // มอนขโมยอาหารในคลังอยู่ → กิลด์/ตำรวจคือทางปกป้องอาหาร (นับเป็น "ช่วยเรื่องอาหาร" ให้เก็บของรอสร้างได้ตอนอาหารวิกฤต)
+  if (DEFENSE_BUILDINGS.has(type) && raidSeverity(s) > 0) {
+    add('food', C.raidDefenseFood * raidSeverity(s));
+    tags.push('food');
+  }
   if (type === 'school') tags.push('education');
   if (type === 'guild_hall' || type === 'police_station') tags.push('monster');
   if (type === 'hospital') tags.push('health');
@@ -120,6 +130,20 @@ export function questBuildOption(ctx, s, type) {
     type: 'build', params: { buildingType: type }, key: `build:${type}`, label: `สร้าง${buildingName(type)}`,
     contrib: {}, cost: buildingCost(ctx, s.id, type) ?? bp.cost, tags: ['build'],
     announce: { intent: 'announce_build', slots: { building: type } },
+  };
+}
+
+/** ของขวัญเล็กน้อยสำหรับภารกิจ "เพื่อนบ้าน" (ที่ปรึกษา §19) เมื่อทางเลือกของขวัญ/ค้าขายปกติไม่มี: ให้ของที่เหลือมากที่สุดกับเมืองที่สนิทที่สุด */
+export function questGiftOption(ctx, s) {
+  const amountMax = ctx.balance.ai.advisor.questGiftAmount;
+  const nb = [...s.neighbors].sort((a, b) => b.relation - a.relation || (a.id < b.id ? -1 : 1))[0];
+  if (!nb) return null;
+  const resource = RESOURCE_KEYS.filter((r) => r !== 'gold' && num(s.surplus?.[r]) >= 1).sort((a, b) => num(s.surplus[b]) - num(s.surplus[a]) || (a < b ? -1 : 1))[0];
+  if (!resource) return null;
+  const amount = Math.min(amountMax, Math.floor(num(s.surplus[resource])));
+  return {
+    type: 'gift', params: { to: nb.id, resource, amount }, key: `gift:${nb.id}`, target: nb.id,
+    label: `ส่งของขวัญให้ ${nb.name}`, contrib: {}, cost: { [resource]: amount }, tags: ['trade', 'peace'],
   };
 }
 
@@ -275,9 +299,11 @@ function laborOptions(ctx, s) {
   }
   if (s.activeBuildings.guild_hall > 0) {
     const recruit = s.villagers[s.villagers.length - 1];
+    const contrib = { ...A.contrib.recruitGuild };
+    if (raidSeverity(s) > 0) contrib.food = 0.5 * A.contrib.raidDefenseFood * raidSeverity(s); // นักผจญภัยไล่มอนที่ขโมยอาหาร
     list.push({
       type: 'recruitGuild', params: { agentId: recruit.id }, key: 'recruitGuild', label: `รับ ${recruit.name} เข้ากิลด์นักผจญภัย`,
-      contrib: { ...A.contrib.recruitGuild }, tags: ['monster'],
+      contrib, tags: ['monster'],
     });
   }
   return list;

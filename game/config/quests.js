@@ -15,11 +15,13 @@
 //   measure(f, k, base, streak) → ตัวเลข  f = ข้อเท็จจริงของเมืองที่ระบบนับให้ (ดู factsOf ในระบบ), k = kingdom,
 //           base = kingdom.quest.base, streak = kingdom.quest.streak (นาทีเกมที่เงื่อนไขเป็นจริงต่อเนื่อง)
 //   streak  { key, test(f, k) } ข้อแบบต่อเนื่อง: ระบบบวก streak[key] ทีละรอบตรวจเมื่อ test เป็นจริง เป็นเท็จ = 0
+//   actions [ชื่อคำสั่ง] + actionOk?(type, result) ข้อที่ต้องลงมือเอง: นับ base.acts เมื่อผู้เล่นสั่ง (หรือกดรับคำแนะนำ) ระหว่างทำข้อนั้น
 //   timed   true = ข้อรอเวลา นับคู่ขนานกับสายหลักตลอด (ไม่ขวางข้ออื่น) — สายหลักคือข้อที่ไม่มี timed เรียงตามลำดับ
 //   reward  { food?, wood?, stone?, gold?, herbs?, happiness? } ทรัพยากรเข้าคลังผ่าน addResource(..., 'quest')
 //
 // ห้ามใช้ rng / เวลาจริง ในนี้ (ผลต้องเหมือนเดิมหลังเซฟ/โหลดกลางทาง)
 import { BUILDING_BLUEPRINTS, RESOURCE_LABELS } from '@/game/config/buildings';
+import { BALANCE } from '@/game/config/balance';
 
 // ที่อยู่ของคำสั่งบนจอ (UI แบบ A: แถบล่าง "สร้าง · ประชาชน · นโยบาย · วิจัย · การทูต" — game/ui/drawer.js CATEGORIES)
 // UI เปลี่ยนชื่อหมวด/แท็บเมื่อไร แก้ที่นี่ที่เดียว (desc ทุกข้อใช้ตัวนี้)
@@ -57,8 +59,12 @@ function costText(cost) {
 }
 // ประชากรขั้นต่ำของข้อผ่านหนาว (ผู้ช้วย5: เริ่ม 7 คน, AI มีราว 25 คนที่วัน 28 — มือใหม่ 12 คนทำได้)
 const WINTER_MIN_POP = 12;
+// ราคาเทศกาล (balance.society.festival) ใช้ในข้อความของ happy_day
+const FESTIVAL_COST = { food: BALANCE.society?.festival?.foodCost ?? 0, gold: BALANCE.society?.festival?.goldCost ?? 0 };
 // ความสุขขั้นต่ำของข้อ happy_day (productivity.happyFrom = 70 → ผลผลิต +10%)
 const HAPPY_DAY_MIN = 70;
+// ค่าประสบการณ์กิลด์ระดับ 3 (balance.guild.levels[2] = 160) — ระดับ 2 (60) ถึงเองราววัน 15 เร็วไป
+const GUILD_LV3_EXP = 160;
 
 export const QUESTS = Object.freeze([
   {
@@ -119,7 +125,7 @@ export const QUESTS = Object.freeze([
     max: 1,
     unit: 'อย่าง',
     measure: (f) => f.techs,
-    reward: { wood: 20, stone: 15, gold: 10 },
+    reward: { wood: 35, stone: 20, gold: 5 },
   },
   {
     id: 'first_professional',
@@ -143,10 +149,12 @@ export const QUESTS = Object.freeze([
     icon: '⬆️',
     title: 'บ้านหิน',
     ui: 'build',
-    desc: `${UI.build} แล้วกด ⬆️ อัปเกรด ในส่วน "🏠 บ้านในเมือง" ให้บ้าน 1 หลังเป็นระดับ 2`,
+    desc: `${UI.build} แล้วกด ⬆️ อัปเกรด ในส่วน "🏠 บ้านในเมือง" ให้บ้านระดับ 1 กลายเป็นระดับ 2 อย่างน้อย 1 หลัง`,
     max: 1,
     unit: 'หลัง',
-    measure: (f) => f.upgradedHouses,
+    // นับจากตอนเริ่มข้อ (ผู้ช้วย5 วัด: ที่ปรึกษาอัปเกรดไว้ก่อน ข้อนี้เลยสำเร็จพร้อมข้ออื่นเป็นชุด)
+    relative: true,
+    measure: (f, k, base) => f.upgradedHouses - (base?.upgraded ?? f.upgradedHouses),
     reward: { gold: 15 },
   },
   {
@@ -157,7 +165,10 @@ export const QUESTS = Object.freeze([
     desc: `${UI.market} แล้วซื้อหรือขายของ 1 ครั้ง — ทางรอดเมื่ออาหารขาดแต่มีทอง`,
     max: 1,
     unit: 'ครั้ง',
-    measure: (f) => (f.marketTraded ? 1 : 0),
+    // นับคำสั่งที่ผู้เล่นสั่ง (หรือกดรับคำแนะนำ) ระหว่างที่ข้อนี้ทำอยู่ — งานที่ AI ทำเองไม่นับ
+    actions: ['market'],
+    relative: true,
+    measure: (f, k, base) => base?.acts ?? 0,
     reward: { food: 15, gold: 10 },
   },
   {
@@ -165,10 +176,13 @@ export const QUESTS = Object.freeze([
     icon: '🤝',
     title: 'เพื่อนบ้าน',
     ui: 'relations',
-    desc: `${UI.relations} แล้วส่งของขวัญ หรือค้าขายที่${UI.trade} กับอาณาจักรอื่น 1 ครั้ง (ความสัมพันธ์ดีขึ้น)`,
+    desc: `${UI.relations} แล้วส่งของขวัญ หรือค้าขายที่${UI.trade} กับอาณาจักรอื่น 1 ครั้ง (ตอบรับข้อเสนอที่อาณาจักรอื่นส่งมาก็นับ)`,
     max: 1,
     unit: 'ครั้ง',
-    measure: (f) => (f.diplomacyDone ? 1 : 0),
+    actions: ['gift', 'trade', 'respondOffer'],
+    actionOk: (type, result) => type !== 'respondOffer' || result?.data?.accepted === true,
+    relative: true,
+    measure: (f, k, base) => base?.acts ?? 0,
     reward: { wood: 15, gold: 10 },
   },
   {
@@ -192,7 +206,7 @@ export const QUESTS = Object.freeze([
     max: 1,
     unit: '',
     measure: (f) => (f.guildExp > 0 || f.crystals > 0 ? 1 : 0),
-    reward: { gold: 15, herbs: 10 },
+    reward: { wood: 25, gold: 10 },
   },
   // ---------- ช่วงกลางเกม (เป้าใหม่ทุก ~2–3 วันเกม จนถึงฤดูหนาว) ----------
   {
@@ -204,7 +218,7 @@ export const QUESTS = Object.freeze([
     max: 1,
     unit: 'หลัง',
     measure: (f) => f.count.warehouse ?? 0,
-    reward: { stone: 15, gold: 10 },
+    reward: { wood: 25, stone: 10 },
   },
   {
     id: 'town_20',
@@ -215,7 +229,7 @@ export const QUESTS = Object.freeze([
     max: 20,
     unit: 'คน',
     measure: (f) => f.pop,
-    reward: { wood: 20, food: 20 },
+    reward: { wood: 15, gold: 25 },
   },
   {
     id: 'three_techs',
@@ -226,7 +240,7 @@ export const QUESTS = Object.freeze([
     max: 3,
     unit: 'อย่าง',
     measure: (f) => f.techs,
-    reward: { gold: 20 },
+    reward: { stone: 10, gold: 15 },
   },
   {
     id: 'skilled_worker',
@@ -237,7 +251,7 @@ export const QUESTS = Object.freeze([
     max: 2,
     unit: 'ขั้น',
     measure: (f) => f.maxRank,
-    reward: { gold: 15 },
+    reward: { wood: 15, stone: 15, gold: 10 },
   },
   {
     id: 'brick_house',
@@ -248,25 +262,25 @@ export const QUESTS = Object.freeze([
     max: 1,
     unit: 'หลัง',
     measure: (f) => f.level3Houses,
-    reward: { gold: 20 },
+    reward: { food: 30 },
   },
   {
     id: 'winter_stock',
     icon: '🥫',
     title: 'ตุนเสบียงหน้าหนาว',
     ui: 'build',
-    desc: `ตุนอาหารในคลังให้ถึง 150 ก่อนฤดูหนาว (ฤดูหนาวแปลงเกษตรไม่ผลิต) — สร้างแปลงเกษตร/ท่าเรือประมงเพิ่ม หรือซื้อที่ตลาด`,
-    max: 150,
+    desc: `ตุนอาหารในคลังให้ถึง 250 ก่อนฤดูหนาว (ฤดูหนาวแปลงเกษตรไม่ผลิต) — สร้างแปลงเกษตร/ท่าเรือประมงเพิ่ม หรือซื้อที่ตลาด`,
+    max: 250,
     unit: 'อาหาร',
     measure: (f) => f.food,
-    reward: { wood: 30 },
+    reward: { wood: 30, stone: 10 },
   },
   {
     id: 'happy_day',
     icon: '😊',
     title: 'เมืองแห่งความสุข',
     ui: 'people',
-    desc: `รักษาความสุขของเมืองให้ถึง ${HAPPY_DAY_MIN} ต่อเนื่อง 24 ชั่วโมงในเกม — ปันส่วนอิ่มหนำ บ้านระดับสูง หรือจัดเทศกาล (${UI.people})`,
+    desc: `รักษาความสุขของเมืองให้ถึง ${HAPPY_DAY_MIN} ต่อเนื่อง 24 ชั่วโมงในเกม — ปันส่วนอิ่มหนำ อัปเกรดบ้าน หรือจัดเทศกาล (${UI.people}) เทศกาลใช้${costText(FESTIVAL_COST)} และต้องมีเตียงว่าง เพราะจะมีคนย้ายเข้ามาร่วมงาน`,
     max: 24,
     unit: 'ชั่วโมง',
     // นับต่อเนื่องเฉพาะตอนที่ข้อนี้กำลังทำอยู่ ความสุขตกต่ำกว่าเกณฑ์ = เริ่มนับใหม่
@@ -276,7 +290,7 @@ export const QUESTS = Object.freeze([
       { label: 'ความสุขตอนนี้', cur: Math.round(f.happiness), need: `≥ ${HAPPY_DAY_MIN}`, ok: f.happiness >= HAPPY_DAY_MIN },
       { label: 'ต่อเนื่องแล้ว', cur: Math.floor((box?.streak?.happy ?? 0) / 60), max: 24, ok: (box?.streak?.happy ?? 0) >= 1440 },
     ],
-    reward: { food: 20, gold: 10 },
+    reward: { wood: 25, gold: 15 },
   },
   {
     id: 'town_30',
@@ -288,6 +302,89 @@ export const QUESTS = Object.freeze([
     unit: 'คน',
     measure: (f) => f.pop,
     reward: { wood: 25, stone: 20, gold: 20 },
+  },
+  // ---------- ช่วงปลาย (วัน ~15–40) ลำดับ/รางวัล: ผู้ช้วย5 วัดเวลาที่เงื่อนไขเกิดเอง (คฤหาสน์ต้องสั่งเองเสมอ) ----------
+  {
+    id: 'five_techs',
+    icon: '🧪',
+    title: 'สถาบันวิทยาการ',
+    ui: 'research',
+    desc: `${UI.research} แล้ววิจัยให้ครบ 5 อย่าง`,
+    max: 5,
+    unit: 'อย่าง',
+    measure: (f) => f.techs,
+    reward: { wood: 30, stone: 10, gold: 10 },
+  },
+  {
+    id: 'second_warehouse',
+    icon: '🏬',
+    title: 'คลังหลังที่สอง',
+    ui: 'build',
+    desc: `${UI.build} แล้วสร้างคลังเสบียงให้ครบ 2 หลัง (เมืองใหญ่ต้องเก็บของมากขึ้น)`,
+    max: 2,
+    unit: 'หลัง',
+    measure: (f) => f.count.warehouse ?? 0,
+    reward: { gold: 20, food: 20 },
+  },
+  {
+    id: 'skilled_3',
+    icon: '🌟',
+    title: 'ทีมช่างฝีมือ',
+    ui: 'school',
+    desc: `มีมืออาชีพระดับชำนาญการขึ้นไป 3 คน — ${UI.school} ฝึกคนเพิ่ม แล้วให้ทำงานต่อเนื่องเพื่อเลื่อนขั้น`,
+    max: 3,
+    unit: 'คน',
+    measure: (f) => f.skilledCount,
+    reward: { stone: 25, gold: 30 },
+  },
+  {
+    id: 'mansion',
+    icon: '🏰',
+    title: 'คฤหาสน์',
+    ui: 'build',
+    desc: `${UI.research} วิจัย "สถาปัตยกรรมขั้นสูง" ก่อน แล้ว${UI.build} อัปเกรดบ้าน 1 หลังเป็นระดับ 4 (คฤหาสน์ 14 เตียง)`,
+    max: 1,
+    unit: 'หลัง',
+    uiWhen: (f, k) => (Array.isArray(k?.techs) && k.techs.includes('masonry') ? 'build' : 'research'),
+    measure: (f) => f.level4Houses,
+    checks: (f, k) => [
+      { label: 'วิจัยสถาปัตยกรรมขั้นสูง', cur: Array.isArray(k?.techs) && k.techs.includes('masonry') ? 'แล้ว' : 'ยัง', need: 'แล้ว', ok: Array.isArray(k?.techs) && k.techs.includes('masonry') },
+      { label: 'บ้านระดับ 4', cur: f.level4Houses, max: 1, ok: f.level4Houses >= 1 },
+    ],
+    reward: { wood: 30, stone: 15 },
+  },
+  {
+    id: 'town_45',
+    icon: '🌆',
+    title: 'นครใหญ่',
+    ui: 'people',
+    desc: 'มีประชากร 45 คน — ต้องมีบ้าน อาหาร และงานพอสำหรับทุกคน',
+    max: 45,
+    unit: 'คน',
+    measure: (f) => f.pop,
+    reward: { wood: 30, stone: 20, gold: 20 },
+  },
+  {
+    id: 'town_60',
+    icon: '👑',
+    title: 'มหานคร',
+    ui: 'people',
+    desc: 'มีประชากร 60 คน — มหานครต้องมีบ้าน อาหาร และความสุขพอสำหรับทุกคน',
+    max: 60,
+    unit: 'คน',
+    measure: (f) => f.pop,
+    reward: { gold: 20, herbs: 15 },
+  },
+  {
+    id: 'guild_lv3',
+    icon: '🛡️',
+    title: 'กิลด์ระดับ 3',
+    ui: 'guild',
+    desc: `ล่ามอนสเตอร์จนกิลด์ได้ค่าประสบการณ์ ${GUILD_LV3_EXP} (กิลด์ระดับ 3: รับสมาชิกเพิ่ม โจมตีแรงขึ้น และล่าได้ไกลขึ้น) — เป้าหมายสุดท้ายของสายภารกิจ — ${UI.guild}`,
+    max: GUILD_LV3_EXP,
+    unit: 'exp',
+    measure: (f) => f.guildExp,
+    reward: { gold: 40, food: 40, happiness: 5 },
   },
   // ---------- ภารกิจรอเวลา (timed): นับคู่ขนานตั้งแต่เริ่ม ไม่ขวางสายหลัก UI แสดงเป็นบรรทัดเล็ก ----------
   {
@@ -321,7 +418,8 @@ export const MAIN_QUEST_IDS = Object.freeze(QUESTS.filter((q) => !q.timed).map((
 export const TIMED_QUEST_IDS = Object.freeze(QUESTS.filter((q) => q.timed).map((q) => q.id));
 export const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
 /** ค่าที่ระบบจดไว้ตอนเริ่มแต่ละภารกิจ (kingdom.quest.base) */
-export const QUEST_BASE_KEYS = Object.freeze(['houses', 'tiles']);
+// houses/tiles/upgraded = ค่าตอนเริ่มข้อ | acts = จำนวนคำสั่งตาม actions ของข้อนั้นที่ผู้เล่นสั่งระหว่างทำข้อนั้น
+export const QUEST_BASE_KEYS = Object.freeze(['houses', 'tiles', 'upgraded', 'acts']);
 
 /** ภารกิจสายหลักข้อถัดไปที่ยังไม่ได้ทำ (ตามลำดับ) — null = สายหลักครบแล้ว */
 export function nextQuestId(done) {

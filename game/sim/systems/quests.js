@@ -31,8 +31,8 @@ const houseLevel = (b) => BUILDING_BLUEPRINTS[b.type]?.legacyOf?.level ?? buildi
 
 /**
  * ข้อเท็จจริงของเมืองที่ภารกิจใช้วัด (อ่านอย่างเดียว) — measure ใน config รับตัวนี้
- * @returns {{ houses, upgradedHouses, level3Houses, count: Record<string, number>, tiles, pop, professionals, maxRank,
- *   food, techs, happiness, marketTraded: boolean, diplomacyDone: boolean, guildExp, crystals, hungryDays, day }}
+ * @returns {{ houses, upgradedHouses, level3Houses, level4Houses, count: Record<string, number>, tiles, pop, professionals, maxRank,
+ *   skilledCount, food, techs, happiness, guildExp, crystals, hungryDays, day }}
  */
 export function factsOf(ctx, kId) {
   const k = ctx.state.kingdoms[kId];
@@ -40,6 +40,7 @@ export function factsOf(ctx, kId) {
   let houses = 0;
   let upgradedHouses = 0;
   let level3Houses = 0;
+  let level4Houses = 0;
   for (const b of kingdomBuildings(ctx.world, kId)) {
     count[b.type] = (count[b.type] ?? 0) + 1;
     if (HOUSING_TYPES.has(b.type)) {
@@ -47,38 +48,37 @@ export function factsOf(ctx, kId) {
       const lv = houseLevel(b);
       if (lv >= 2) upgradedHouses++;
       if (lv >= 3) level3Houses++;
+      if (lv >= 4) level4Houses++;
     }
   }
   let pop = 0;
   let professionals = 0;
   let maxRank = 0;
+  let skilledCount = 0; // มืออาชีพระดับชำนาญการ (ขั้น 2) ขึ้นไป
   for (const a of ctx.world?.agents ?? []) {
     if (a.kingdom !== kId) continue;
     pop++;
     if (a.profession && a.profession !== 'villager') {
       professionals++;
       maxRank = Math.max(maxRank, num(a.rank) || 1);
+      if (num(a.rank) >= 2) skilledCount++;
     }
   }
-  const market = k.econ?.market;
-  const traded = (box) => isBox(box) && Object.values(box).some((v) => num(v) > 0);
-  const recent = Array.isArray(k.diplo?.recent) ? k.diplo.recent : [];
   const crystals = isBox(k.crystals) ? num(k.crystals.small) + num(k.crystals.medium) + num(k.crystals.rare) : 0;
   return {
     houses,
     upgradedHouses,
     level3Houses,
+    level4Houses,
     count,
     tiles: territoryCount(ctx.world, kId),
     pop,
     professionals,
     maxRank,
+    skilledCount,
     food: num(k.resources?.food),
     techs: Array.isArray(k.techs) ? k.techs.length : 0,
     happiness: num(k.happiness),
-    marketTraded: traded(market?.bought) || traded(market?.sold),
-    // ค้าขาย (ตกลงกันทั้งสองฝ่าย) หรือของขวัญที่เมืองนี้เป็นผู้ให้
-    diplomacyDone: recent.some((e) => e?.reason === 'trade' || (e?.reason === 'gift' && e.actor === kId)),
     guildExp: num(k.guildExp),
     crystals,
     hungryDays: num(k.econ?.hungryDays),
@@ -86,7 +86,8 @@ export function factsOf(ctx, kId) {
   };
 }
 
-const baseOf = (f) => ({ houses: f.houses, tiles: f.tiles });
+/** ค่าตอนเริ่มข้อ (ข้อ relative เทียบกับตรงนี้) + acts = คำสั่งตาม actions ที่ผู้เล่นสั่งระหว่างทำข้อนั้น */
+const baseOf = (f) => ({ houses: f.houses, tiles: f.tiles, upgraded: f.upgradedHouses, acts: 0 });
 /** หมวด/แท็บที่ต้องเปิดไปทำ { cat, tab } (สำเนา) หรือ null — มี f (questView ได้ world) ใช้ uiWhen ตามสภาพเมือง */
 function gotoOf(def, f = null, k = null) {
   const key = (f && def.uiWhen?.(f, k)) || def.ui;
@@ -241,12 +242,20 @@ export const questsCommands = {};
 
 /**
  * ตรวจภารกิจทันทีหลังคำสั่งของผู้เล่นสำเร็จ (เกมหยุดอยู่ก็สำเร็จได้เลย — playtest: ผนวกที่ดินแล้วภารกิจไม่ขยับ)
- * เรียกจาก executeCommand (game/commands/index.js) เมื่อ ok && !dryRun && source เป็น 'player' หรือ 'advice'
+ * เรียกจาก executeCommand (game/commands/index.js) เมื่อ ok && !dryRun && source เป็น 'player' หรือ 'advice' — (ctx, type, result)
  * ไม่บวกเวลาให้ข้อแบบต่อเนื่อง | ผลขึ้นกับลำดับคำสั่งเท่านั้น (เซิร์ฟเวอร์ทำแบบเดียวกัน) → deterministic
  */
-export function afterPlayerCommand(ctx) {
+export function afterPlayerCommand(ctx, type, result) {
   const kId = ctx?.kingdomId;
-  if (!kId || ctx.dryRun || !ctx.state?.kingdoms?.[kId]) return;
+  const k = ctx?.state?.kingdoms?.[kId];
+  if (!k || ctx.dryRun) return;
+  // ข้อที่ต้องลงมือเอง (actions): นับคำสั่งนี้ถ้าตรงกับข้อที่ทำอยู่
+  const box = k.quest;
+  const def = isBox(box) && box.active ? QUEST_BY_ID.get(box.active) : null;
+  if (def?.actions?.includes(type) && (def.actionOk ? def.actionOk(type, result) : true) && isPlayerControlled(k)) {
+    if (!isBox(box.base)) box.base = {};
+    box.base.acts = num(box.base.acts) + 1;
+  }
   checkQuest(ctx, kId, { tick: false });
 }
 // ลงทะเบียนครั้งเดียวตอนโหลดโมดูล (onAfterCommand ไม่เพิ่มซ้ำ) — executeCommand เรียกหลังคำสั่ง ok ของผู้เล่น/คำแนะนำ

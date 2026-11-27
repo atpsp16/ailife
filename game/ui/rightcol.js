@@ -44,11 +44,20 @@ function gotoLabel(goto) {
  * เงื่อนไขของเป้าหมายทีละบรรทัด (ผู้ช่วย2: questView().checks = [{ text, ok }]) เช่น
  * "ปันส่วน: ประหยัด → ต้อง ปกติ ✗" / "อาหาร 90/80 ✓" | ไม่มี = ไม่แสดง
  */
+/**
+ * ข้อความสั้นที่ขึ้นบรรทัดใหม่ได้เฉพาะที่ช่องว่าง: ตัวตัดคำไทยของเบราว์เซอร์แยกคำที่ไม่รู้จัก เช่น "อิ่มหนำ" → "อิ่ม/หนำ"
+ * (word-break: keep-all ไม่มีผลกับภาษาไทย) จึงห่อแต่ละช่วงคำด้วย nowrap
+ */
+const spaceBreakOnly = (text) => String(text ?? '').split(' ').map((w) => `<span class="nw">${escapeHtml(w)}</span>`).join(' ');
+
+// ข้อที่มีบรรทัดเงื่อนไขและเป้าแค่ 1 (เช่น "กินอิ่ม") แถบ 0/1 ซ้ำกับบรรทัด ✗ → ไม่แสดงแถบ (ข้อที่นับหลายหน่วยยังแสดง)
+const hasChecks = (checks) => Array.isArray(checks) && checks.some((c) => c && (c.text || c.label));
+
 function checksHtml(checks) {
-  if (!Array.isArray(checks) || !checks.length) return '';
+  if (!hasChecks(checks)) return '';
   return `<ul class="quest-checks">${checks.filter((c) => c && (c.text || c.label)).map((c) => `
     <li class="${c.ok ? 'is-ok' : 'is-todo'}"><span class="quest-check-mark" aria-hidden="true">${c.ok ? '✓' : '✗'}</span>
-      <span>${escapeHtml(c.text ?? c.label)}</span><span class="visually-hidden">${c.ok ? ' (ผ่านแล้ว)' : ' (ยังไม่ผ่าน)'}</span></li>`).join('')}</ul>`;
+      <span>${spaceBreakOnly(c.text ?? c.label)}</span><span class="visually-hidden">${c.ok ? ' (ผ่านแล้ว)' : ' (ยังไม่ผ่าน)'}</span></li>`).join('')}</ul>`;
 }
 function renderQuest(kId) {
   const panel = $('questPanel');
@@ -73,8 +82,8 @@ function renderQuest(kId) {
     <strong class="quest-title">${escapeHtml(`${q.icon ? `${q.icon} ` : ''}${q.title}`)}</strong>
     <p class="quest-desc">${escapeHtml(q.desc)}</p>
     ${checksHtml(q.checks)}
-    ${progressHtml(q.progress, q.unit)}
-    ${q.timed ? '<p class="quest-timed">⏳ ข้อนี้รอเวลา — เล่นต่อไปตามปกติแล้วจะสำเร็จเอง</p>' : ''}
+    ${hasChecks(q.checks) && num(q.progress?.max) <= 1 ? '' : progressHtml(q.progress, q.unit)}
+    ${q.timed ? '<p class="quest-timed">⏳ ข้อนี้นับตามเวลา — ทำเงื่อนไขด้านล่างให้ครบเมื่อถึงกำหนด</p>' : ''}
     ${q.goto && !q.timed ? `<button type="button" class="btn btn-primary quest-go" ${actionAttr('openCategory', q.goto.cat, q.goto.tab)}>${escapeHtml(gotoLabel(q.goto))}</button>` : ''}
     ${sideHtml(q.side)}`);
 }
@@ -125,23 +134,34 @@ function adviceItem(a, k, kId, blocked) {
   const short = parts.filter(([key, n]) => num(k.resources?.[key]) < n).map(([key, n]) => `${RESOURCE_LABELS[key]} ${Math.ceil(n - num(k.resources?.[key]))}`);
   const costText = parts.length ? `ใช้ ${parts.map(([key, n]) => `${RESOURCE_LABELS[key]} ${n}`).join(' · ')}` : 'ไม่ใช้ทรัพยากร';
   const dis = blocked ? ` disabled title="${escapeHtml(blocked)}"` : '';
-  // "ทำเลย" ปิดพร้อมเหตุผลถ้าตอนนี้ทำไม่ได้ (เช่น ทรัพยากรไม่พอ) — "ไม่เอา" กดได้เสมอ
+  // "ทำเลย" ปิดพร้อมเหตุผลถ้าตอนนี้ทำไม่ได้ — "ไม่เอา" กดได้เสมอ
+  // dryRun ของ respondAdvice (ผู้ช้วย6): ของยังไม่พอ → data.waitingFor + data.etaHours (null = ของชนิดนั้นไม่เพิ่มขึ้นเลย)
   const check = blocked ? null : acceptCheck(kId, a.id);
+  const waiting = check && !check.ok && check.data?.waitingFor ? check.data : null;
   const acceptReason = blocked || (check && !check.ok ? check.reason || 'ทำตามคำแนะนำนี้ไม่ได้ตอนนี้' : '');
   const acceptDis = acceptReason ? ` disabled title="${escapeHtml(acceptReason)}"` : '';
-  // ผู้ช้วย6: etaHours = อีกราวกี่ชั่วโมงทรัพยากรจะพอ (มีเมื่อยังขาด)
-  const eta = Number(a.etaHours);
-  const etaText = Number.isFinite(eta) && eta > 0 ? `อีกราว ${eta < 1 ? 'ไม่ถึง 1' : Math.round(eta)} ชม.จะพอ` : '';
+  // บรรทัดใต้ปุ่ม: รอของ = "⏳ อีกราว 5 ชม.จะพอ" (ฟ้า — ไม่ใช่ข้อผิดพลาด) | เหตุผลอื่น = ข้อความเต็มสีแดง
+  const eta = Number(waiting?.etaHours);
+  let note = '';
+  if (waiting) {
+    const lack = RESOURCE_KEYS.filter((key) => num(waiting.waitingFor[key]) > 0).map((key) => `${RESOURCE_LABELS[key]} ${Math.ceil(num(waiting.waitingFor[key]))}`).join(', ');
+    const when = Number.isFinite(eta) && waiting.etaHours !== null ? `อีกราว ${eta >= 24 ? `${Math.round(eta / 24)} วัน` : `${Math.max(1, Math.round(eta))} ชม.`}จะพอ` : 'ตอนนี้ยังไม่เพิ่มขึ้นเลย';
+    note = `<p class="advice-eta">⏳ ยังขาด ${escapeHtml(lack)} — ${escapeHtml(when)}</p>`;
+  } else if (acceptReason && !blocked) {
+    note = `<p class="advice-why">${escapeHtml(acceptReason)}</p>`;
+  }
+  // เหตุผลของคำแนะนำอาจมีท้าย " — ยังขาด… (อีกราว…)" อยู่แล้ว (บันทึกเมืองใช้) — การ์ดแสดงบรรทัดรอของแยก จึงตัดท้ายนั้นออก
+  const reason = String(a.reason ?? '').split(' — ยังขาด')[0];
   return `
     <div class="advice-item">
       <strong class="advice-title">${escapeHtml(a.title)}</strong>
-      ${a.reason ? `<p class="advice-reason">${escapeHtml(a.reason)}</p>` : ''}
+      ${reason ? `<p class="advice-reason">${escapeHtml(reason)}</p>` : ''}
       <div class="advice-foot">
-        <span class="advice-cost${short.length ? ' is-short' : ''}"${short.length ? ` title="${escapeHtml(`ยังขาด ${short.join(', ')}`)}"` : ''}>${escapeHtml(costText)}${etaText ? `<small class="advice-eta">${escapeHtml(etaText)}</small>` : ''}</span>
+        <span class="advice-cost${short.length ? ' is-short' : ''}"${short.length ? ` title="${escapeHtml(`ยังขาด ${short.join(', ')}`)}"` : ''}>${escapeHtml(costText)}</span>
         <button type="button" class="btn btn-sm btn-info"${acceptDis} ${actionAttr('runCommand', 'respondAdvice', { adviceId: a.id, accept: true })}>ทำเลย</button>
         <button type="button" class="btn btn-sm"${dis} ${actionAttr('runCommand', 'respondAdvice', { adviceId: a.id, accept: false })}>ไม่เอา</button>
       </div>
-      ${acceptReason && !blocked ? `<p class="advice-why">${escapeHtml(acceptReason)}</p>` : ''}
+      ${note}
     </div>`;
 }
 

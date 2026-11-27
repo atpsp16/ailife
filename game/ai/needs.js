@@ -43,9 +43,10 @@ export function computeNeeds(ctx, s) {
 
   // ที่อยู่: คนไร้บ้านต้องรีบ, เตียงเต็มควรสร้างเพิ่มเพื่อให้เมืองโตต่อได้ (ถ้าอาหารไม่ขาด), เตียงว่างน้อยรองลงมา
   if (s.homeless > 0) needs.housing = clamp01(S.homelessBase + S.perHomeless * s.homeless);
-  else if (s.freeBeds === 0) needs.housing = S.fullBeds * (1 - food);
+  // ความต้องการอาหารกดเรื่องบ้านลงได้แค่ housingFoodDamping (อาหารพอกินไม่กี่วันเป็นปกติของเมืองที่ปันส่วนประหยัด — กดเต็มๆ แล้วเตียงเต็มค้าง)
+  else if (s.freeBeds === 0) needs.housing = S.fullBeds * (1 - food * S.housingFoodDamping);
   // เตียงว่างที่ "พอ" เพิ่มตามขนาดเมือง (เมืองใหญ่คนเกิด/ย้ายเข้าวันละหลายคน) — บ้านหลังใหม่/อัปเกรดให้ทีละ 3–4 เตียง
-  else needs.housing = clamp01(S.lowBeds * (1 - s.freeBeds / Math.max(N.freeBedsComfort, Math.round(s.pop * S.freeBedsPerPop)))) * (1 - food);
+  else needs.housing = clamp01(S.lowBeds * (1 - s.freeBeds / Math.max(N.freeBedsComfort, Math.round(s.pop * S.freeBedsPerPop)))) * (1 - food * S.housingFoodDamping);
 
   // เมืองเล็ก (ต้นเกม) การเพิ่มคนคือเครื่องยนต์หลัก: เตียงเต็ม/ใกล้เต็มต้องรีบสร้างบ้านก่อนอาคารบริการ
   const young = clamp01(1 - s.pop / S.smallTownPop);

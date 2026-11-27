@@ -57,6 +57,8 @@ export const AI = {
     // ค่า = key ของทางเลือก (ลงท้าย ':' = ขึ้นต้นด้วย) | 'build:<ชนิด>' ที่ทางเลือกปกติไม่มี จะสร้างทางเลือกให้ (questBuildOption)
     questBonus: 0.35,
     questTimedShare: 0.5, // ภารกิจรอเวลา (นับคู่ขนานกับข้อหลัก) ได้น้ำหนักเพิ่มแค่สัดส่วนนี้
+    questGiftAmount: 10, // ของขวัญของภารกิจเพื่อนบ้าน (ทางเลือกที่สร้างให้เมื่อไม่มีของขวัญ/ค้าขายปกติ)
+    buyFoodMinNeed: 0.7, // เสนอซื้ออาหารจากตลาดเมื่อความต้องการอาหารถึงนี้ (ทองต้นเกมของผู้เล่นมีน้อย; ตลาดปกติเริ่ม 0.45) | วิกฤต (urgentNeed) ซื้อเอง
     questSlots: 1, // กันที่ในรายการให้เรื่องที่ตรงกับภารกิจอย่างน้อยเท่านี้ (ถ้ามีเรื่องที่ทำได้/รอไม่นาน)
     quests: {
       first_house: ['build:house'],
@@ -76,9 +78,16 @@ export const AI = {
       skilled_worker: ['assignProfession:'],
       brick_house: ['upgrade:house'],
       winter_stock: ['build:farm', 'build:fishing_dock', 'market:buy:food'],
-      happy_day: ['holdFestival', 'policy:ration', 'policy:tax'],
+      happy_day: ['holdFestival', 'policy:ration', 'policy:tax', 'build:house', 'upgrade:house'], // เทศกาลต้องมีเตียงว่าง → บ้านด้วย
       town_30: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
       first_winter: ['build:farm', 'build:fishing_dock', 'market:buy:food', 'build:warehouse'],
+      five_techs: ['research:'],
+      second_warehouse: ['build:warehouse'],
+      skilled_3: ['assignProfession:'],
+      mansion: ['research:masonry', 'upgrade:house'],
+      town_45: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
+      town_60: ['inviteImmigrant', 'holdFestival', 'build:house', 'upgrade:house'],
+      guild_lv3: ['recruitGuild', 'build:guild_hall'],
     },
   },
 
@@ -125,6 +134,7 @@ export const AI = {
     lowBeds: 0.35, // เตียงว่างน้อยกว่า freeBedsComfort
     freeBedsPerPop: 0.08, // เตียงว่างที่ "พอ" = max(needs.freeBedsComfort, ประชากร × ค่านี้)
     housingCrowdFloor: 0.4, // ความแออัดลดความต้องการที่อยู่ได้ถึงเหลือสัดส่วนนี้ (การเพิ่มคนยังหยุดที่ crowdingSoftRange)
+    housingFoodDamping: 1, // ความต้องการอาหาร × ค่านี้ กดความต้องการบ้าน (1 = กดเต็ม)
     growthBedsScale: 6, // เตียงว่างเท่านี้ = อยากเพิ่มคนเต็มที่
     minPopGrowth: 0.9, // เมืองใกล้ร้างอยากเพิ่มคนอย่างน้อยเท่านี้
     smallTownPop: 30, // เมืองที่คนน้อยกว่านี้ = เมืองเล็ก (ต้นเกม) ความต้องการบ้านเพิ่มตามความเล็ก
@@ -196,6 +206,9 @@ export const AI = {
     opportunistWinChance: 0.75, // บุคลิกก้าวร้าวบุกได้แม้ไม่ขาดที่ดิน ถ้าโอกาสชนะสูงขนาดนี้
     warAmbition: 0.5, // ลัทธิทหาร: คะแนนพื้นฐานของการบุก (× militarism) เมื่อผ่านเกณฑ์โอกาสชนะ — กองทัพที่สะสมไว้มีไว้ใช้
     warSameTargetDays: 14, // ลัทธิทหารไม่บุกเมืองเดิมซ้ำภายในกี่วัน (นานกว่าพักรบ) กระจายสงคราม ไม่รุมเมืองเดียวจนล่ม
+    // มอนสเตอร์ขโมยอาหารในคลัง (perception.raidLoss) → กิลด์/ตำรวจ/รับนักผจญภัย ช่วยเรื่องอาหารด้วย (× ยอดที่ถูกขโมย ÷ อาหารที่กินต่อวัน สูงสุด 1)
+    // ทำให้เก็บของรอสร้างได้แม้อาหารวิกฤต (ไม่งั้นเน้นหาอาหารตลอด ไม้ไม่พอสร้างตำรวจ มอนก็ขโมยต่อ)
+    raidDefenseFood: 0.8,
     warPathBase: 0.35, // ลัทธิทหารยังไม่ติดชายแดนใคร: คะแนนพื้นฐานของการผนวกที่ว่างเข้าหาเพื่อนบ้าน (× militarism)
     peaceAggressionMax: 0.5,
   },
@@ -228,6 +241,7 @@ export const AI = {
     focusHoldDays: 2, // เปลี่ยนจุดเน้นแรงงานได้ไม่ถี่กว่านี้
     focusThreshold: 0.45, // ความต้องการทรัพยากรเกินนี้จึงเน้นแรงงานไปทางนั้น
     focusMargin: 0.2, // ต้องเกินจุดเน้นเดิมเท่านี้จึงเปลี่ยน
+    raidPlanMinFoodDays: 1, // มอนขโมยอาหาร + กำลังเก็บของสร้างกิลด์/ตำรวจ: อาหารพอกิน ≥ เท่านี้ยังเก็บของที่ขาดต่อ (ไม่สลับไปเน้นอาหาร)
     focusEmergency: 0.7, // ความต้องการอาหารเกินนี้ → เน้นหาอาหารทันที (ชนะแผนเก็บของ)
     huntOn: 0.5, // ความต้องการความปลอดภัยเกินนี้ → เปิดล่ามอน
     huntOff: 0.15, // ต่ำกว่านี้ → ปิด

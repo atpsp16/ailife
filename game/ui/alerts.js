@@ -3,6 +3,7 @@
 import { RESOURCE_LABELS } from '@/game/config/buildings';
 import { foodDaysLeft } from '@/game/sim/systems/economy';
 import { freeBeds, staffing } from '@/game/sim/systems/construction';
+import { hasBuilding } from '@/game/sim/world/grid';
 
 /**
  * @typedef {{ label: string, cat?: string, tab?: string, command?: string, params?: object }} AlertAction
@@ -59,6 +60,20 @@ export function getAlerts(state, kId, world) {
   // ค้างค่าจ้างมืออาชีพ
   const unpaid = num(k.econ?.wages?.unpaidDays);
   if (unpaid > 0) out.push({ key: 'wages', level: 'danger', text: `ค้างค่าจ้างมืออาชีพ ${unpaid} วัน — โบนัสอาชีพลดลง`, action: { label: 'ดู', cat: 'policy', tab: 'policy' } });
+
+  // มอนสเตอร์ขโมยอาหารในคลัง (ผู้ช้วย5: econ.raid = { night, stolen, cap } คืนละเพดาน — "คืน" = เที่ยงวันถึงเที่ยงวันถัดไป)
+  // แสดงตลอด "คืน" ที่โดน (ถึงเที่ยงวันรุ่งขึ้น) | ยังไม่มีกิลด์/ตำรวจ → พาไปสร้าง, มีแล้ว → พาไปรับคนเข้ากิลด์
+  const raid = k.econ?.raid;
+  const nowNight = Math.floor((num(state.minutes) - 720) / 1440);
+  if (raid && num(raid.stolen) > 0 && raid.night === nowNight) {
+    const guarded = Boolean(world) && (safe(() => hasBuilding(world, kId, 'guild_hall'), false) || safe(() => hasBuilding(world, kId, 'police_station'), false));
+    out.push({
+      key: 'raid',
+      level: 'warn',
+      text: `มอนสเตอร์ขโมยอาหารไป ${Math.round(num(raid.stolen))} หน่วยคืนล่าสุด`,
+      action: guarded ? { label: 'กิลด์', cat: 'people', tab: 'guild' } : { label: 'สร้างกิลด์', cat: 'build', tab: 'build' },
+    });
+  }
 
   // คนป่วย → จ่ายยาได้ทันที
   const sick = num(k.sickCount);

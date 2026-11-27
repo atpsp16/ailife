@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { gameState } from '@/game/core/state';
-import { clearListeners } from '@/game/core/events';
+import { clearListeners, on, EVENTS } from '@/game/core/events';
 import { executeCommand } from '@/game/commands';
 import { KINGDOM_SPAWNS } from '@/game/core/map';
 import { BALANCE } from '@/game/config/balance';
 import * as health from '@/game/sim/systems/health';
 import { guildInfo, guildSystem, pickHuntTask, spawnMonster } from '@/game/sim/systems/guild';
-import { storageCap } from '@/game/sim/systems/economy';
+import { foodNeedPerDay, storageCap } from '@/game/sim/systems/economy';
 import { simulation } from '@/game/sim/Simulation';
 import { addAgent, freshGame, placeBuilding, registerEconSystems } from './helpers/econWorld.js';
 
@@ -176,6 +176,38 @@ describe('ความปลอดภัยของเมือง (สมด�
     expect(v.injuredUntil).toBeUndefined();
     expect(K().resources.food).toBeLessThan(50);
     expect(K().econ.ledger.out.food.monster).toBeGreaterThan(0);
+  });
+
+  it('อาหารที่ถูกขโมยต่อคืนไม่เกินเพดาน (≈ 1 วันของที่เมืองกิน) ครบแล้วมอนถอย + เช้ามาสรุปให้เจ้าของเมือง', () => {
+    const M = BALANCE.guild.monsters;
+    const { gx, gy } = town();
+    for (let i = 0; i < 9; i++) addAgent(world, 'K1', { gx: gx + 1, gy, task: 'rest', homeId: 'b_home', target: { kind: 'home', gx: gx + 1, gy } });
+    const cap = Math.max(M.raidStealCapMin, Math.ceil(foodNeedPerDay(ctx(), 'K1') * M.raidStealCapDays));
+    gameState.minutes = 9 * 1440 + 22 * 60; // คืนวันที่ 9 สี่ทุ่ม
+    const ms = ['slime_fire', 'baby_drake', 'cloud_puff', 'mushroom'].map((t, i) => {
+      const m = monster(t, gx + 1.5, gy + (i % 2) * 0.5);
+      m.raiding = 'K1';
+      m.raidUntil = gameState.minutes + 7 * 60;
+      return m;
+    });
+    K().resources.food = 200;
+    const toasts = [];
+    on(EVENTS.TOAST, (e) => toasts.push(e));
+    simulation.runMinutes(8 * 60 + 30); // ถึง 06:30
+    const box = K().econ.raid;
+    expect(box.cap).toBe(cap);
+    expect(box.stolen).toBeGreaterThan(0);
+    expect(box.stolen).toBeLessThanOrEqual(cap);
+    const monsterOut = (K().econ.lastDay?.out?.food?.monster || 0) + (K().econ.ledger.out.food?.monster || 0);
+    expect(monsterOut).toBeCloseTo(box.stolen, 1); // แหล่ง 'monster' ยังอยู่ (AI อ่าน)
+    for (const m of ms) if (world.monsters.includes(m) && m.raiding) expect(m.raidUntil).toBeLessThanOrEqual(gameState.minutes);
+    const log = gameState.kingdomLogs.K1.find((l) => l.text.startsWith('🐺'));
+    expect(log.text).toContain(`${Math.ceil(box.stolen)} หน่วยเมื่อคืน`);
+    expect(log.text).toMatch(/สร้างกิลด์นักผจญภัยหรือสถานีตำรวจ/);
+    expect(toasts.filter((t) => t.message?.startsWith('🐺'))).toEqual([expect.objectContaining({ kingdomId: 'K1', ownerOnly: true, tone: 'warn' })]);
+    // สรุปครั้งเดียวต่อคืน
+    simulation.runMinutes(120);
+    expect(gameState.kingdomLogs.K1.filter((l) => l.text.startsWith('🐺'))).toHaveLength(1);
   });
 
   it('ไม่บุกเมืองก่อนวันที่กำหนด และไม่บุกเมืองที่คนน้อย', () => {

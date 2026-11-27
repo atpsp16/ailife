@@ -4,6 +4,7 @@
 import { RESOURCE_LABELS } from '@/game/config/buildings';
 import { MINUTES_PER_DAY } from '@/game/core/clock';
 import { manualOf } from '@/game/ai/mode';
+import { DEFENSE_BUILDINGS } from '@/game/ai/options';
 
 const RATION_ORDER = ['frugal', 'normal', 'generous'];
 const FOCUS_KEYS = ['food', 'wood', 'stone', 'gold', 'herbs'];
@@ -44,7 +45,7 @@ export function targetRation(ctx, s, needs) {
 }
 
 /** จุดเน้นแรงงานที่ต้องการ */
-export function targetFocus(ctx, s, needs, current, planLack) {
+export function targetFocus(ctx, s, needs, current, planLack, { defensePlan = false } = {}) {
   const P = ctx.balance.ai.policy;
   // เน้นได้เฉพาะทรัพยากรที่มีแหล่งให้เดินไปเก็บจริง (เช่น ไม่มีแร่ทองที่เดินถึง → ไม่เน้นทอง)
   const minNodes = ctx.balance.ai.sources.minNodes;
@@ -52,6 +53,8 @@ export function targetFocus(ctx, s, needs, current, planLack) {
   const gatherable = (key) => !s.sources || num(s.sources[key]?.nodes) >= minNodes || num(s.sources[key]?.amount) >= minAmount;
   const keys = FOCUS_KEYS.filter(gatherable);
   if (current !== 'balanced' && !gatherable(current)) current = 'balanced';
+  // มอนขโมยอาหารอยู่และกำลังเก็บของสร้างกิลด์/ตำรวจ → เก็บของที่ขาดก่อน (เน้นอาหารตลอด = ไม่มีวันได้สร้าง มอนก็ขโมยต่อ) ยกเว้นอดจริง
+  if (defensePlan && planLack && keys.includes(planLack) && num(s.foodDays) >= P.raidPlanMinFoodDays) return planLack;
   if ((needs.food ?? 0) >= P.focusEmergency && gatherable('food')) return 'food'; // อดอาหารสำคัญกว่าแผนเก็บของ
   if (planLack && keys.includes(planLack)) return planLack;
   if (!keys.length) return 'balanced';
@@ -123,7 +126,8 @@ export function policyActions(ctx, s, needs, k, mem, { advisor = false } = {}) {
 
   if (!manual.labor) {
     const currentFocus = k.society?.laborFocus ?? pol.focus ?? 'balanced';
-    const focus = targetFocus(ctx, s, needs, currentFocus, mem.plan?.lack);
+    const defensePlan = DEFENSE_BUILDINGS.has(mem.plan?.building) && num(s.raidLoss) > 0;
+    const focus = targetFocus(ctx, s, needs, currentFocus, mem.plan?.lack, { defensePlan });
     if (focus !== currentFocus && !recentlyChanged(ctx, pol.focusAt, P.focusHoldDays)) {
       const label = focus === 'balanced' ? 'ให้ชาวเมืองกลับไปทำงานแบบสมดุล' : `ให้ชาวเมืองเน้นเก็บ${RESOURCE_LABELS[focus]}`;
       out.push({ type: 'setLaborFocus', params: { focus }, label, memo: { focusAt: ctx.minutes, focus }, chore: true, adviceKey: 'policy:labor' });

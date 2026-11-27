@@ -214,7 +214,7 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     const goodAdvice = { id: 'adv_1', key: 'build:farm', command: 'build', params: { buildingType: 'farm' }, title: 'สร้างแปลงเกษตร‮', reason: 'อาหารเหลือน้อย', cost: { wood: 20, gold: -5, mana: 3 }, createdAt: 400, expiresAt: 1840, extra: 'x' };
     gs.kingdoms.K2.ai = {
       mode: 'god', enabled: false, manual: { tax: 'yes', ration: true }, playerMode: 'auto', nextThinkAt: 5,
-      memory: { recent: [1], advice: [goodAdvice, { id: 'adv_2', command: 'rm -rf', title: 'x', expiresAt: 1 }, { ...goodAdvice }, 'bad', { ...goodAdvice, id: 'adv_3' }, { ...goodAdvice, id: 'adv_4' }, { ...goodAdvice, id: 'adv_5' }] },
+      memory: { recent: [1], advice: [goodAdvice, { id: 'adv_2', command: 'rm -rf', title: 'x', expiresAt: 1 }, { ...goodAdvice }, 'bad', { ...goodAdvice, id: 'adv_3', waitingFor: { wood: -1, mana: 4 }, etaHours: 5 }, { ...goodAdvice, id: 'adv_4', waitingFor: { stone: 2.2 }, etaHours: 3.5 }, { ...goodAdvice, id: 'adv_5' }] },
     };
     gs.kingdoms.K2.quest = { active: 'nope', done: ['first_house', 'zzz', 'first_house'], base: { houses: -3, tiles: 'x' }, streak: { economy: 2.6, 'BAD KEY': 1 }, progress: { cur: 'x', max: 1 } };
     gs.kingdoms.K3.quest = 'broken';
@@ -266,8 +266,11 @@ describe('loadGameFromText: เซฟเวอร์ชันปัจจุบ�
     expect(ai2).not.toHaveProperty('playerMode');
     expect(ai2.memory.recent).toEqual([1]);
     expect(ai2.memory.advice.map((a) => a.id)).toEqual(['adv_1', 'adv_3', 'adv_4']); // ผิดรูปแบบ/id ซ้ำตัดทิ้ง เก็บไม่เกิน 3
+    expect(ai2.memory.advice[1]).not.toHaveProperty('waitingFor'); // ของที่ขาดผิดรูปแบบทั้งหมด → ตัดทั้งคู่
+    expect(ai2.memory.advice[1]).not.toHaveProperty('etaHours');
+    expect(ai2.memory.advice[2]).toMatchObject({ waitingFor: { stone: 3 }, etaHours: 4 }); // ปัดขึ้นเป็นจำนวนเต็ม
     expect(ai2.memory.advice[0]).toEqual({ id: 'adv_1', key: 'build:farm', command: 'build', params: { buildingType: 'farm' }, title: 'สร้างแปลงเกษตร', reason: 'อาหารเหลือน้อย', cost: { wood: 20 }, createdAt: 400, expiresAt: 1840 });
-    expect(gameState.kingdoms.K2.quest).toEqual({ active: 'food_source', done: ['first_house'], base: { houses: 0, tiles: 0 }, streak: { economy: 3 } });
+    expect(gameState.kingdoms.K2.quest).toEqual({ active: 'food_source', done: ['first_house'], base: { houses: 0, tiles: 0, upgraded: 0, acts: 0 }, streak: { economy: 3 } });
     expect(gameState.kingdoms.K3.quest).toBeNull();
     expect(gameState.kingdoms.K1).not.toHaveProperty('quest');
     expect(gameState.playerKingdom).toBe('K1');
@@ -740,8 +743,13 @@ describe('เซฟ v7 (ENGINE.md §19): 1 ผู้เล่น 1 เมือ�
     gameState.victory = null;
     const K2 = gameState.kingdoms.K2;
     Object.assign(K2.ai, { mode: 'advisor', enabled: false, playerMode: 'advisor', manual: { tax: true, ration: false, labor: true, hunt: false } });
-    K2.ai.memory = { advice: [{ id: 'adv_9', key: 'research:agriculture', command: 'research', params: { techId: 'agriculture' }, title: 'วิจัยเกษตรกรรมขั้นสูง', reason: 'อาหารต่อวันติดลบ', cost: { gold: 30, wood: 20 }, createdAt: 500, expiresAt: 2000 }] };
-    K2.quest = { active: 'well_fed', done: ['first_house', 'food_source'], base: { houses: 3, tiles: 140 }, streak: { economy: 2 }, progress: { cur: 41, max: 80 } };
+    K2.ai.memory = { advice: [
+      { id: 'adv_9', key: 'research:agriculture', command: 'research', params: { techId: 'agriculture' }, title: 'วิจัยเกษตรกรรมขั้นสูง', reason: 'อาหารต่อวันติดลบ', cost: { gold: 30, wood: 20 }, createdAt: 500, expiresAt: 2000 },
+      // ยังขาดของ (ผู้ช้วย6): waitingFor + etaHours (null = ของไม่เพิ่ม)
+      { id: 'adv_10', key: 'build:farm', command: 'build', params: { buildingType: 'farm' }, title: 'สร้างแปลงเกษตร', reason: 'อาหารเหลือน้อย — ยังขาดไม้ 12', cost: { wood: 20 }, createdAt: 500, expiresAt: 2000, waitingFor: { wood: 12 }, etaHours: 5 },
+      { id: 'adv_11', key: 'build:quarry', command: 'build', params: { buildingType: 'quarry' }, title: 'สร้างเหมืองหิน', reason: 'หินเหลือน้อย', cost: { wood: 25 }, createdAt: 500, expiresAt: 2000, waitingFor: { wood: 3 }, etaHours: null },
+    ] };
+    K2.quest = { active: 'well_fed', done: ['first_house', 'food_source'], base: { houses: 3, tiles: 140, upgraded: 1, acts: 0 }, streak: { happy: 120 }, progress: { cur: 0, max: 1 }, timed: { first_winter: { cur: 4, max: 28 } } };
     const text = serializeGame({ world: w });
     const res = loadGameFromText(text, { sim: simWith(emptyWorld()) });
     expect(res).toMatchObject({ ok: true, fromVersion: SAVE_VERSION });
